@@ -35,3 +35,4 @@ morse|Morse Code|Text to Morse, tap-keypad decoder and reference chart|Tools
 worldclock|World Clock|Local times in up to ten cities with EU and US daylight saving|Tools
 countdown|Countdown|Named countdowns to dates: days to go or days since|Tools
 quotes|Quotes|155 public-domain quotes in big type with favourites|Creative
+chromium|Chromium|Real Chromium 150 web browser|Network

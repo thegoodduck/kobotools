@@ -27,7 +27,7 @@ kill \$PID 2>/dev/null; sleep 1; kill -9 \$PID 2>/dev/null
 EOF
 xvfb-run -a -s "-screen 0 1072x1448x24" sh "$T/inner.sh"
 echo "screenshot: $OUT"
-ERRS="$(grep -nE "stack traceback|attempt to|\.lua:[0-9]+:|ERROR|module '.*' not found" "$LOG" | grep -v " WARN " | head -30)"
+ERRS="$(grep -nE "Error when loading|unknown app|stack traceback|attempt to|\.lua:[0-9]+:|ERROR|module '.*' not found" "$LOG" | grep -v " WARN .*gestures\| WARN .*hotkeys" | head -30)"
 if [ -n "$ERRS" ]; then
     echo "$ERRS"; echo "log: $LOG"; exit 1
 fi
