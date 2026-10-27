@@ -1,2 +1,24 @@
 # name|Menu Label|description|category
 hello|Hello|kobotools smoke test|Tools
+todo|To-do|Task lists with check-off and multiple lists|Productivity
+calc|Calculator|Scientific calculator with history|Productivity
+units|Unit Converter|Convert length, mass, temperature, volume and more|Productivity
+g2048|2048|Slide and merge tiles - swipe or tap arrows|Games
+mines|Minesweeper|Easy, medium and hard boards with flag mode|Games
+tictactoe|Tic-Tac-Toe|Unbeatable AI or two players|Games
+connect4|Connect 4|Alpha-beta AI or two players|Games
+lightsout|Lights Out|5x5 puzzle with solvable random levels|Games
+timer|Timer|Stopwatch, countdown and Pomodoro timer|Productivity
+reversi|Reversi|Reversi/Othello vs computer or 2 players|Games
+mastermind|Mastermind|Crack the 4-symbol code in 10 guesses|Games
+hangman|Hangman|Guess the word letter by letter|Games
+slide15|Slide Puzzle|Sliding 15-puzzle, 3x3 to 5x5|Games
+nonogram|Nonogram|Picross logic puzzles with saved progress|Games
+calendar|Calendar|Month calendar with notes per day|Productivity
+habits|Habits|Habit tracker with 7-day grid and streaks|Productivity
+sysinfo|System Info|Battery, storage, RAM, Wi-Fi and device dashboard|Tools
+random|Random|Dice, coin, number, password and decide-for-me|Tools
+weather|Weather|Open-Meteo forecast with saved places|Network
+hackernews|Hacker News|Top/new/best/ask/show stories and comments|Network
+wiki|Wikipedia|Search and read Wikipedia (en/fr/ru...)|Network
+rss|RSS Reader|RSS/Atom feed reader|Network
