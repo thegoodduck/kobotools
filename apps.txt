@@ -40,3 +40,7 @@ memory|Memory|Card matching: 4x4 and 4x6 symbol pairs with move count and best|G
 yahtzee|Yahtzee|Solo Yahtzee: hold dice, 13-box scorecard, upper bonus and high score|Games
 blackjack|Blackjack|Blackjack vs dealer: hit, stand or double with saved chips|Games
 bullscows|Bulls & Cows|Guess the secret 4-digit code from bull and cow hints|Games
+checkers|Checkers|English draughts vs alpha-beta AI or two players, forced jumps and kings|Games
+battleship|Battleship|Sink the AI fleet; hunt/target AI, re-roll your placement|Games
+dotsboxes|Dots and Boxes|5x5 boxes vs chain-aware AI or two players, with undo|Games
+sudoku|Sudoku|Generated unique puzzles, 3 levels, pencil marks, hints and timer|Games
