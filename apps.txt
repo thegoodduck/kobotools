@@ -83,3 +83,12 @@ onthisday|On This Day|Wikipedia events, births, deaths and holidays for any date
 gomoku|Gomoku|Five-in-a-row on a 15x15 board vs a threat-scoring AI, with undo|Games
 kenken|KenKen|KenKen 4x4 and 6x6 arithmetic cage puzzles with conflict highlighting|Games
 recipe|Recipe Scaler|Scale ingredient lists by servings or factor, with fractions and metric conversion|Tools
+expenses|Expenses|Expense tracker: monthly list, per-category bar chart, currency and CSV export|Productivity
+booklog|Book Log|Reading log and to-read list with ratings, notes and yearly finished stats|Productivity
+kanban|Kanban|Multiple kanban boards: To do, Doing, Done one column at a time with card counts|Productivity
+lobsters|Lobsters|Lobste.rs hottest and newest stories with tags, scores and comment threads|Network
+mastodon|Mastodon|Read-only public timelines: local, trending and hashtag, no login needed|Network
+chess|Chess|Chess vs alpha-beta AI or two players: castling, en passant, undo, 3 levels|Games
+gemini|Gemini|Gemini protocol browser: gemtext, links, input prompts, bookmarks and history|Network
+sokoban|Sokoban|Push boxes onto goals: 15 original levels, undo, level select and saved progress|Games
+samegame|SameGame|Tap groups of matching symbols to clear them on a 10x12 board, score and best|Games
