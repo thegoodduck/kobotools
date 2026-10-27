@@ -77,3 +77,6 @@ trivia|Trivia|435 multiple-choice questions in 10 categories, rounds of 10 with 
 dictionary|Dictionary|English dictionary lookup with definitions, examples, synonyms and offline cache|Network
 quakes|Earthquakes|Recent USGS earthquakes: M2.5+ past day or M4.5+ past week, with details and cache|Network
 onthisday|On This Day|Wikipedia events, births, deaths and holidays for any date, with day navigation|Network
+klondike|Klondike|Klondike solitaire: draw 1 or 3, tap-to-move, undo and auto-move to foundations|Games
+gomoku|Gomoku|Five-in-a-row on a 15x15 board vs a threat-scoring AI, with undo|Games
+kenken|KenKen|KenKen 4x4 and 6x6 arithmetic cage puzzles with conflict highlighting|Games
