@@ -48,3 +48,11 @@ qrcode|QR Code|QR codes from text, web links or Wi-Fi networks, last 10 kept|Too
 datecalc|Date Calculator|Days between dates, add or subtract days, weekday, ISO week and age|Tools
 tipsplit|Tip & Split|Split a bill with tip presets, round-up and a number pad|Tools
 bmi|Health Calculators|BMI, BMR (Mifflin-St Jeor) and daily water estimate|Tools
+gutenberg|Gutenberg|Browse Project Gutenberg and download EPUBs to your library|Network
+xkcd|xkcd|Latest, random and numbered xkcd comics with alt text and favourites|Network
+apod|NASA APOD|Astronomy Picture of the Day with date navigation|Network
+currency|Currency|Currency converter with cached ECB rates (works offline)|Network
+periodic|Periodic Table|All 118 elements in an 18-column grid; tap for details|Productivity
+mathdrill|Math Drill|Arithmetic drills for +, −, × and ÷ with three levels, score, time and best|Productivity
+wordofday|Word of the Day|Advanced English word per day with definition, example and favourites|Productivity
+anagram|Anagram|Unscramble 370 six and seven letter words with hints, streaks and score|Games
