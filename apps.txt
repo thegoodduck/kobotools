@@ -56,3 +56,7 @@ periodic|Periodic Table|All 118 elements in an 18-column grid; tap for details|P
 mathdrill|Math Drill|Arithmetic drills for +, −, × and ÷ with three levels, score, time and best|Productivity
 wordofday|Word of the Day|Advanced English word per day with definition, example and favourites|Productivity
 anagram|Anagram|Unscramble 370 six and seven letter words with hints, streaks and score|Games
+freecell|FreeCell|Numbered Microsoft deals, supermoves, multi-level undo and auto-move|Games
+spider|Spider|Spider solitaire with 1, 2 or 4 suits, stock dealing and undo|Games
+pyramid|Pyramid|Remove pairs adding to 13, Kings alone, with stock, waste and undo|Games
+golf|Golf|Golf solitaire: build up or down on the waste, clear 7 columns|Games
