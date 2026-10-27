@@ -28,10 +28,9 @@ NM="$DIST/.adds/nm/kobotools"
         done
 } > "$NM"
 
-# Chromium engine bundle, if it has been built.
-if [ -d "$ROOT/chromium/dist/.adds/chromium" ]; then
-    mkdir -p "$DIST/.adds"
-    rm -rf "$DIST/.adds/chromium"
-    cp -r "$ROOT/chromium/dist/.adds/chromium" "$DIST/.adds/"
+# Chromium engine bundle (dist/.adds/chromium, ~210 MB): build it once if the Debian
+# armhf rootfs has been fetched (see chromium/README.md).
+if [ ! -x "$DIST/.adds/chromium/chromium-headless-shell" ] && [ -d "$ROOT/chromium/fetch/rootfs" ]; then
+    "$ROOT/chromium/build-bundle.sh"
 fi
 echo "dist built: $(grep -c menu_item "$NM") menu entries, $(ls "$DIST/koreader-plugins" | wc -l) plugins"

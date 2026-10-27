@@ -3,3 +3,5 @@ harness/bin/
 harness/share/
 harness/README.md
 dist/
+chromium/fetch/
+chromium/dist/

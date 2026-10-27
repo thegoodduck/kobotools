@@ -1,0 +1,76 @@
+# Chromium for the Kobo Clara Colour
+
+Real Chromium 150 (Debian trixie `chromium-headless-shell`, armhf) driven by a KOReader plugin
+(`apps/kt_chromium.koplugin`, app name `chromium`) over the DevTools protocol. The page is rendered by
+Chromium, shown as a screenshot full screen; taps/swipes are mapped back to mouse input.
+
+## Layout
+- `fetch/` scratch inputs (git-ignored by size): `rootfs/` (Debian armhf libs + glibc 2.41), `host/` (x86 `qemu-arm`,
+  `patchelf`), `amd64/` (x86 headless shell for PC tests).
+- `build-bundle.sh` -> `dist/.adds/chromium/` (~210 MiB, `install.sh` copies it to `/mnt/onboard/.adds/chromium`).
+- `chromium.sh` launcher (shipped into the bundle), `99-kobo.conf` fontconfig tweaks, `desktop.sh` PC launcher.
+
+## Bundle design
+- Own glibc: `lib/ld-linux-armhf.so.3` + Debian's libc/libm/... (binary needs GLIBC 2.39, the Kobo has older).
+  The ELF interpreter of `chromium-headless-shell` is patched with patchelf to the absolute
+  `/mnt/onboard/.adds/chromium/lib/ld-linux-armhf.so.3` (override with `DEVICE_DIR=` when building). The interpreter
+  must be patched (not just `ld.so binary`) because Chromium finds its `.pak`/ICU files through `/proc/self/exe`.
+  RPATH is *not* patched (patchelf would grow the binary by 15 MB); `chromium.sh` sets `LD_LIBRARY_PATH` instead.
+- `lib/` = recursive DT_NEEDED closure of the binary (82 files, 27 MB; X11/GTK-ish libs are kept because they are
+  NEEDED) + dlopen'd extras (`libnss_dns/files`, `libresolv`, NSS softokn/freebl). Files are dereferenced copies (VFAT, no symlinks).
+- Not shipped: ANGLE/SwiftShader/Vulkan libs + validation layers (~28 MB), crashpad handler, other locales, gconv (iconv).
+- Fonts: DejaVu + Noto Sans/Serif (+ Arabic/Devanagari/Bengali) from KOReader's font set, ~5.6 MB; no CJK (NotoSansCJK is 16 MB;
+  drop an `.otf` into `fonts/` to add it). Fontconfig = Debian's stock `fonts.conf`/`conf.d` + `99-kobo.conf`
+  (no hinting/subpixel, Arial/Helvetica/Times aliases). The stock conf.d is required: with a minimal config Skia aborts
+  ("SkFontMgr_FontConfigInterface: Not implemented") as soon as a form control is rendered.
+- Sizes: binary 146 MiB, `lib/` 27 MB, `resources.pak` 13, `icudtl.dat` 11, rest < 10.
+
+## chromium.sh
+Needs fd 3 (DevTools commands in) and fd 4 (responses out) from the parent. Sets `HOME`, `TMPDIR`, cache and profile under
+`/tmp/kt-chromium` (tmpfs; no `/dev/shm` needed -> `--disable-dev-shm-usage`), `LD_LIBRARY_PATH` to the bundle only,
+`FONTCONFIG_FILE` (generated from `fonts.conf.in`), no dbus. stdout/stderr go to `/tmp/kt-chromium/chromium.log`.
+DNS: if `/etc/resolv.conf` has no `nameserver` (or `CHROMIUM_DNS=always`) `1.1.1.1`/`8.8.8.8` are prepended and the original
+restored on exit (`CHROMIUM_DNS=never` disables). Env knobs: `CHROMIUM_MULTI=1`, `CHROMIUM_JS_HEAP` (MB, default 160),
+`CHROMIUM_EXTRA_FLAGS`, `CHROMIUM_DIR/TMP/BIN/RUNNER/RESOLV` (testing).
+
+Key flags: `--single-process --no-zygote --no-sandbox` (one process ~ least RAM; sandbox needs user namespaces the 4.9 kernel lacks),
+`--disable-gpu --disable-gpu-compositing --use-gl=disabled --disable-software-rasterizer` (**`--use-gl=disabled` is the fix**:
+without it ANGLE/SwiftShader fails with "VK_KHR_wayland_surface not supported" and the GPU channel loops forever),
+`--enable-low-end-device-mode`, `--js-flags="--max-old-space-size=160 --optimize-for-size"`, `--disk-cache-size=32MB`,
+`--disable-smooth-scrolling --hide-scrollbars --disable-lcd-text --font-render-hinting=none`, background-networking/sync/
+extensions/crash-reporter off, several heavy features off (`Translate,MediaRouter,BackForwardCache,Prerender2,...`),
+`--remote-debugging-pipe`.
+
+## Plugin (KOReader)
+- Spawns `chromium.sh` via `ffiutil.runInSubProcess(.., "bidi")` + dup2 to fd 3/4 + `execvp /bin/sh`; reads fd 4 non-blocking,
+  polled with `UIManager:scheduleIn` (0.25 s while busy, 1.5 s idle); NUL-delimited JSON via rapidjson.
+  Closing fd 3 makes Chromium exit; `Exit` escalates to SIGTERM/SIGKILL of the process group if it lingers.
+- Chromium path: `$KT_CHROMIUM_SH`, else `/mnt/onboard/.adds/chromium/chromium.sh`, else `<repo>/chromium/desktop.sh`
+  (x86 shell, same `chromium.sh`). `KT_CHROMIUM_HOME` overrides the home page (testing).
+- Viewport = screen minus toolbar (2 rows x 6 buttons) and a status line. `Emulation.setDeviceMetricsOverride` with
+  `deviceScaleFactor` 2 by default (Zoom +/- steps 1..3), `mobile:false` so the layout width is exactly screen/dsf
+  (works for pages without viewport meta); optional mobile UA. Greyscale via `Emulation.setEmulatedVisionDeficiency=achromatopsia`
+  (toggle in Marks). Screenshot = `Page.captureScreenshot` PNG (or JPEG), decoded with `RenderImage`, blitted exactly (no scaling),
+  dithered "ui" refresh, full flash every 8th page.
+- Page load: wait for `frameStartedLoading` -> `loadEventFired`/`networkIdle` then screenshot (25 s safety timer).
+- Tap -> `mouseMoved/Pressed/Released`; if a text field gets focus a text dialog opens with its value (Set / Set + Enter).
+  Swipe -> `mouseWheel` by the swipe distance. Up/Down = 85 % page scroll. `target=_blank`/`window.open` are rewritten to same-tab,
+  stray popups are closed, downloads denied, JS dialogs auto-accepted.
+- URL box: text with a dot and no spaces -> `http://`, else search (DuckDuckGo html). Bookmarks + settings (home, greyscale,
+  mobile UA, PNG/JPEG, ignore SSL errors for a wrong device clock) in Marks; data in `/mnt/onboard/.kobotools/chromium/settings.lua`.
+
+## Testing
+- PC: `harness/run-app.sh chromium 40 out.png` (uses `desktop.sh` + `fetch/amd64`); scripted taps with xdotool.
+- armhf bundle under qemu-user: fake root with `mnt/onboard/.adds/chromium -> dist/.adds/chromium`;
+  `CHROMIUM_DIR=/mnt/onboard/.adds/chromium CHROMIUM_BIN=<host path of binary> CHROMIUM_RUNNER="qemu-arm -L <fakeroot>" CHROMIUM_DNS=never chromium.sh`
+  (qemu opens the main binary by host path, hence `CHROMIUM_BIN`). Navigate + screenshot + clean exit over the pipe verified,
+  incl. HTTPS Wikipedia. `--single-process` only (multi-process re-execs `/proc/self/exe`, which is qemu).
+
+## Known limits / risks
+- Never run on the real device yet: kernel 4.9 vs Chromium 150 + glibc 2.41 (t64 time syscalls fall back, but untested); RAM
+  (512 MB: 146 MB binary mapped + V8 + page memory; heavy sites may be OOM-killed -> plugin shows "Chromium exited", Reload restarts);
+  first start probably 30-90 s (VFAT read + relocations of a 146 MB PIE).
+- `--single-process` is unsupported upstream: a renderer crash takes the whole browser down (the plugin restarts it).
+- No GPU/WebGL/video/audio; no sandbox; certificates need a correct clock (use the SSL toggle otherwise); no CJK font; no
+  text selection/copy, no tabs, no file upload/download, e-ink refresh ~ 1 s per update.
+- Page-scale tricks (pinch) are not mapped; fixed-position cookie banners can cover much of the small viewport.

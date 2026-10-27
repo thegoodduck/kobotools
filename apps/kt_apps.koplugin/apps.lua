@@ -35,4 +35,5 @@ return {
     { name = "worldclock", label = "World Clock", desc = "Local times in up to ten cities with EU and US daylight saving", cat = "Tools" },
     { name = "countdown", label = "Countdown", desc = "Named countdowns to dates: days to go or days since", cat = "Tools" },
     { name = "quotes", label = "Quotes", desc = "155 public-domain quotes in big type with favourites", cat = "Creative" },
+    { name = "chromium", label = "Chromium", desc = "Real Chromium 150 web browser", cat = "Network" },
 }
