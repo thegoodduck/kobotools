@@ -36,3 +36,7 @@ worldclock|World Clock|Local times in up to ten cities with EU and US daylight s
 countdown|Countdown|Named countdowns to dates: days to go or days since|Tools
 quotes|Quotes|155 public-domain quotes in big type with favourites|Creative
 chromium|Chromium|Real Chromium 150 web browser|Network
+memory|Memory|Card matching: 4x4 and 4x6 symbol pairs with move count and best|Games
+yahtzee|Yahtzee|Solo Yahtzee: hold dice, 13-box scorecard, upper bonus and high score|Games
+blackjack|Blackjack|Blackjack vs dealer: hit, stand or double with saved chips|Games
+bullscows|Bulls & Cows|Guess the secret 4-digit code from bull and cow hints|Games
