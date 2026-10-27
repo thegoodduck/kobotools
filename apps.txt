@@ -64,3 +64,7 @@ pegsol|Peg Solitaire|English 33-hole or European 37-hole board: jump pegs until 
 hanoi|Tower of Hanoi|3 to 8 disks: moves vs optimal 2^n-1, best per size|Games
 snake|Snake|Turn-based snake: step with arrows or swipe, eat, score and best|Games
 nim|Nim|Take sticks from heaps vs AI, normal or misere, Easy or Hard|Games
+sunmoon|Sun & Moon|Sunrise, sunset, day length and moon phase for a saved location, offline|Tools
+chessclock|Chess Clock|Two-player clock with presets, increment, pause and flag fall|Tools
+scores|Score Keeper|Scores for 2-8 players with +1, +5, -1, rounds, undo and saved state|Tools
+tally|Tally|Named tally counters with a huge +1 button, -1 and reset|Tools
