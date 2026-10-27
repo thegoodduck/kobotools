@@ -1,0 +1,6 @@
+# kobotools apps — each entry starts KOReader straight into one app.
+menu_item :main :YouTube :cmd_spawn :quiet:exec /mnt/onboard/.adds/kobotools/kt-launch.sh youtube
+menu_item :main :Notes   :cmd_spawn :quiet:exec /mnt/onboard/.adds/kobotools/kt-launch.sh notes
+menu_item :main :Browser :cmd_spawn :quiet:exec /mnt/onboard/.adds/kobotools/kt-launch.sh browser
+menu_item :main :Games   :cmd_spawn :quiet:exec /mnt/onboard/.adds/kobotools/kt-launch.sh games
+menu_item :main :Hello   :cmd_spawn :quiet:exec /mnt/onboard/.adds/kobotools/kt-launch.sh hello

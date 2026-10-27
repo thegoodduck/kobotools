@@ -1,0 +1,2 @@
+# name|Menu Label|description|category
+hello|Hello|kobotools smoke test|Tools
