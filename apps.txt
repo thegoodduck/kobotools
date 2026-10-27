@@ -60,3 +60,7 @@ freecell|FreeCell|Numbered Microsoft deals, supermoves, multi-level undo and aut
 spider|Spider|Spider solitaire with 1, 2 or 4 suits, stock dealing and undo|Games
 pyramid|Pyramid|Remove pairs adding to 13, Kings alone, with stock, waste and undo|Games
 golf|Golf|Golf solitaire: build up or down on the waste, clear 7 columns|Games
+pegsol|Peg Solitaire|English 33-hole or European 37-hole board: jump pegs until one is left|Games
+hanoi|Tower of Hanoi|3 to 8 disks: moves vs optimal 2^n-1, best per size|Games
+snake|Snake|Turn-based snake: step with arrows or swipe, eat, score and best|Games
+nim|Nim|Take sticks from heaps vs AI, normal or misere, Easy or Hard|Games
