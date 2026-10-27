@@ -34,8 +34,8 @@ local function openLauncher(on_close)
             last_cat = app.cat
         end
         table.insert(items, {
+            -- Descriptions are too long for Menu's right-hand "mandatory" column at 300 dpi.
             text = app.label,
-            mandatory = app.desc,
             callback = function()
                 local open_fn = (rawget(_G, "KT_APPS") or {})[app.name]
                 if not open_fn then return end
