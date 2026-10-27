@@ -101,3 +101,12 @@ loancalc|Loan Calc|Loan and mortgage calculator: payment, interest, payoff time,
 hex|Hex|Connect your sides on an 11x11 hex board vs AI or 2 players: optional swap rule, undo|Games
 unitprice|Unit Price|Compare products by price per kg, litre or each: ranked cheapest first with best value highlighted|Tools
 kakuro|Kakuro|Number-sum crossword puzzles, randomly generated in 6x6 and 8x8, with conflict shading and check|Games
+numconv|Number Converter|Dec, hex, binary, octal, Roman numerals, prime factors and English words|Tools
+pipes|Pipes|Rotate pipe tiles on a 6x6 or 8x8 grid until everything links to the source|Games
+wordguess|Word Guess|Guess the five-letter word in six tries with per-letter hints, random or daily puzzle, streak stats|Games
+ruler|Ruler|On-screen ruler in cm/mm and inches (1/16), protractor and credit-card calibration|Tools
+checklists|Checklists|Reusable checklists with packing, grocery and travel templates, tap to check, reset all and n/m progress|Productivity
+dominoes|Dominoes|Block dominoes (double-six) against the computer: line of play, pass when blocked, first to 100|Games
+iss|ISS Tracker|Where is the International Space Station now: live position on a world map with the last 90 minutes of ground track|Network
+arxiv|arXiv|Latest arXiv papers by category or search: authors, date and full abstracts, cached|Network
+github|GitHub|Browse any public repo: stars, forks, README, latest releases and open issues, no login needed|Network
