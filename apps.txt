@@ -74,3 +74,6 @@ breathe|Breathe|Box, 4-7-8 and coherent 5-5 breathing with a 1, 3 or 5 minute se
 journal|Journal|Daily journal with a rotating writing prompt and past entries as .txt files|Productivity
 adventure|Skerry Light|Interactive fiction: relight a lighthouse in a storm, 31 places, 6 endings, 3 save slots|Games
 trivia|Trivia|435 multiple-choice questions in 10 categories, rounds of 10 with best scores|Games
+dictionary|Dictionary|English dictionary lookup with definitions, examples, synonyms and offline cache|Network
+quakes|Earthquakes|Recent USGS earthquakes: M2.5+ past day or M4.5+ past week, with details and cache|Network
+onthisday|On This Day|Wikipedia events, births, deaths and holidays for any date, with day navigation|Network
