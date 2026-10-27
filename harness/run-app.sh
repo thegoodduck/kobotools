@@ -13,6 +13,8 @@ T="$(mktemp -d /tmp/kt-harness.XXXXXX)"
 mkdir -p "$T/.config/koreader/plugins" "$T/docs"
 for p in "$ROOT"/apps/*.koplugin; do ln -s "$p" "$T/.config/koreader/plugins/"; done
 LOG="$T/log.txt"
+# Skip first-run notices (colour rendering) so screenshots show only the app.
+printf 'return {\n    ["color_rendering"] = true,\n}\n' > "$T/.config/koreader/settings.reader.lua"
 cat > "$T/inner.sh" <<EOF
 cd "$KO"
 HOME="$T" XDG_DOCUMENTS_DIR="$T/docs" KO_MULTIUSER=1 KT_APP="$APP" \
