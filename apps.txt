@@ -92,3 +92,12 @@ chess|Chess|Chess vs alpha-beta AI or two players: castling, en passant, undo, 3
 gemini|Gemini|Gemini protocol browser: gemtext, links, input prompts, bookmarks and history|Network
 sokoban|Sokoban|Push boxes onto goals: 15 original levels, undo, level select and saved progress|Games
 samegame|SameGame|Tap groups of matching symbols to clear them on a 10x12 board, score and best|Games
+stopwatch|Stopwatch|Stopwatch with laps, splits and best/worst marking, once-a-second fast refresh|Tools
+airquality|Air Quality|Open-Meteo air quality index, pollutants and 24 h chart|Network
+openlibrary|Open Library|Search books, read descriptions, keep a want-to-read list|Network
+featured|Wikipedia Featured|Daily featured article, most read, news and picture of the day|Network
+mancala|Mancala|Kalah vs minimax AI or 2 players: extra turns, captures, undo and win tally|Games
+loancalc|Loan Calc|Loan and mortgage calculator: payment, interest, payoff time, extra payments, amortization table|Tools
+hex|Hex|Connect your sides on an 11x11 hex board vs AI or 2 players: optional swap rule, undo|Games
+unitprice|Unit Price|Compare products by price per kg, litre or each: ranked cheapest first with best value highlighted|Tools
+kakuro|Kakuro|Number-sum crossword puzzles, randomly generated in 6x6 and 8x8, with conflict shading and check|Games
