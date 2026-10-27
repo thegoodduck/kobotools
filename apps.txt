@@ -22,3 +22,12 @@ weather|Weather|Open-Meteo forecast with saved places|Network
 hackernews|Hacker News|Top/new/best/ask/show stories and comments|Network
 wiki|Wikipedia|Search and read Wikipedia (en/fr/ru...)|Network
 rss|RSS Reader|RSS/Atom feed reader|Network
+sketch|Sketch|Finger drawing pad: pens, eraser, undo, save as PNG|Creative
+life|Game of Life|Conway's Game of Life on a 40x30 grid with step, run and presets|Games
+maze|Maze|Random S/M/L mazes with a move counter and shortest-path solver|Games
+wordsearch|Word Search|12x12 word search with animals, countries, food and space themes|Games
+flashcards|Flashcards|Leitner-box flashcards: capitals, French, Russian, periodic elements|Productivity
+notes|Notes|Plain-text notes as .txt files with search|Productivity
+readlater|Read Later|Save web articles as clean HTML for offline reading|Network
+gallery|Gallery|Browse pictures and sketches, slideshow|Creative
+fractal|Fractal|Mandelbrot explorer with zoom and colour palettes|Creative
