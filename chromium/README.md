@@ -74,3 +74,13 @@ extensions/crash-reporter off, several heavy features off (`Translate,MediaRoute
 - No GPU/WebGL/video/audio; no sandbox; certificates need a correct clock (use the SSL toggle otherwise); no CJK font; no
   text selection/copy, no tabs, no file upload/download, e-ink refresh ~ 1 s per update.
 - Page-scale tricks (pinch) are not mapped; fixed-position cookie banners can cover much of the small viewport.
+
+## Security notes
+- Chromium runs **without its sandbox** and in `--single-process` mode: everything on a Kobo
+  runs as root, kernel 4.9's namespace support is unknown, and 512 MB RAM doesn't leave room
+  for separate renderer processes. A renderer exploit therefore has root on the device —
+  browse sites you trust; the bundle is Debian's 150.0.7871.181 and only updates when you
+  re-run `chromium/build-bundle.sh` with a fresh fetch.
+- `/etc/resolv.conf` is only touched when it has no `nameserver` line (CHROMIUM_DNS=auto);
+  the original is held in a shell variable and written back when Chromium exits.
+- Scratch space is `/tmp/kt-chromium` (tmpfs), created 0700; a symlink there is refused.

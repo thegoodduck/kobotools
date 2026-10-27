@@ -9,7 +9,11 @@
 D="${CHROMIUM_DIR:-}"
 [ -n "$D" ] || D="$(cd "$(dirname "$0")" && pwd)"
 T="${CHROMIUM_TMP:-/tmp/kt-chromium}"
+# Private scratch dir: never follow a pre-planted symlink, keep it 0700.
+[ -L "$T" ] && { echo "chromium.sh: $T is a symlink, refusing" >&2; exit 1; }
+umask 077
 mkdir -p "$T/home" "$T/tmp" "$T/cache" "$T/fc" 2>/dev/null || { echo "chromium.sh: cannot create $T" >&2; exit 1; }
+chmod 700 "$T"
 
 # --- environment -------------------------------------------------------------------------------
 export HOME="$T/home" TMPDIR="$T/tmp" XDG_CONFIG_HOME="$T/home/.config" XDG_CACHE_HOME="$T/cache" \
@@ -25,13 +29,14 @@ sed -e "s|@BUNDLE@|$D|g" -e "s|@CACHE@|$T/fc|g" "$FCIN" > "$T/fonts.conf"
 # --- DNS: Kobo's resolv.conf is sometimes empty/stale; make sure a resolver exists ----------------
 DNS_MODE="${CHROMIUM_DNS:-auto}"
 RESOLV="${CHROMIUM_RESOLV:-/etc/resolv.conf}"
-RESOLV_BAK=""
-dns_restore() { [ -n "$RESOLV_BAK" ] && [ -f "$RESOLV_BAK" ] && { cat "$RESOLV_BAK" > "$RESOLV" 2>/dev/null; rm -f "$RESOLV_BAK"; RESOLV_BAK=""; }; }
+# The original is kept in a variable (not a file another process could swap) and put back on exit.
+RESOLV_BAK=""; RESOLV_ORIG=""
+dns_restore() { [ -n "$RESOLV_BAK" ] && { printf '%s' "$RESOLV_ORIG" > "$RESOLV" 2>/dev/null; RESOLV_BAK=""; }; }
 if [ "$DNS_MODE" != never ]; then
     if [ "$DNS_MODE" = always ] || ! grep -q '^nameserver' "$RESOLV" 2>/dev/null; then
-        RESOLV_BAK="$T/resolv.conf.orig"
-        cp "$RESOLV" "$RESOLV_BAK" 2>/dev/null || : > "$RESOLV_BAK"
-        { echo "nameserver 1.1.1.1"; echo "nameserver 8.8.8.8"; cat "$RESOLV_BAK"; } > "$RESOLV" 2>/dev/null \
+        RESOLV_BAK=1
+        RESOLV_ORIG="$(cat "$RESOLV" 2>/dev/null; echo x)"; RESOLV_ORIG="${RESOLV_ORIG%x}"
+        { echo "nameserver 1.1.1.1"; echo "nameserver 8.8.8.8"; printf '%s' "$RESOLV_ORIG"; } > "$RESOLV" 2>/dev/null \
             || { echo "chromium.sh: cannot write $RESOLV (read-only?)" >&2; RESOLV_BAK=""; }
     fi
 fi
