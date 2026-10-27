@@ -31,3 +31,7 @@ notes|Notes|Plain-text notes as .txt files with search|Productivity
 readlater|Read Later|Save web articles as clean HTML for offline reading|Network
 gallery|Gallery|Browse pictures and sketches, slideshow|Creative
 fractal|Fractal|Mandelbrot explorer with zoom and colour palettes|Creative
+morse|Morse Code|Text to Morse, tap-keypad decoder and reference chart|Tools
+worldclock|World Clock|Local times in up to ten cities with EU and US daylight saving|Tools
+countdown|Countdown|Named countdowns to dates: days to go or days since|Tools
+quotes|Quotes|155 public-domain quotes in big type with favourites|Creative
