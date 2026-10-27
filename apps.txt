@@ -44,3 +44,7 @@ checkers|Checkers|English draughts vs alpha-beta AI or two players, forced jumps
 battleship|Battleship|Sink the AI fleet; hunt/target AI, re-roll your placement|Games
 dotsboxes|Dots and Boxes|5x5 boxes vs chain-aware AI or two players, with undo|Games
 sudoku|Sudoku|Generated unique puzzles, 3 levels, pencil marks, hints and timer|Games
+qrcode|QR Code|QR codes from text, web links or Wi-Fi networks, last 10 kept|Tools
+datecalc|Date Calculator|Days between dates, add or subtract days, weekday, ISO week and age|Tools
+tipsplit|Tip & Split|Split a bill with tip presets, round-up and a number pad|Tools
+bmi|Health Calculators|BMI, BMR (Mifflin-St Jeor) and daily water estimate|Tools
