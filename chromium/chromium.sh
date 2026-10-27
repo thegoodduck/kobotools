@@ -5,7 +5,7 @@
 # Env overrides: CHROMIUM_DIR (install dir), CHROMIUM_TMP (scratch, tmpfs), CHROMIUM_MULTI=1 (use real
 #   multi-process instead of --single-process), CHROMIUM_DNS=auto|always|never, CHROMIUM_BIN (binary path override), CHROMIUM_RUNNER (command
 #   prefix, e.g. "qemu-arm -L /fake/root" for testing), CHROMIUM_JS_HEAP (MB, default 160),
-#   CHROMIUM_EXTRA_FLAGS.
+#   CHROMIUM_EXTRA_FLAGS, CHROMIUM_NO_PIPE=1 (omit --remote-debugging-pipe: used by diag.sh for --screenshot runs).
 D="${CHROMIUM_DIR:-}"
 [ -n "$D" ] || D="$(cd "$(dirname "$0")" && pwd)"
 T="${CHROMIUM_TMP:-/tmp/kt-chromium}"
@@ -48,9 +48,19 @@ PROC="--single-process --no-zygote"
 # stdout/stderr -> log (tmpfs); fds 3/4 (DevTools pipe) stay untouched
 exec </dev/null >"$T/chromium.log" 2>&1
 BIN="${CHROMIUM_BIN:-$D/chromium-headless-shell}"
+# Header for the log viewer / crash report in the plugin.
+echo "== chromium.sh $(date 2>/dev/null) $(uname -srm 2>/dev/null) multi=${CHROMIUM_MULTI:-0}"
+echo "== $(grep -E '^(MemTotal|MemAvailable)' /proc/meminfo 2>/dev/null | tr -s ' \n' ' ')"
+[ -x "$BIN" ] || [ -n "$CHROMIUM_RUNNER" ] || echo "!! $BIN is missing or not executable"
+if [ -z "$CHROMIUM_RUNNER" ] && [ -e "$D/lib/ld-linux-armhf.so.3" ] && [ ! -e /mnt/onboard/.adds/chromium/lib/ld-linux-armhf.so.3 ]; then
+    echo "!! the ELF interpreter is patched to /mnt/onboard/.adds/chromium/lib/ld-linux-armhf.so.3 (bundle must live there)"
+fi
+# Make Chromium (not KOReader / Nickel) the OOM killer's first victim; inherited by every child.
+echo 1000 > /proc/self/oom_score_adj 2>/dev/null || echo 15 > /proc/self/oom_adj 2>/dev/null
+PIPE="--remote-debugging-pipe"; [ -n "$CHROMIUM_NO_PIPE" ] && PIPE=""
 set -- $PROC \
     --no-sandbox --disable-setuid-sandbox \
-    --remote-debugging-pipe \
+    $PIPE \
     --user-data-dir="$T/profile" --disk-cache-dir="$T/cache" --disk-cache-size=33554432 \
     --disable-dev-shm-usage \
     --disable-gpu --disable-gpu-compositing --use-gl=disabled --disable-software-rasterizer \

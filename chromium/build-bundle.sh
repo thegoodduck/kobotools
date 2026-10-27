@@ -91,5 +91,6 @@ PY
 rmdir "$OUT/tmpl"
 
 cp "$HERE/chromium.sh" "$OUT/chromium.sh"; chmod 755 "$OUT/chromium.sh"
+cp "$HERE/diag.sh" "$OUT/diag.sh"; chmod 755 "$OUT/diag.sh"      # NickelMenu "Chromium Diagnostics" (cmd_output)
 echo "bundle: $OUT"; du -sh "$OUT"; du -sh "$OUT"/* | sort -h | tail -n 6
 echo "libs: $(ls "$OUT/lib" | wc -l)"

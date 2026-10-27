@@ -26,6 +26,10 @@ NM="$DIST/.adds/nm/kobotools"
             [ -d "$ROOT/apps/kt_$name.koplugin" ] || continue
             echo "menu_item :main :$label :cmd_spawn :quiet:exec /mnt/onboard/.adds/kobotools/kt-launch.sh $name"
         done
+    # Works without KOReader: quick checks + a detached 1-shot --screenshot, report in .adds/chromium/diag.txt
+    if [ -f "$ROOT/chromium/diag.sh" ]; then
+        echo "menu_item :main :Chromium Diagnostics :cmd_output :9500:/bin/sh /mnt/onboard/.adds/chromium/diag.sh"
+    fi
 } > "$NM"
 
 # Chromium engine bundle (dist/.adds/chromium, ~210 MB): build it once if the Debian
