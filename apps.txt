@@ -68,3 +68,7 @@ sunmoon|Sun & Moon|Sunrise, sunset, day length and moon phase for a saved locati
 chessclock|Chess Clock|Two-player clock with presets, increment, pause and flag fall|Tools
 scores|Score Keeper|Scores for 2-8 players with +1, +5, -1, rounds, undo and saved state|Tools
 tally|Tally|Named tally counters with a huge +1 button, -1 and reset|Tools
+poems|Poems|Public-domain poems by poets who died before 1930, with favourites and A-/A+ text size|Creative
+riddles|Riddles|152 classic riddles: tap to reveal the answer, got it / missed score|Creative
+breathe|Breathe|Box, 4-7-8 and coherent 5-5 breathing with a 1, 3 or 5 minute session|Productivity
+journal|Journal|Daily journal with a rotating writing prompt and past entries as .txt files|Productivity
