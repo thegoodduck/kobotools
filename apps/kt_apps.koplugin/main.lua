@@ -26,11 +26,12 @@ end
 
 local function openLauncher(on_close)
     local menu
+    local opened_app = false
     local items = {}
     local last_cat
     for _, app in ipairs(catalogue()) do
         if app.cat ~= last_cat then
-            table.insert(items, { text = "— " .. app.cat .. " —", dim = true, callback = function() end })
+            table.insert(items, { text = "— " .. app.cat .. " —", dim = true, select_enabled = false })
             last_cat = app.cat
         end
         table.insert(items, {
@@ -39,6 +40,8 @@ local function openLauncher(on_close)
             callback = function()
                 local open_fn = (rawget(_G, "KT_APPS") or {})[app.name]
                 if not open_fn then return end
+                -- Menu calls close_callback right after an item's callback; don't quit then.
+                opened_app = true
                 UIManager:close(menu)
                 -- Coming back from an app reopens the launcher instead of quitting.
                 open_fn(function() openLauncher(on_close) end)
@@ -46,7 +49,7 @@ local function openLauncher(on_close)
         })
     end
     menu = Menu:new{
-        title = "kobotools",
+        title = "Claude Apps",
         item_table = items,
         covers_fullscreen = true,
         is_borderless = true,
@@ -55,6 +58,7 @@ local function openLauncher(on_close)
         height = Screen:getHeight(),
         items_per_page = 12,
         close_callback = function()
+            if opened_app then return end
             UIManager:close(menu)
             on_close()
         end,
