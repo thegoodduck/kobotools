@@ -5,3 +5,5 @@ harness/README.md
 dist/
 chromium/fetch/
 chromium/dist/
+launcher/native/out/
+third_party/

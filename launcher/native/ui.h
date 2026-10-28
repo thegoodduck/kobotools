@@ -1,0 +1,48 @@
+// Claude Apps native launcher: platform-independent UI (renders into an 8-bit grey canvas).
+#pragma once
+#include <stdint.h>
+
+typedef struct {
+    char name[48], label[64], desc[160], cat[32];
+} App;
+
+typedef struct {
+    int w, h;
+    uint8_t *px; // w*h, 0 = black, 255 = white
+} Canvas;
+
+enum { HIT_NONE, HIT_EXIT, HIT_CAT, HIT_APP, HIT_PREV, HIT_NEXT };
+
+typedef struct {
+    int x, y, w, h, kind, arg;
+} Hit;
+
+#define MAX_APPS 256
+#define MAX_CATS 16
+#define MAX_HITS 64
+
+typedef struct {
+    App apps[MAX_APPS];
+    int napps;
+    char cats[MAX_CATS][32]; // cats[0] = "All"
+    int ncats;
+    int cat, page;
+    int view[MAX_APPS]; // indices into apps for the current category
+    int nview;
+    Hit hits[MAX_HITS];
+    int nhits;
+} UI;
+
+// Fonts are TTF/OTF files (regular, bold). Returns 0 on success.
+int ui_fonts(const char *regular, const char *bold);
+// Load "name|Label|desc|Category" lines; skip names for which keep(name) returns 0.
+int ui_load(UI *ui, const char *apps_txt, int (*keep)(const char *name));
+void ui_set_cat(UI *ui, int cat);
+int ui_pages(const UI *ui);
+void ui_render(UI *ui, Canvas *c);
+const Hit *ui_hit(const UI *ui, int x, int y);
+// Draw the pressed state of a hit target (inverted), for tap feedback.
+void ui_press(const UI *ui, Canvas *c, const Hit *h);
+// Apply a tap on hit target h (may be NULL). On UI_LAUNCH, h->arg indexes ui->apps.
+enum { UI_IGNORED, UI_REDRAW, UI_EXIT, UI_LAUNCH };
+int ui_apply(UI *ui, const Hit *h);

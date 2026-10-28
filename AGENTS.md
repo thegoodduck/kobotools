@@ -2,8 +2,12 @@
 
 Apps for a **Kobo Clara Colour** (N367, fw 4.46, 1072x1448 @300dpi, Kaleido colour e-ink,
 armhf, ~512 MB RAM) launched from **NickelMenu**. Each app is a **KOReader plugin** (LuaJIT);
-NickelMenu starts KOReader with `KT_APP=<name>`, `kt_common` opens that app, closing the
-app quits KOReader and Nickel comes back. KOReader on device: v2026.07.x at
+NickelMenu has ONE entry, "Claude Apps" (it caps total entries at ~50), which runs
+`launcher/claude-apps-kbmenu.sh`: it stops Nickel and shows the native launcher `kt-home`
+(C + FBInk, `launcher/native/`, build with its `build.sh`, preview on the PC with
+`out/kt-home-host`; never run the ARM binary on the PC, it grabs /dev/fb0 and input). A picked
+app runs as KOReader with `KT_APP=<name>`; `kt_common` opens it, closing it quits KOReader
+back to `kt-home`, and Exit there restarts Nickel. KOReader on device: v2026.07.x at
 `/mnt/onboard/.adds/koreader-kobo-v2025.08/koreader`. The desktop copy used for testing is
 `harness/lib/koreader` — read its `frontend/` and `plugins/` sources for real API usage
 (e.g. `plugins/terminal.koplugin`, `plugins/systemstat.koplugin`, `frontend/ui/widget/*`).

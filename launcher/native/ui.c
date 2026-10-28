@@ -1,0 +1,371 @@
+// Claude Apps native launcher: layout, text rendering (stb_truetype) and hit-testing.
+// Everything is drawn into a grey canvas; the platform layer blits it (FBInk on the Kobo, PNG on the PC).
+#include "ui.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define STB_TRUETYPE_IMPLEMENTATION
+#include "stb_truetype.h"
+
+static stbtt_fontinfo font_reg, font_bold;
+static unsigned char *font_data[2];
+
+static unsigned char *slurp(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    unsigned char *b = malloc(n);
+    if (b && fread(b, 1, n, f) != (size_t)n) { free(b); b = NULL; }
+    fclose(f);
+    return b;
+}
+
+int ui_fonts(const char *regular, const char *bold)
+{
+    font_data[0] = slurp(regular);
+    font_data[1] = slurp(bold);
+    if (!font_data[0] || !font_data[1]) return -1;
+    if (!stbtt_InitFont(&font_reg, font_data[0], stbtt_GetFontOffsetForIndex(font_data[0], 0))) return -1;
+    if (!stbtt_InitFont(&font_bold, font_data[1], stbtt_GetFontOffsetForIndex(font_data[1], 0))) return -1;
+    return 0;
+}
+
+// --- UTF-8 ---------------------------------------------------------------------------------
+
+static int utf8_next(const char **s)
+{
+    const unsigned char *p = (const unsigned char *)*s;
+    int c = *p, n = 0;
+    if (c < 0x80) n = 0;
+    else if ((c & 0xE0) == 0xC0) { c &= 0x1F; n = 1; }
+    else if ((c & 0xF0) == 0xE0) { c &= 0x0F; n = 2; }
+    else if ((c & 0xF8) == 0xF0) { c &= 0x07; n = 3; }
+    else { *s += 1; return '?'; }
+    p++;
+    for (int i = 0; i < n; i++, p++) {
+        if ((*p & 0xC0) != 0x80) { *s = (const char *)p; return '?'; }
+        c = (c << 6) | (*p & 0x3F);
+    }
+    *s = (const char *)p;
+    return c;
+}
+
+// --- drawing primitives ----------------------------------------------------------------------
+
+static void __attribute__((unused)) fill(Canvas *c, int x, int y, int w, int h, uint8_t v)
+{
+    if (x < 0) { w += x; x = 0; }
+    if (y < 0) { h += y; y = 0; }
+    if (x + w > c->w) w = c->w - x;
+    if (y + h > c->h) h = c->h - y;
+    for (int j = 0; j < h; j++) memset(c->px + (y + j) * c->w + x, v, w > 0 ? w : 0);
+}
+
+// Rounded rectangle: filled with `bg`, `t`-pixel border in `fg` (t = 0: no border).
+static void rrect(Canvas *c, int x, int y, int w, int h, int r, int t, uint8_t fg, uint8_t bg)
+{
+    for (int j = 0; j < h; j++) {
+        int yy = y + j;
+        if (yy < 0 || yy >= c->h) continue;
+        for (int i = 0; i < w; i++) {
+            int xx = x + i;
+            if (xx < 0 || xx >= c->w) continue;
+            // distance into the nearest corner circle, if we're in a corner square
+            int cx = i < r ? r - i : (i >= w - r ? i - (w - r - 1) : 0);
+            int cy = j < r ? r - j : (j >= h - r ? j - (h - r - 1) : 0);
+            int d2 = cx * cx + cy * cy;
+            if (cx && cy && d2 > r * r) continue; // outside the rounded corner
+            int border = i < t || j < t || i >= w - t || j >= h - t;
+            if (cx && cy) {
+                int ri = r - t;
+                border = d2 > ri * ri;
+            }
+            c->px[yy * c->w + xx] = border ? fg : bg;
+        }
+    }
+}
+
+static stbtt_fontinfo *font(int bold) { return bold ? &font_bold : &font_reg; }
+
+static int text_w(const char *s, int px, int bold)
+{
+    stbtt_fontinfo *f = font(bold);
+    float sc = stbtt_ScaleForPixelHeight(f, px);
+    float w = 0;
+    int prev = 0;
+    while (*s) {
+        int cp = utf8_next(&s), adv, lsb;
+        if (prev) w += stbtt_GetCodepointKernAdvance(f, prev, cp) * sc;
+        stbtt_GetCodepointHMetrics(f, cp, &adv, &lsb);
+        w += adv * sc;
+        prev = cp;
+    }
+    return (int)(w + 0.999f);
+}
+
+// Draw text with its baseline at y; `ink` is the text grey level, blended over the canvas.
+static int text(Canvas *c, int x, int y, const char *s, int px, int bold, uint8_t ink)
+{
+    stbtt_fontinfo *f = font(bold);
+    float sc = stbtt_ScaleForPixelHeight(f, px);
+    float pen = x;
+    int prev = 0;
+    while (*s) {
+        int cp = utf8_next(&s), adv, lsb, gw, gh, ox, oy;
+        if (prev) pen += stbtt_GetCodepointKernAdvance(f, prev, cp) * sc;
+        stbtt_GetCodepointHMetrics(f, cp, &adv, &lsb);
+        unsigned char *g = stbtt_GetCodepointBitmap(f, sc, sc, cp, &gw, &gh, &ox, &oy);
+        int gx = (int)(pen + 0.5f) + ox, gy = y + oy;
+        for (int j = 0; g && j < gh; j++) {
+            int yy = gy + j;
+            if (yy < 0 || yy >= c->h) continue;
+            for (int i = 0; i < gw; i++) {
+                int xx = gx + i, a = g[j * gw + i];
+                if (xx < 0 || xx >= c->w || !a) continue;
+                uint8_t *d = c->px + yy * c->w + xx;
+                *d = (*d * (255 - a) + ink * a) / 255;
+            }
+        }
+        stbtt_FreeBitmap(g, NULL);
+        pen += adv * sc;
+        prev = cp;
+    }
+    return (int)pen - x;
+}
+
+// Copy as much of s as fits in max_w (with "…" when cut) into out.
+static void fit(char *out, size_t n, const char *s, int px, int bold, int max_w)
+{
+    snprintf(out, n, "%s", s);
+    if (text_w(out, px, bold) <= max_w) return;
+    size_t len = strlen(out);
+    while (len > 0) {
+        do len--; while (len > 0 && (out[len] & 0xC0) == 0x80); // back up one UTF-8 char
+        char tmp[256];
+        snprintf(tmp, sizeof tmp, "%.*s…", (int)len, out);
+        if (text_w(tmp, px, bold) <= max_w) { snprintf(out, n, "%s", tmp); return; }
+    }
+    out[0] = 0;
+}
+
+// Word-wrap s into up to `lines` lines of max_w; the last line is ellipsised. Returns lines used.
+static int wrap(char out[][160], int lines, const char *s, int px, int max_w)
+{
+    int n = 0;
+    while (*s && n < lines) {
+        while (*s == ' ') s++;
+        if (n == lines - 1) { fit(out[n++], 160, s, px, 0, max_w); break; }
+        const char *best = NULL, *p = s;
+        char buf[160];
+        while (1) {
+            const char *sp = strchr(p, ' ');
+            const char *end = sp ? sp : s + strlen(s);
+            snprintf(buf, sizeof buf, "%.*s", (int)(end - s), s);
+            if (text_w(buf, px, 0) > max_w) break;
+            best = end;
+            if (!sp) break;
+            p = sp + 1;
+        }
+        if (!best) { fit(out[n++], 160, s, px, 0, max_w); break; } // one long word
+        snprintf(out[n++], 160, "%.*s", (int)(best - s), s);
+        s = best;
+    }
+    return n;
+}
+
+// --- model -------------------------------------------------------------------------------------
+
+static int cmp_app(const void *a, const void *b)
+{
+    const App *x = a, *y = b;
+    int c = strcmp(x->cat, y->cat);
+    return c ? c : strcasecmp(x->label, y->label);
+}
+
+int ui_load(UI *ui, const char *apps_txt, int (*keep)(const char *name))
+{
+    memset(ui, 0, sizeof *ui);
+    FILE *f = fopen(apps_txt, "r");
+    if (!f) return -1;
+    char line[512];
+    while (fgets(line, sizeof line, f) && ui->napps < MAX_APPS) {
+        if (line[0] == '#' || line[0] == '\n') continue;
+        line[strcspn(line, "\r\n")] = 0;
+        char *fld[4] = {0}, *p = line;
+        for (int i = 0; i < 4 && p; i++) {
+            fld[i] = p;
+            p = strchr(p, '|');
+            if (p) *p++ = 0;
+        }
+        if (!fld[3] || !strcmp(fld[0], "hello") || !strcmp(fld[0], "apps")) continue;
+        if (keep && !keep(fld[0])) continue;
+        App *a = &ui->apps[ui->napps++];
+        snprintf(a->name, sizeof a->name, "%s", fld[0]);
+        snprintf(a->label, sizeof a->label, "%s", fld[1]);
+        snprintf(a->desc, sizeof a->desc, "%s", fld[2]);
+        snprintf(a->cat, sizeof a->cat, "%s", fld[3]);
+    }
+    fclose(f);
+    qsort(ui->apps, ui->napps, sizeof(App), cmp_app);
+    // Categories, biggest first, after "All".
+    snprintf(ui->cats[ui->ncats++], 32, "All");
+    int count[MAX_CATS] = {0};
+    for (int i = 0; i < ui->napps; i++) {
+        int k;
+        for (k = 1; k < ui->ncats; k++)
+            if (!strcmp(ui->cats[k], ui->apps[i].cat)) break;
+        if (k == ui->ncats) {
+            if (ui->ncats == MAX_CATS) continue;
+            snprintf(ui->cats[ui->ncats++], 32, "%s", ui->apps[i].cat);
+        }
+        count[k]++;
+    }
+    for (int i = 1; i < ui->ncats; i++)
+        for (int j = i + 1; j < ui->ncats; j++)
+            if (count[j] > count[i]) {
+                char t[32];
+                int tc = count[i];
+                memcpy(t, ui->cats[i], 32); memcpy(ui->cats[i], ui->cats[j], 32); memcpy(ui->cats[j], t, 32);
+                count[i] = count[j]; count[j] = tc;
+            }
+    ui_set_cat(ui, 0);
+    return ui->napps;
+}
+
+void ui_set_cat(UI *ui, int cat)
+{
+    if (cat < 0 || cat >= ui->ncats) cat = 0;
+    ui->cat = cat;
+    ui->page = 0;
+    ui->nview = 0;
+    for (int i = 0; i < ui->napps; i++)
+        if (cat == 0 || !strcmp(ui->apps[i].cat, ui->cats[cat])) ui->view[ui->nview++] = i;
+}
+
+// --- layout ------------------------------------------------------------------------------------
+
+#define COLS 2
+#define ROWS 6
+#define PER_PAGE (COLS * ROWS)
+
+int ui_pages(const UI *ui) { return ui->nview ? (ui->nview + PER_PAGE - 1) / PER_PAGE : 1; }
+
+static void add_hit(UI *ui, int x, int y, int w, int h, int kind, int arg)
+{
+    if (ui->nhits < MAX_HITS) ui->hits[ui->nhits++] = (Hit){ x, y, w, h, kind, arg };
+}
+
+static void button(Canvas *c, int x, int y, int w, int h, const char *label, int px, int on, int enabled)
+{
+    uint8_t fg = enabled ? 0 : 170;
+    rrect(c, x, y, w, h, h / 2 < 24 ? h / 2 : 24, 4, fg, on ? 0 : 255);
+    int tw = text_w(label, px, 1);
+    text(c, x + (w - tw) / 2, y + h / 2 + px * 7 / 20, label, px, 1, on ? 255 : fg);
+}
+
+void ui_render(UI *ui, Canvas *c)
+{
+    const int W = c->w, H = c->h;
+    const float S = W / 1072.0f; // layout is designed for the Clara Colour's 1072x1448
+#define P(v) ((int)((v) * S + 0.5f))
+    const int M = P(32);
+    char buf[256];
+
+    memset(c->px, 255, (size_t)W * H);
+    ui->nhits = 0;
+
+    // Header: title, app count, Exit.
+    text(c, M, P(108), "Claude Apps", P(68), 1, 0);
+    snprintf(buf, sizeof buf, "%d apps", ui->napps);
+    text(c, M, P(160), buf, P(30), 0, 110);
+    int bw = P(190), bh = P(92), bx = W - M - bw, by = P(38);
+    button(c, bx, by, bw, bh, "Exit", P(38), 0, 1);
+    add_hit(ui, bx - P(16), 0, bw + P(16) + M, by + bh + P(16), HIT_EXIT, 0);
+
+    // Category tabs.
+    int ty = P(196), th = P(84), gap = P(12);
+    int tw_total = W - 2 * M - gap * (ui->ncats - 1);
+    int tx = M;
+    for (int i = 0; i < ui->ncats; i++) {
+        int tw = tw_total / ui->ncats;
+        int px = P(30);
+        fit(buf, sizeof buf, ui->cats[i], px, 1, tw - P(16));
+        button(c, tx, ty, tw, th, buf, px, i == ui->cat, 1);
+        add_hit(ui, tx, ty - gap, tw, th + 2 * gap, HIT_CAT, i);
+        tx += tw + gap;
+    }
+
+    // App tiles.
+    int fy = H - P(140); // footer top
+    int gy = ty + th + P(32), gh = fy - P(24) - gy;
+    int cgap = P(20), rgap = P(18);
+    int cw = (W - 2 * M - cgap * (COLS - 1)) / COLS;
+    int ch = (gh - rgap * (ROWS - 1)) / ROWS;
+    int first = ui->page * PER_PAGE;
+    for (int k = 0; k < PER_PAGE && first + k < ui->nview; k++) {
+        const App *a = &ui->apps[ui->view[first + k]];
+        int x = M + (k % COLS) * (cw + cgap), y = gy + (k / COLS) * (ch + rgap);
+        rrect(c, x, y, cw, ch, P(22), 3, 0, 255);
+        int pad = P(22);
+        fit(buf, sizeof buf, a->label, P(40), 1, cw - 2 * pad);
+        text(c, x + pad, y + pad + P(36), buf, P(40), 1, 0);
+        char lines[2][160];
+        int n = wrap(lines, 2, a->desc, P(26), cw - 2 * pad);
+        for (int i = 0; i < n; i++) text(c, x + pad, y + pad + P(80) + i * P(32), lines[i], P(26), 0, 90);
+        add_hit(ui, x, y, cw, ch, HIT_APP, ui->view[first + k]);
+    }
+    if (!ui->nview) text(c, M, gy + P(60), "No apps installed.", P(36), 0, 90);
+
+    // Footer: Prev, page n/m, Next.
+    int pages = ui_pages(ui), fbw = P(250), fbh = P(100), fby = fy + P(10);
+    button(c, M, fby, fbw, fbh, "‹ Prev", P(36), 0, ui->page > 0);
+    button(c, W - M - fbw, fby, fbw, fbh, "Next ›", P(36), 0, ui->page < pages - 1);
+    add_hit(ui, 0, fby - P(10), M + fbw + P(20), H - fby + P(10), HIT_PREV, 0);
+    add_hit(ui, W - M - fbw - P(20), fby - P(10), M + fbw + P(20), H - fby + P(10), HIT_NEXT, 0);
+    snprintf(buf, sizeof buf, "Page %d of %d", ui->page + 1, pages);
+    text(c, (W - text_w(buf, P(32), 0)) / 2, fby + fbh / 2 + P(11), buf, P(32), 0, 60);
+#undef P
+}
+
+const Hit *ui_hit(const UI *ui, int x, int y)
+{
+    for (int i = 0; i < ui->nhits; i++) {
+        const Hit *h = &ui->hits[i];
+        if (x >= h->x && x < h->x + h->w && y >= h->y && y < h->y + h->h) return h;
+    }
+    return NULL;
+}
+
+void ui_press(const UI *ui, Canvas *c, const Hit *h)
+{
+    (void)ui;
+    for (int j = h->y; j < h->y + h->h && j < c->h; j++)
+        for (int i = h->x; i < h->x + h->w && i < c->w; i++)
+            if (j >= 0 && i >= 0) c->px[j * c->w + i] = 255 - c->px[j * c->w + i];
+}
+
+int ui_apply(UI *ui, const Hit *h)
+{
+    if (!h) return UI_IGNORED;
+    switch (h->kind) {
+    case HIT_EXIT: return UI_EXIT;
+    case HIT_APP: return UI_LAUNCH;
+    case HIT_CAT:
+        if (h->arg == ui->cat) return UI_IGNORED;
+        ui_set_cat(ui, h->arg);
+        return UI_REDRAW;
+    case HIT_PREV:
+        if (ui->page == 0) return UI_IGNORED;
+        ui->page--;
+        return UI_REDRAW;
+    case HIT_NEXT:
+        if (ui->page >= ui_pages(ui) - 1) return UI_IGNORED;
+        ui->page++;
+        return UI_REDRAW;
+    }
+    return UI_IGNORED;
+}

@@ -1,0 +1,41 @@
+// PC test driver for the Claude Apps launcher: renders to PNG and replays taps.
+// Usage: kt-home-host <apps.txt> <regular.ttf> <bold.ttf> <out-prefix> [x,y ...]
+// Writes <out-prefix>-0.png, then one PNG per tap; prints "launch <app>" / "exit".
+#include "ui.h"
+#include <stdio.h>
+#include <stdlib.h>
+
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "stb_image_write.h"
+
+static void save(Canvas *c, const char *prefix, int n)
+{
+    char path[512];
+    snprintf(path, sizeof path, "%s-%d.png", prefix, n);
+    stbi_write_png(path, c->w, c->h, 1, c->px, c->w);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc < 5) {
+        fprintf(stderr, "usage: %s apps.txt regular.ttf bold.ttf out-prefix [x,y ...]\n", argv[0]);
+        return 2;
+    }
+    static UI ui;
+    if (ui_fonts(argv[2], argv[3])) { fprintf(stderr, "font load failed\n"); return 1; }
+    if (ui_load(&ui, argv[1], NULL) < 0) { fprintf(stderr, "can't read %s\n", argv[1]); return 1; }
+    Canvas c = { 1072, 1448, malloc(1072 * 1448) };
+    ui_render(&ui, &c);
+    save(&c, argv[4], 0);
+    for (int i = 5; i < argc; i++) {
+        int x, y;
+        if (sscanf(argv[i], "%d,%d", &x, &y) != 2) continue;
+        const Hit *h = ui_hit(&ui, x, y);
+        int r = ui_apply(&ui, h);
+        if (r == UI_EXIT) { puts("exit"); return 0; }
+        if (r == UI_LAUNCH) { printf("launch %s\n", ui.apps[h->arg].name); return 0; }
+        ui_render(&ui, &c);
+        save(&c, argv[4], i - 4);
+    }
+    return 0;
+}
