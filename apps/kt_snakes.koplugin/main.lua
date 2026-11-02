@@ -55,7 +55,7 @@ _G.KT_APPS.snakes = function(on_close)
         last = note
         if p == 100 then
             status(); G.redraw(true)
-            K.info(names[cur] .. " wins! 🎉")
+            K.info(names[cur] .. " wins!")
             return
         end
         if d ~= 6 then cur = cur % #players + 1 end
@@ -64,7 +64,7 @@ _G.KT_APPS.snakes = function(on_close)
     end
     setup(2, true)
     G = K.game{ title = "Snakes & Ladders", color = K.C.green, square = true, paint = paint, on_close = on_close, rows = {
-        { { text = "🎲 Roll", bg = K.C.lyellow, callback = function() if not players[cur].cpu then roll() end end },
+        { { text = "Roll", bg = K.C.lyellow, callback = function() if not players[cur].cpu then roll() end end },
           { text = "New game", callback = function()
             K.choose("Players", { "You vs 1 computer", "You vs 3 computers", "2 players", "3 players", "4 players" }, function(i)
                 local n = ({ 2, 4, 2, 3, 4 })[i]

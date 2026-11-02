@@ -60,7 +60,7 @@ _G.KT_APPS.farkle = function(on_close)
         if not farkled then scores[turn] = scores[turn] + banked end
         if scores[turn] >= GOAL then
             wins[turn] = wins[turn] + 1; st:saveSetting("wins", wins); st:flush()
-            msg = turn == 1 and "You win! 🎉" or "CPU wins."
+            msg = turn == 1 and "You win!" or "CPU wins."
             K.info(msg .. string.format("\n\nWins: you %d, CPU %d", wins[1], wins[2]))
             scores = { 0, 0 }
         end

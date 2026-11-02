@@ -149,3 +149,15 @@ go9|Go 9x9|The ancient board game on a 9x9 board, vs computer or a friend|Games
 tripeaks|TriPeaks|Solitaire: clear three peaks by playing cards one higher or lower|Games
 crazy8|Crazy Eights|Shed your cards by matching suit or rank; eights are wild. vs 1–3 CPUs|Games
 videopoker|Video Poker|Jacks or Better video poker with hold/draw and paytable|Games
+ultimate|Ultimate Tic-Tac-Toe|Nine boards in one: your move picks the opponent's board. vs CPU or 2 players|Games
+make24|Make 24|Combine four numbers with + − × ÷ to make 24; timed-free levels and hints|Games
+lemonade|Lemonade Stand|Run a lemonade stand for 30 days: weather, prices, stock and profit|Games
+dungeon|Dungeon Crawl|Turn-based roguelike: explore 10 colour dungeon levels, fight, loot|Games
+morris|Nine Men's Morris|Mills strategy board game vs computer or a friend|Games
+pig|Pig Dice|Roll as long as you dare — a 1 loses your turn total. First to 100 vs CPU|Games
+futoshiki|Futoshiki|Latin-square logic puzzle with greater-than signs, 4x4 to 7x7|Games
+seqmemory|Sequence Memory|Memorise a growing colour sequence, then repeat it|Games
+acesup|Aces Up|Quick solitaire: discard lower cards of the same suit until only aces remain|Games
+chesspuzzles|Knight & Queens|Knight's Tour and N-Queens chessboard puzzles|Games
+mahjong|Mahjong Solitaire|Match free pairs of colour tiles to clear the stacked layout|Games
+shutbox|Shut the Box|Roll two dice and shut tiles that add up to the total|Games

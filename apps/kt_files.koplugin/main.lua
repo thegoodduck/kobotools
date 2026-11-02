@@ -25,7 +25,7 @@ _G.KT_APPS.files = function(on_close)
         table.sort(files, function(a, b) return a[1]:lower() < b[1]:lower() end)
         local items = {}
         if dir ~= "/" then items[1] = { text = "⬆ ..", callback = function() open(dir:match("^(.*)/[^/]*$") ~= "" and dir:match("^(.*)/[^/]*$") or "/") end } end
-        for _, d in ipairs(dirs) do items[#items + 1] = { text = "📁 " .. d[1], callback = function() open((dir == "/" and "" or dir) .. "/" .. d[1]) end } end
+        for _, d in ipairs(dirs) do items[#items + 1] = { text = "▸ " .. d[1], callback = function() open((dir == "/" and "" or dir) .. "/" .. d[1]) end } end
         for _, f in ipairs(files) do
             local p = (dir == "/" and "" or dir) .. "/" .. f[1]
             items[#items + 1] = { text = f[1], mandatory = human(f[2].size), callback = function()

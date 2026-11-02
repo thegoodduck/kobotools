@@ -888,4 +888,48 @@ function K.fmt(n, d)
     return s
 end
 
+-- ---------------------------------------------------------------- charts
+-- bar chart: vals = { {label, value}, ... }
+function K.bars(bb, x, y, w, h, vals, colors, fmt)
+    local mx = 0
+    for _, v in ipairs(vals) do mx = math.max(mx, v[2] or 0) end
+    if mx <= 0 then mx = 1 end
+    local n = #vals
+    if n == 0 then K.drawText(bb, "No data yet", 32, x, y, w, h, K.GRAY) return end
+    local bw = math.floor(w / n)
+    local lab = 34
+    for i, v in ipairs(vals) do
+        local bh = math.floor((h - lab - 34) * (v[2] or 0) / mx)
+        local col = type(colors) == "table" and colors[(i - 1) % #colors + 1] or (colors or K.C.blue)
+        K.fill(bb, x + (i - 1) * bw + 3, y + h - lab - bh, bw - 6, bh, col)
+        if bw > 36 then
+            K.drawText(bb, fmt and fmt(v[2]) or K.fmt(v[2], 1), math.min(24, bw - 4), x + (i - 1) * bw, y + h - lab - bh - 32, bw, 30, K.BLACK)
+            K.drawText(bb, v[1], math.min(22, math.floor(bw / 2.2) + 8), x + (i - 1) * bw, y + h - lab, bw, lab, K.DARK)
+        end
+    end
+    K.fill(bb, x, y + h - lab, w, 2, K.BLACK)
+end
+-- line chart of numbers (pts = list of numbers), with min/max labels
+function K.lineChart(bb, x, y, w, h, pts, color, fmt)
+    K.box(bb, x, y, w, h, K.WHITE, K.GRAY, 2)
+    if #pts < 1 then K.drawText(bb, "No data yet", 32, x, y, w, h, K.GRAY) return end
+    local mn, mx = math.huge, -math.huge
+    for _, v in ipairs(pts) do mn = math.min(mn, v); mx = math.max(mx, v) end
+    if mx == mn then mx = mn + 1 end
+    local pad = 50
+    local function px(i) return x + pad + math.floor((w - 2 * pad) * (#pts == 1 and 0.5 or (i - 1) / (#pts - 1))) end
+    local function py(v) return y + pad + math.floor((h - 2 * pad) * (1 - (v - mn) / (mx - mn))) end
+    for k = 0, 4 do K.fill(bb, x + pad, y + pad + math.floor((h - 2 * pad) * k / 4), w - 2 * pad, 1, K.LIGHT) end
+    for i = 2, #pts do K.line(bb, px(i - 1), py(pts[i - 1]), px(i), py(pts[i]), 5, color or K.C.blue) end
+    for i = 1, #pts do K.circle(bb, px(i), py(pts[i]), 7, color or K.C.blue) end
+    K.drawTextL(bb, (fmt or K.fmt)(mx), 22, x + 4, y + 8, K.DARK)
+    K.drawTextL(bb, (fmt or K.fmt)(mn), 22, x + 4, y + h - 34, K.DARK)
+end
+-- simple full-screen picture app: paint(bb,x,y,w,h); rows optional
+function K.picture(title, color, paint, on_close, rows, tap)
+    local G = K.game{ title = title, color = color, paint = paint, tap = tap, on_close = on_close, rows = rows or {} }
+    G.show()
+    return G
+end
+
 return K

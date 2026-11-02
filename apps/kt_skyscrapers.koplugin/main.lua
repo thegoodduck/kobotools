@@ -50,7 +50,7 @@ _G.KT_APPS.skyscrapers = function(on_close)
         for i = 1, N do if seen(t[i]) ~= clues.t[i] or seen(b[i]) ~= clues.b[i] or seen(l[i]) ~= clues.l[i] or seen(r[i]) ~= clues.r[i] then return false end end
         return true
     end
-    local function status() G.set(solved() and "Solved! 🏙  Tap New" or (N .. "×" .. N .. " — tap a cell to cycle heights")) end
+    local function status() G.set(solved() and "Solved!   Tap New" or (N .. "×" .. N .. " — tap a cell to cycle heights")) end
     local heightCol = { K.C.lgreen, K.C.lyellow, K.C.lorange, K.C.lred, K.C.lpurple, K.C.lblue, K.C.lteal }
     local function paint(bb, x, y, w, h)
         local gr = K.grid(w, h, N + 2, N + 2)

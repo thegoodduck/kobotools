@@ -34,7 +34,7 @@ _G.KT_APPS.crazy8 = function(on_close)
     local nextTurn
     local function finish(p)
         if #hands[p] == 0 then
-            if p == 1 then wins = wins + 1; st:saveSetting("wins", wins); st:flush(); K.info("You win! 🎉 (" .. wins .. " wins)") else K.info("CPU " .. (p - 1) .. " wins.") end
+            if p == 1 then wins = wins + 1; st:saveSetting("wins", wins); st:flush(); K.info("You win! (" .. wins .. " wins)") else K.info("CPU " .. (p - 1) .. " wins.") end
             msg = "Game over – tap New"
             turn = 0
             return true

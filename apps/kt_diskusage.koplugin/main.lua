@@ -52,7 +52,7 @@ _G.KT_APPS.diskusage = function(on_close)
             for _, r in ipairs(rows) do
                 local pct = all > 0 and math.floor(r[2] / all * 100) or 0
                 local bar = string.rep("█", math.floor(pct / 5)) .. string.rep("░", 20 - math.floor(pct / 5))
-                items[#items + 1] = { text = (r[4] and "📁 " or "") .. r[1] .. "\n" .. bar .. " " .. pct .. "%", mandatory = human(r[2]),
+                items[#items + 1] = { text = (r[4] and "▸ " or "") .. r[1] .. "\n" .. bar .. " " .. pct .. "%", mandatory = human(r[2]),
                     callback = function() if r[4] then scan(dir .. "/" .. r[1]) end end }
             end
             local title = dir .. " — " .. human(all)
