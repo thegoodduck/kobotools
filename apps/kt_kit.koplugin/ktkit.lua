@@ -422,7 +422,7 @@ function K.game(o)
     G.bw, G.bh = bw, bh
     G.status = K.status(L.W, L.status, o.status_px or 36, o.status_color)
     G.set = G.status.set
-    G.board = K.board(bw, bh, function(_, bb, x, y) o.paint(bb, x, y, bw, bh) end,
+    G.board = o.board_widget or K.board(bw, bh, function(_, bb, x, y) o.paint(bb, x, y, bw, bh) end,
         o.tap and function(_, x, y) o.tap(x, y) end,
         o.hold and function(_, x, y) o.hold(x, y) end,
         o.pan and function(_, x, y, rel) o.pan(x, y, rel) end)
@@ -437,6 +437,7 @@ function K.game(o)
     G.root = K.root(L, { title = o.title, color = o.color, status = G.status, board = boardw, rows = rows,
         on_close = o.on_close, on_swipe = o.on_swipe, left = o.left, on_exit = o.on_exit, bg = o.bg })
     function G.redraw(full) G.root:refresh(full) end
+    if o.board_widget then o.board_widget.root = G.root end
     function G.show() UIManager:show(G.root); G.root:refresh(true) end
     function G.exit() G.root:exit() end
     return G
@@ -941,6 +942,92 @@ function K.picture(title, color, paint, on_close, rows, tap)
     local G = K.game{ title = title, color = color, paint = paint, tap = tap, on_close = on_close, rows = rows or {} }
     G.show()
     return G
+end
+
+-- ---------------------------------------------------------------- drawing canvas
+-- RGB canvas widget with stroke callbacks.
+-- cb = { start(x, y), move(x0, y0, x1, y1) -> optional dirty {x,y,w,h}, finish(), tap(x, y) }
+-- pad.canvas is the Blitbuffer; pad.root must be set to the shown top widget for partial refreshes.
+function K.drawpad(w, h, bg, cb)
+    local canvas = Blitbuffer.new(w, h, Blitbuffer.TYPE_BBRGB32)
+    canvas:paintRectRGB32(0, 0, w, h, (bg or WHITE):getColorRGB32())
+    local b = InputContainer:new{ dimen = Geom:new{ x = 0, y = 0, w = w, h = h } }
+    b.canvas = canvas
+    local rng = function() return b.dimen end
+    b.ges_events = {
+        PadTouch = { GestureRange:new{ ges = "touch", range = rng } },
+        PadPan = { GestureRange:new{ ges = "pan", range = rng } },
+        PadHoldPan = { GestureRange:new{ ges = "hold_pan", range = rng } },
+        PadPanRel = { GestureRange:new{ ges = "pan_release", range = rng } },
+        PadHoldRel = { GestureRange:new{ ges = "hold_release", range = rng } },
+        PadHoldPanRel = { GestureRange:new{ ges = "hold_pan_release", range = rng } },
+        PadSwipe = { GestureRange:new{ ges = "swipe", range = rng } },
+        PadTap = { GestureRange:new{ ges = "tap", range = rng } },
+        PadHold = { GestureRange:new{ ges = "hold", range = rng } },
+    }
+    local last
+    local function rel(p) return K.clamp(p.x - b.dimen.x, 0, w - 1), K.clamp(p.y - b.dimen.y, 0, h - 1) end
+    function b:dirty(x, y, ww, hh)
+        if not self.root then return end
+        local r = Geom:new{ x = self.dimen.x + math.max(0, x), y = self.dimen.y + math.max(0, y), w = ww, h = hh }
+        UIManager:setDirty(self.root, function() return "fast", r end)
+    end
+    function b:refreshAll() if self.root then UIManager:setDirty(self.root, function() return "ui", self.dimen end) end end
+    local function safe(fn, ...) if fn then local ok, err = pcall(fn, ...); if not ok then logger.err("drawpad:", err) end return err end end
+    function b:onPadTouch(_, ges)
+        local x, y = rel(ges.pos)
+        last = { x, y }
+        local r = safe(cb.start, x, y)
+        if type(r) == "table" then self:dirty(r[1], r[2], r[3], r[4]) end
+        return true
+    end
+    local function move(_, _, ges)
+        if not last then return true end
+        local x, y = rel(ges.pos)
+        local r = safe(cb.move, last[1], last[2], x, y)
+        last = { x, y }
+        if type(r) == "table" then b:dirty(r[1], r[2], r[3], r[4]) end
+        return true
+    end
+    b.onPadPan, b.onPadHoldPan = move, move
+    local function finish(_, _, ges)
+        if last then
+            if ges and (ges.end_pos or (ges.pos and ges.ges ~= "tap" and ges.ges ~= "hold")) then move(nil, nil, { pos = ges.end_pos or ges.pos }) end
+            last = nil
+            safe(cb.finish)
+        end
+        return true
+    end
+    b.onPadPanRel, b.onPadHoldRel, b.onPadHoldPanRel, b.onPadSwipe = finish, finish, finish, finish
+    function b:onPadTap(_, ges) last = nil; if cb.tap then local x, y = rel(ges.pos); safe(cb.tap, x, y) end safe(cb.finish) return true end
+    function b:onPadHold() return true end
+    function b:getSize() return Geom:new{ w = w, h = h } end
+    function b:paintTo(bb, x, y)
+        self.dimen.x, self.dimen.y = x, y
+        bb:blitFrom(canvas, x, y, 0, 0, w, h)
+        if cb.overlay then pcall(cb.overlay, bb, x, y) end
+    end
+    function b:clear(c) canvas:paintRectRGB32(0, 0, w, h, (c or bg or WHITE):getColorRGB32()) end
+    function b:save(app, prefix)
+        local dir = K.dataDir(app)
+        local path = dir .. "/" .. (prefix or app) .. "-" .. os.date("%Y%m%d-%H%M%S") .. ".png"
+        local ok, err = pcall(function() canvas:writePNG(path) end)
+        if ok then K.info("Saved:\n" .. path, 4) else K.info("Save failed: " .. tostring(err)) end
+        return ok and path
+    end
+    function b:onCloseWidget() if canvas then canvas:free(); canvas = nil end end
+    return b
+end
+-- thick colour stroke segment into a bb, returns dirty rect
+function K.stroke(bb, x0, y0, x1, y1, t, color)
+    local dx, dy = x1 - x0, y1 - y0
+    local n = math.max(1, math.floor(math.max(math.abs(dx), math.abs(dy)) / math.max(1, t / 3)))
+    local half = math.floor(t / 2)
+    for i = 0, n do
+        local x, y = math.floor(x0 + dx * i / n), math.floor(y0 + dy * i / n)
+        K.circle(bb, x, y, half, color)
+    end
+    return { math.min(x0, x1) - t, math.min(y0, y1) - t, math.abs(dx) + 2 * t, math.abs(dy) + 2 * t }
 end
 
 return K

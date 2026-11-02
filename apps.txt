@@ -213,3 +213,16 @@ archive|Internet Archive|Search books and texts on archive.org and read them in 
 eonet|Natural Events|Live wildfires, storms, volcanoes and icebergs tracked by NASA EONET|Network
 aurora|Aurora Forecast|Planetary Kp index chart and 3-day geomagnetic forecast (NOAA SWPC)|Network
 hnsearch|HN Search|Search all of Hacker News: stories and comments (Algolia)|Network
+pixelart|Pixel Art|Colour pixel-art editor: 16x16 or 32x32, palette, fill, save as PNG|Creative
+colorbook|Colouring Book|Generated stained-glass pictures to colour in, or colour-by-number|Creative
+spirograph|Spirograph|Draw colourful hypotrochoid curves layer by layer and save them|Creative
+kaleido|Kaleidoscope|Draw with 6- or 8-fold mirror symmetry in colour|Creative
+mandala|Mandala Maker|Generate unique colourful symmetric mandalas; colour them or save|Creative
+lsystem|Fractal Plants|L-system fractals: ferns, trees, dragon and Koch curves in colour|Creative
+truchet|Pattern Maker|Generative tile patterns: Truchet arcs, triangles, mazes and weaves|Creative
+automata|Cellular Automata|Elementary 1-D cellular automata (Rule 30, 90, 110…) drawn in colour|Creative
+harmonograph|Harmonograph|Damped-pendulum drawings: elegant random curves in colour|Creative
+graphpaper|Drawing Pad|Freehand colour drawing on plain, grid, dot or lined paper|Creative
+crossstitch|Cross Stitch|Design cross-stitch patterns with thread colours, symbols and a stitch count|Creative
+palette|Palette Generator|Harmonious colour palettes: lock favourites, get hex codes|Creative
+signmaker|Sign Maker|Huge colourful text signs and banners for the screen|Creative
