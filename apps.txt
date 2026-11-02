@@ -244,3 +244,9 @@ jigsaw|Jigsaw Swap|Restore a scrambled colour picture by swapping tiles; 3x3 up 
 iceslide|Ice Slide|Slide across the ice until you hit a rock; reach the goal in few moves. Endless levels|Games
 unblock|Unblock|Rush-hour style sliding puzzle: free the red car. Generated levels|Games
 loopover|Loopover|Shift rows and columns (they wrap around) to sort the colour grid. Levels 3x3 to 6x6|Games
+numbrix|Numbrix|Fill in the numbers to make a path 1…N² through neighbouring cells. Levels 4x4 to 9x9|Games
+colorlights|Colour Lights|Lights Out with three colours: each tap cycles a cell and its neighbours. 25 levels|Games
+numbersround|Numbers Round|Reach the target from six numbers with + − × ÷, TV-quiz style. Easy to hard|Games
+klotski|Klotski|Classic sliding-block puzzles: get the big block to the exit. 6 famous layouts|Games
+quarto|Quarto|Give your opponent the piece they must place; four in a row sharing a trait wins. vs CPU|Games
+bimaru|Bimaru|Battleship puzzle: find the hidden fleet from row and column counts. Levels 6x6 to 10x10|Games
