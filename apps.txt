@@ -286,3 +286,11 @@ stamps|Symbol Stamps|Stamp colourful symbols and shapes to make pictures and pat
 doodle|Daily Doodle|A drawing prompt for every day plus a colour sketch pad|Creative
 colorwheel|Colour Wheel|Interactive colour wheel: complementary, triadic, warm/cool and tints explained|Creative
 blackout|Blackout Poetry|Find a poem hidden in a page of classic prose by blacking out the other words|Creative
+madlibs|Word Libs|Fill in nouns, verbs and adjectives, then read the silly story you made|Creative
+acrostic|Acrostic Poems|Write an acrostic poem: each line starts with a letter of your word, shown in colour|Creative
+limerick|Limerick Maker|Write limericks with the AABBA rhyme scheme and syllable hints|Creative
+quilt|Quilt Designer|Design a patchwork quilt: tap squares to cycle block patterns and fabric colours|Creative
+mosaic|Star Mosaic|Islamic-style geometric star tilings generated in colour|Creative
+textart|Text Art|Turn words into big block-letter banners and boxed text you can read off the screen|Creative
+melody|Melody Writer|Write simple melodies on a music staff with coloured notes; see note names|Creative
+tangram|Tangram|Rotate and place the seven colour tans to recreate silhouettes|Creative
