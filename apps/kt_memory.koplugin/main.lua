@@ -206,34 +206,40 @@ end
 
 -- ===== Memory (card matching) =====
 local NSYM = 12
-local SIZES = { ["4x4"] = { cols = 4, rows = 4 }, ["4x6"] = { cols = 4, rows = 6 } }
-local SIZE_ORDER = { "4x4", "4x6" }
+-- sizes double as difficulty levels: 4, 6, 8 and 12 pairs
+local SIZES = { ["2x4"] = { cols = 2, rows = 4 }, ["3x4"] = { cols = 3, rows = 4 }, ["4x4"] = { cols = 4, rows = 4 }, ["4x6"] = { cols = 4, rows = 6 } }
+local SIZE_ORDER = { "2x4", "3x4", "4x4", "4x6" }
 
 -- symbol k (1..12) drawn centred on (cx, cy) with half-size s
 local function draw_sym(bb, k, cx, cy, s, fg, bg)
+    -- colour-aware drawing via ktkit when available (KOReader's paint* would grey colours)
+    local KK = package.loaded["ktkit"]
+    local function R(_, x, y, w, h, c) if KK then KK.fill(bb, x, y, w, h, c) else R(bb, x, y, w, h, c) end end
+    local function C(_, x, y, r, c, t) if KK then KK.circle(bb, x, y, r, c, t) else C(bb, x, y, r, c, t) end end
+    local function Ln(_, x1, y1, x2, y2, t, c) if KK then KLn(bb, x1, y1, x2, y2, t, c) else Ln(bb, x1, y1, x2, y2, t, c) end end
     local t = math.max(3, math.floor(s / 4))
     if k == 1 then -- disc
-        bb:paintCircle(cx, cy, s, fg)
+        C(bb, cx, cy, s, fg)
     elseif k == 2 then -- square
-        bb:paintRect(cx - s, cy - s, 2 * s, 2 * s, fg)
+        R(bb, cx - s, cy - s, 2 * s, 2 * s, fg)
     elseif k == 3 then -- triangle
         for i = 0, 2 * s do
             local hw = math.floor(i / 2)
-            bb:paintRect(cx - hw, cy - s + i, 2 * hw + 1, 1, fg)
+            R(bb, cx - hw, cy - s + i, 2 * hw + 1, 1, fg)
         end
     elseif k == 4 then -- diamond
         for i = 0, 2 * s do
             local hw = s - math.abs(i - s)
-            bb:paintRect(cx - hw, cy - s + i, 2 * hw + 1, 1, fg)
+            R(bb, cx - hw, cy - s + i, 2 * hw + 1, 1, fg)
         end
     elseif k == 5 then -- ring
-        bb:paintCircle(cx, cy, s, fg, t + 2)
+        C(bb, cx, cy, s, fg, t + 2)
     elseif k == 6 then -- plus
-        bb:paintRect(cx - s, cy - t, 2 * s, 2 * t, fg)
-        bb:paintRect(cx - t, cy - s, 2 * t, 2 * s, fg)
+        R(bb, cx - s, cy - t, 2 * s, 2 * t, fg)
+        R(bb, cx - t, cy - s, 2 * t, 2 * s, fg)
     elseif k == 7 then -- cross
-        K.line(bb, cx - s, cy - s, cx + s, cy + s, t + 2, fg)
-        K.line(bb, cx + s, cy - s, cx - s, cy + s, t + 2, fg)
+        Ln(bb, cx - s, cy - s, cx + s, cy + s, t + 2, fg)
+        Ln(bb, cx + s, cy - s, cx - s, cy + s, t + 2, fg)
     elseif k == 8 then -- star (pentagram)
         local pts = {}
         for i = 0, 4 do
@@ -242,17 +248,17 @@ local function draw_sym(bb, k, cx, cy, s, fg, bg)
         end
         for i = 0, 4 do
             local p, q = pts[i], pts[(i + 2) % 5]
-            K.line(bb, p[1], p[2], q[1], q[2], t, fg)
+            Ln(bb, p[1], p[2], q[1], q[2], t, fg)
         end
     elseif k == 9 then -- house
         for i = 0, s do
-            bb:paintRect(cx - i, cy - s + i, 2 * i + 1, 1, fg)
+            R(bb, cx - i, cy - s + i, 2 * i + 1, 1, fg)
         end
-        bb:paintRect(cx - math.floor(s * 0.7), cy, math.floor(s * 1.4), s, fg)
-        bb:paintRect(cx - math.floor(s * 0.2), cy + math.floor(s * 0.3), math.floor(s * 0.4), math.floor(s * 0.7), bg)
+        R(bb, cx - math.floor(s * 0.7), cy, math.floor(s * 1.4), s, fg)
+        R(bb, cx - math.floor(s * 0.2), cy + math.floor(s * 0.3), math.floor(s * 0.4), math.floor(s * 0.7), bg)
     elseif k == 10 then -- crescent moon
-        bb:paintCircle(cx, cy, s, fg)
-        bb:paintCircle(cx + math.floor(s * 0.5), cy - math.floor(s * 0.25), math.floor(s * 0.85), bg)
+        C(bb, cx, cy, s, fg)
+        C(bb, cx + math.floor(s * 0.5), cy - math.floor(s * 0.25), math.floor(s * 0.85), bg)
     else -- letters
         local letter = (k == 11) and "A" or "K"
         K.drawText(bb, letter, s * 2.5, cx - s, cy - s, 2 * s, 2 * s, fg == WHITE, true)
@@ -367,14 +373,17 @@ _G.KT_APPS.memory = function(on_close)
             local sz = math.floor(math.min(w, h) * 0.30)
             if c.matched then
                 bb:paintRoundedRect(x0, y0, w, h, Blitbuffer.COLOR_GRAY_D, radius)
-                draw_sym(bb, c.sym, cx, cy, sz, BLACK, Blitbuffer.COLOR_GRAY_D)
+                local KK = package.loaded["ktkit"]
+                draw_sym(bb, c.sym, cx, cy, sz, KK and KK.SEQ[(c.sym - 1) % #KK.SEQ + 1] or BLACK, Blitbuffer.COLOR_GRAY_D)
             elseif c.face then
                 bb:paintRoundedRect(x0, y0, w, h, WHITE, radius)
                 local bw = (pending and (i == pending[1] or i == pending[2])) and 8 or 4
                 bb:paintBorder(x0, y0, w, h, bw, BLACK, radius)
-                draw_sym(bb, c.sym, cx, cy, sz, BLACK, WHITE)
+                local KK = package.loaded["ktkit"]
+                draw_sym(bb, c.sym, cx, cy, sz, KK and KK.SEQ[(c.sym - 1) % #KK.SEQ + 1] or BLACK, WHITE)
             else
-                bb:paintRoundedRect(x0, y0, w, h, Blitbuffer.COLOR_GRAY_5, radius)
+                local KK = package.loaded["ktkit"]
+                if KK then KK.rrect(bb, x0, y0, w, h, KK.C.purple, radius) else bb:paintRoundedRect(x0, y0, w, h, Blitbuffer.COLOR_GRAY_5, radius) end
                 bb:paintBorder(x0, y0, w, h, 4, BLACK, radius)
                 K.drawText(bb, "?", 60, x0, y0, w, h, true, true)
             end

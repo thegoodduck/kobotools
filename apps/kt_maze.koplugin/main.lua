@@ -206,7 +206,7 @@ end
 
 -- ===== Maze =====
 local BLACK, WHITE = Blitbuffer.COLOR_BLACK, Blitbuffer.COLOR_WHITE
-local SIZES = { S = { 10, 14 }, M = { 14, 20 }, L = { 20, 30 } } -- cells wide x tall
+local SIZES = { S = { 10, 14 }, M = { 14, 20 }, L = { 20, 30 }, Lv = { 5, 7 } } -- cells wide x tall
 local DIRS = { "N", "E", "S", "W" }
 local DELTA = { N = { 0, -1 }, E = { 1, 0 }, S = { 0, 1 }, W = { -1, 0 } }
 local OPP = { N = "S", E = "W", S = "N", W = "E" }
@@ -253,6 +253,8 @@ _G.KT_APPS.maze = function(on_close)
     local maxW, maxH = L.W - 2 * L.side, L.board
     local root, sizeRow
     local sz = "M"
+    local mst = K.settings("maze")
+    local level = (mst and mst:readSetting("level")) or 1
     local cw, ch, CS, OX, OY
     local walls, px, py, moves, path, won
 
@@ -260,22 +262,28 @@ _G.KT_APPS.maze = function(on_close)
 
     local function updateStatus()
         if won then
-            status.set(string.format("Solved in %d moves! Tap New for another", moves))
+            status.set(sz == "Lv" and string.format("Level %d cleared in %d moves! Tap New for level %d", level - 1, moves, level)
+                or string.format("Solved in %d moves! Tap New for another", moves))
         elseif path then
             status.set(string.format("Size %s   Moves %d   Shortest %d", sz, moves, #path - 1))
         else
-            status.set(string.format("Size %s   Moves %d", sz, moves))
+            status.set(sz == "Lv" and string.format("Level %d   Moves %d", level, moves) or string.format("Size %s   Moves %d", sz, moves))
         end
     end
 
     local function markSize()
-        for i, name in ipairs({ "S", "M", "L" }) do
+        for i, name in ipairs({ "Lv", "M", "L" }) do
             K.setBtn(sizeRow.buttons[i], name, name == sz)
         end
     end
 
     local function newMaze()
-        cw, ch = SIZES[sz][1], SIZES[sz][2]
+        if sz == "Lv" then
+            -- level mode: the maze grows by one cell each level, up to the L size
+            cw, ch = math.min(20, 4 + level), math.min(30, 6 + math.floor(level * 1.5))
+        else
+            cw, ch = SIZES[sz][1], SIZES[sz][2]
+        end
         walls = generate(cw, ch)
         CS = math.min(math.floor(maxW / cw), math.floor(maxH / ch))
         OX = math.floor((L.W - cw * CS) / 2)
@@ -293,7 +301,9 @@ _G.KT_APPS.maze = function(on_close)
             return ox + (cx - 1) * CS + math.floor(CS / 2), oy + (cy - 1) * CS + math.floor(CS / 2)
         end
         -- goal (bottom-right)
-        bb:paintRect(ox + (cw - 1) * CS + t, oy + (ch - 1) * CS + t, CS - 2 * t, CS - 2 * t, Blitbuffer.COLOR_GRAY_9)
+        local KK = package.loaded["ktkit"]
+        if KK then KK.fill(bb, ox + (cw - 1) * CS + t, oy + (ch - 1) * CS + t, CS - 2 * t, CS - 2 * t, KK.C.green)
+        else bb:paintRect(ox + (cw - 1) * CS + t, oy + (ch - 1) * CS + t, CS - 2 * t, CS - 2 * t, Blitbuffer.COLOR_GRAY_9) end
         -- solver path
         if path then
             local dot = math.max(4, math.floor(CS / 5))
@@ -302,7 +312,8 @@ _G.KT_APPS.maze = function(on_close)
                 local cx, cy = (i - 1) % cw + 1, math.floor((i - 1) / cw) + 1
                 local mx, my = center(cx, cy)
                 if lastx then
-                    K.line(bb, lastx, lasty, mx, my, math.max(4, math.floor(CS / 6)), Blitbuffer.COLOR_GRAY_7)
+                    if KK then KK.line(bb, lastx, lasty, mx, my, math.max(4, math.floor(CS / 6)), KK.C.orange)
+                    else K.line(bb, lastx, lasty, mx, my, math.max(4, math.floor(CS / 6)), Blitbuffer.COLOR_GRAY_7) end
                 end
                 lastx, lasty = mx, my
                 bb:paintRect(mx - math.floor(dot / 2), my - math.floor(dot / 2), dot, dot, BLACK)
@@ -321,7 +332,8 @@ _G.KT_APPS.maze = function(on_close)
         end
         -- player
         local pcx, pcy = center(px, py)
-        bb:paintCircle(pcx, pcy, math.max(4, math.floor(CS * 0.3)), BLACK)
+        if KK then KK.circle(bb, pcx, pcy, math.max(4, math.floor(CS * 0.3)), KK.C.red)
+        else bb:paintCircle(pcx, pcy, math.max(4, math.floor(CS * 0.3)), BLACK) end
     end
 
     local function move(dir)
@@ -331,7 +343,13 @@ _G.KT_APPS.maze = function(on_close)
         px, py = px + v[1], py + v[2]
         moves = moves + 1
         path = nil
-        if px == cw and py == ch then won = true end
+        if px == cw and py == ch then
+            won = true
+            if sz == "Lv" then
+                level = level + 1
+                if mst then pcall(function() mst:saveSetting("level", level); mst:flush() end) end
+            end
+        end
         updateStatus()
         root:refresh()
     end
@@ -400,7 +418,7 @@ _G.KT_APPS.maze = function(on_close)
         end
     end
     sizeRow = K.row({
-        { text = "S", callback = setSize("S") },
+        { text = "Lv", callback = setSize("Lv") },
         { text = "M", callback = setSize("M") },
         { text = "L", callback = setSize("L") },
         { text = "New", callback = function() newMaze(); root:refresh(true) end },
