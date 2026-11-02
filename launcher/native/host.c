@@ -12,7 +12,7 @@ static void save(Canvas *c, const char *prefix, int n)
 {
     char path[512];
     snprintf(path, sizeof path, "%s-%d.png", prefix, n);
-    stbi_write_png(path, c->w, c->h, 1, c->px, c->w);
+    stbi_write_png(path, c->w, c->h, CANVAS_BPP, c->px, c->w * CANVAS_BPP);
 }
 
 int main(int argc, char **argv)
@@ -24,7 +24,7 @@ int main(int argc, char **argv)
     static UI ui;
     if (ui_fonts(argv[2], argv[3])) { fprintf(stderr, "font load failed\n"); return 1; }
     if (ui_load(&ui, argv[1], NULL) < 0) { fprintf(stderr, "can't read %s\n", argv[1]); return 1; }
-    Canvas c = { 1072, 1448, malloc(1072 * 1448) };
+    Canvas c = { 1072, 1448, malloc(1072 * 1448 * CANVAS_BPP) };
     ui_render(&ui, &c);
     save(&c, argv[4], 0);
     for (int i = 5; i < argc; i++) {

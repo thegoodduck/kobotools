@@ -108,14 +108,16 @@ static void map_touch(const Dev *d, int rx, int ry, int W, int H, int *sx, int *
 
 static int fbfd = -1;
 static FBInkConfig cfg;
+static int color_panel = 0;
 
 static void blit(const Canvas *c, int x, int y, int w, int h, int flash)
 {
     FBInkConfig k = cfg;
     k.is_flashing = flash;
-    k.wfm_mode = flash ? WFM_GC16 : WFM_AUTO;
+    // Kaleido: GCC16 is the colour-image waveform; plain GC16 elsewhere.
+    k.wfm_mode = flash ? (color_panel ? WFM_GCC16 : WFM_GC16) : WFM_AUTO;
     if (x == 0 && y == 0 && w == c->w && h == c->h) {
-        fbink_print_raw_data(fbfd, c->px, c->w, c->h, (size_t)c->w * c->h, 0, 0, &k);
+        fbink_print_raw_data(fbfd, c->px, c->w, c->h, (size_t)c->w * c->h * CANVAS_BPP, 0, 0, &k);
         return;
     }
     // Sub-rectangle: copy it out, since raw data must be contiguous.
@@ -124,10 +126,11 @@ static void blit(const Canvas *c, int x, int y, int w, int h, int flash)
     if (x + w > c->w) w = c->w - x;
     if (y + h > c->h) h = c->h - y;
     if (w <= 0 || h <= 0) return;
-    unsigned char *b = malloc((size_t)w * h);
+    unsigned char *b = malloc((size_t)w * h * CANVAS_BPP);
     if (!b) return;
-    for (int j = 0; j < h; j++) memcpy(b + (size_t)j * w, c->px + (size_t)(y + j) * c->w + x, w);
-    fbink_print_raw_data(fbfd, b, w, h, (size_t)w * h, x, y, &k);
+    for (int j = 0; j < h; j++)
+        memcpy(b + (size_t)j * w * CANVAS_BPP, c->px + ((size_t)(y + j) * c->w + x) * CANVAS_BPP, (size_t)w * CANVAS_BPP);
+    fbink_print_raw_data(fbfd, b, w, h, (size_t)w * h * CANVAS_BPP, x, y, &k);
     free(b);
 }
 
@@ -178,7 +181,8 @@ int main(int argc, char **argv)
     fbink_get_state(&cfg, &st);
     int W = st.view_width, H = st.view_height;
     lg("screen %dx%d (fb %ux%u rota %u), %d apps", W, H, st.screen_width, st.screen_height, st.current_rota, ui.napps);
-    Canvas c = { W, H, malloc((size_t)W * H) };
+    color_panel = st.has_color_panel;
+    Canvas c = { W, H, malloc((size_t)W * H * CANVAS_BPP) };
     if (!c.px) return 3;
 
     open_inputs();

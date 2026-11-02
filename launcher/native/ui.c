@@ -1,5 +1,6 @@
 // Claude Apps native launcher: layout, text rendering (stb_truetype) and hit-testing.
-// Everything is drawn into a grey canvas; the platform layer blits it (FBInk on the Kobo, PNG on the PC).
+// Everything is drawn into an RGB canvas; the platform layer blits it (FBInk on the Kobo, PNG on the PC).
+// Colours are 0xRRGGBB; categories get their own accent colours (Kaleido colour screen).
 #include "ui.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -56,17 +57,47 @@ static int utf8_next(const char **s)
 
 // --- drawing primitives ----------------------------------------------------------------------
 
-static void __attribute__((unused)) fill(Canvas *c, int x, int y, int w, int h, uint8_t v)
+typedef uint32_t Col;
+#define RGB(r, g, b) ((Col)(((r) << 16) | ((g) << 8) | (b)))
+#define GREY(v) RGB(v, v, v)
+#define WHITE GREY(255)
+#define BLACK GREY(0)
+
+static inline void put(Canvas *c, int x, int y, Col v)
+{
+    uint8_t *d = c->px + ((size_t)y * c->w + x) * CANVAS_BPP;
+    d[0] = v >> 16; d[1] = v >> 8; d[2] = v;
+}
+
+// accent colour per category (saturated, readable as dark grey on b/w screens too)
+static Col cat_color(const char *cat)
+{
+    if (!strcmp(cat, "Games")) return RGB(0xD0, 0x20, 0x20);
+    if (!strcmp(cat, "Tools")) return RGB(0x00, 0x88, 0x88);
+    if (!strcmp(cat, "Productivity")) return RGB(0x20, 0x50, 0xD0);
+    if (!strcmp(cat, "Network")) return RGB(0x80, 0x30, 0xC0);
+    if (!strcmp(cat, "Creative")) return RGB(0xE0, 0x70, 0x00);
+    return RGB(0x30, 0x30, 0x30);
+}
+// light tint of an accent colour
+static Col tint(Col c, int keep) // keep: 0..255 share of the colour
+{
+    int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+    return RGB(255 - (255 - r) * keep / 255, 255 - (255 - g) * keep / 255, 255 - (255 - b) * keep / 255);
+}
+
+static void fill(Canvas *c, int x, int y, int w, int h, Col v)
 {
     if (x < 0) { w += x; x = 0; }
     if (y < 0) { h += y; y = 0; }
     if (x + w > c->w) w = c->w - x;
     if (y + h > c->h) h = c->h - y;
-    for (int j = 0; j < h; j++) memset(c->px + (y + j) * c->w + x, v, w > 0 ? w : 0);
+    for (int j = 0; j < h; j++)
+        for (int i = 0; i < w; i++) put(c, x + i, y + j, v);
 }
 
 // Rounded rectangle: filled with `bg`, `t`-pixel border in `fg` (t = 0: no border).
-static void rrect(Canvas *c, int x, int y, int w, int h, int r, int t, uint8_t fg, uint8_t bg)
+static void rrect(Canvas *c, int x, int y, int w, int h, int r, int t, Col fg, Col bg)
 {
     for (int j = 0; j < h; j++) {
         int yy = y + j;
@@ -84,7 +115,7 @@ static void rrect(Canvas *c, int x, int y, int w, int h, int r, int t, uint8_t f
                 int ri = r - t;
                 border = d2 > ri * ri;
             }
-            c->px[yy * c->w + xx] = border ? fg : bg;
+            put(c, xx, yy, border ? fg : bg);
         }
     }
 }
@@ -107,8 +138,8 @@ static int text_w(const char *s, int px, int bold)
     return (int)(w + 0.999f);
 }
 
-// Draw text with its baseline at y; `ink` is the text grey level, blended over the canvas.
-static int text(Canvas *c, int x, int y, const char *s, int px, int bold, uint8_t ink)
+// Draw text with its baseline at y; `ink` is the text colour, blended over the canvas.
+static int text(Canvas *c, int x, int y, const char *s, int px, int bold, Col ink)
 {
     stbtt_fontinfo *f = font(bold);
     float sc = stbtt_ScaleForPixelHeight(f, px);
@@ -126,8 +157,10 @@ static int text(Canvas *c, int x, int y, const char *s, int px, int bold, uint8_
             for (int i = 0; i < gw; i++) {
                 int xx = gx + i, a = g[j * gw + i];
                 if (xx < 0 || xx >= c->w || !a) continue;
-                uint8_t *d = c->px + yy * c->w + xx;
-                *d = (*d * (255 - a) + ink * a) / 255;
+                uint8_t *d = c->px + ((size_t)yy * c->w + xx) * CANVAS_BPP;
+                d[0] = (d[0] * (255 - a) + ((ink >> 16) & 255) * a) / 255;
+                d[1] = (d[1] * (255 - a) + ((ink >> 8) & 255) * a) / 255;
+                d[2] = (d[2] * (255 - a) + (ink & 255) * a) / 255;
             }
         }
         stbtt_FreeBitmap(g, NULL);
@@ -259,12 +292,12 @@ static void add_hit(UI *ui, int x, int y, int w, int h, int kind, int arg)
     if (ui->nhits < MAX_HITS) ui->hits[ui->nhits++] = (Hit){ x, y, w, h, kind, arg };
 }
 
-static void button(Canvas *c, int x, int y, int w, int h, const char *label, int px, int on, int enabled)
+static void button(Canvas *c, int x, int y, int w, int h, const char *label, int px, int on, int enabled, Col accent)
 {
-    uint8_t fg = enabled ? 0 : 170;
-    rrect(c, x, y, w, h, h / 2 < 24 ? h / 2 : 24, 4, fg, on ? 0 : 255);
+    Col fg = enabled ? accent : GREY(170);
+    rrect(c, x, y, w, h, h / 2 < 24 ? h / 2 : 24, 4, fg, on ? accent : WHITE);
     int tw = text_w(label, px, 1);
-    text(c, x + (w - tw) / 2, y + h / 2 + px * 7 / 20, label, px, 1, on ? 255 : fg);
+    text(c, x + (w - tw) / 2, y + h / 2 + px * 7 / 20, label, px, 1, on ? WHITE : fg);
 }
 
 void ui_render(UI *ui, Canvas *c)
@@ -275,26 +308,32 @@ void ui_render(UI *ui, Canvas *c)
     const int M = P(32);
     char buf[256];
 
-    memset(c->px, 255, (size_t)W * H);
+    memset(c->px, 255, (size_t)W * H * CANVAS_BPP);
     ui->nhits = 0;
+    Col claude = RGB(0xD9, 0x77, 0x57); // header band
+    Col acc = cat_color(ui->cats[ui->cat]);
 
-    // Header: title, app count, Exit.
-    text(c, M, P(108), "Claude Apps", P(68), 1, 0);
-    snprintf(buf, sizeof buf, "%d apps", ui->napps);
-    text(c, M, P(160), buf, P(30), 0, 110);
+    // Header: coloured band with title, app count, Exit.
+    fill(c, 0, 0, W, P(186), claude);
+    for (int k = 0; k < 5; k++) // category colour strip under the band
+        fill(c, k * W / 5, P(180), W / 5 + 1, P(8), cat_color((const char *[]){ "Games", "Tools", "Productivity", "Network", "Creative" }[k]));
+    text(c, M, P(108), "Claude Apps", P(68), 1, WHITE);
+    snprintf(buf, sizeof buf, "%d apps · %s", ui->napps, ui->cats[ui->cat]);
+    text(c, M, P(160), buf, P(30), 0, GREY(250));
     int bw = P(190), bh = P(92), bx = W - M - bw, by = P(38);
-    button(c, bx, by, bw, bh, "Exit", P(38), 0, 1);
+    rrect(c, bx, by, bw, bh, P(24), 4, WHITE, WHITE);
+    text(c, bx + (bw - text_w("Exit", P(38), 1)) / 2, by + bh / 2 + P(38) * 7 / 20, "Exit", P(38), 1, claude);
     add_hit(ui, bx - P(16), 0, bw + P(16) + M, by + bh + P(16), HIT_EXIT, 0);
 
     // Category tabs.
-    int ty = P(196), th = P(84), gap = P(12);
+    int ty = P(204), th = P(84), gap = P(12);
     int tw_total = W - 2 * M - gap * (ui->ncats - 1);
     int tx = M;
     for (int i = 0; i < ui->ncats; i++) {
         int tw = tw_total / ui->ncats;
         int px = P(30);
         fit(buf, sizeof buf, ui->cats[i], px, 1, tw - P(16));
-        button(c, tx, ty, tw, th, buf, px, i == ui->cat, 1);
+        button(c, tx, ty, tw, th, buf, px, i == ui->cat, 1, cat_color(ui->cats[i]));
         add_hit(ui, tx, ty - gap, tw, th + 2 * gap, HIT_CAT, i);
         tx += tw + gap;
     }
@@ -309,25 +348,27 @@ void ui_render(UI *ui, Canvas *c)
     for (int k = 0; k < PER_PAGE && first + k < ui->nview; k++) {
         const App *a = &ui->apps[ui->view[first + k]];
         int x = M + (k % COLS) * (cw + cgap), y = gy + (k / COLS) * (ch + rgap);
-        rrect(c, x, y, cw, ch, P(22), 3, 0, 255);
-        int pad = P(22);
+        Col ac = cat_color(a->cat);
+        rrect(c, x, y, cw, ch, P(22), 3, ac, tint(ac, 40));
+        fill(c, x + P(3), y + P(18), P(12), ch - P(36), ac); // accent stripe
+        int pad = P(28);
         fit(buf, sizeof buf, a->label, P(40), 1, cw - 2 * pad);
-        text(c, x + pad, y + pad + P(36), buf, P(40), 1, 0);
+        text(c, x + pad, y + pad + P(30), buf, P(40), 1, ac);
         char lines[2][160];
         int n = wrap(lines, 2, a->desc, P(26), cw - 2 * pad);
-        for (int i = 0; i < n; i++) text(c, x + pad, y + pad + P(80) + i * P(32), lines[i], P(26), 0, 90);
+        for (int i = 0; i < n; i++) text(c, x + pad, y + pad + P(74) + i * P(32), lines[i], P(26), 0, GREY(60));
         add_hit(ui, x, y, cw, ch, HIT_APP, ui->view[first + k]);
     }
-    if (!ui->nview) text(c, M, gy + P(60), "No apps installed.", P(36), 0, 90);
+    if (!ui->nview) text(c, M, gy + P(60), "No apps installed.", P(36), 0, GREY(90));
 
     // Footer: Prev, page n/m, Next.
     int pages = ui_pages(ui), fbw = P(250), fbh = P(100), fby = fy + P(10);
-    button(c, M, fby, fbw, fbh, "‹ Prev", P(36), 0, ui->page > 0);
-    button(c, W - M - fbw, fby, fbw, fbh, "Next ›", P(36), 0, ui->page < pages - 1);
+    button(c, M, fby, fbw, fbh, "‹ Prev", P(36), 0, ui->page > 0, acc);
+    button(c, W - M - fbw, fby, fbw, fbh, "Next ›", P(36), 0, ui->page < pages - 1, acc);
     add_hit(ui, 0, fby - P(10), M + fbw + P(20), H - fby + P(10), HIT_PREV, 0);
     add_hit(ui, W - M - fbw - P(20), fby - P(10), M + fbw + P(20), H - fby + P(10), HIT_NEXT, 0);
     snprintf(buf, sizeof buf, "Page %d of %d", ui->page + 1, pages);
-    text(c, (W - text_w(buf, P(32), 0)) / 2, fby + fbh / 2 + P(11), buf, P(32), 0, 60);
+    text(c, (W - text_w(buf, P(32), 0)) / 2, fby + fbh / 2 + P(11), buf, P(32), 0, acc);
 #undef P
 }
 
@@ -345,7 +386,10 @@ void ui_press(const UI *ui, Canvas *c, const Hit *h)
     (void)ui;
     for (int j = h->y; j < h->y + h->h && j < c->h; j++)
         for (int i = h->x; i < h->x + h->w && i < c->w; i++)
-            if (j >= 0 && i >= 0) c->px[j * c->w + i] = 255 - c->px[j * c->w + i];
+            if (j >= 0 && i >= 0) {
+                uint8_t *d = c->px + ((size_t)j * c->w + i) * CANVAS_BPP;
+                d[0] = 255 - d[0]; d[1] = 255 - d[1]; d[2] = 255 - d[2];
+            }
 }
 
 int ui_apply(UI *ui, const Hit *h)

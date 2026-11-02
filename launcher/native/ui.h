@@ -1,4 +1,4 @@
-// Claude Apps native launcher: platform-independent UI (renders into an 8-bit grey canvas).
+// Claude Apps native launcher: platform-independent UI (renders into an RGB canvas).
 #pragma once
 #include <stdint.h>
 
@@ -8,7 +8,7 @@ typedef struct {
 
 typedef struct {
     int w, h;
-    uint8_t *px; // w*h, 0 = black, 255 = white
+    uint8_t *px; // w*h*3 RGB (CANVAS_BPP bytes per pixel)
 } Canvas;
 
 enum { HIT_NONE, HIT_EXIT, HIT_CAT, HIT_APP, HIT_PREV, HIT_NEXT };
@@ -17,7 +17,8 @@ typedef struct {
     int x, y, w, h, kind, arg;
 } Hit;
 
-#define MAX_APPS 256
+#define MAX_APPS 512
+#define CANVAS_BPP 3
 #define MAX_CATS 16
 #define MAX_HITS 64
 
