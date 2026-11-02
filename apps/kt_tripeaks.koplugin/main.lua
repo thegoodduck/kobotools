@@ -1,0 +1,100 @@
+-- TriPeaks: Solitaire: clear three peaks by playing cards one higher or lower
+_G.KT_APPS = rawget(_G, "KT_APPS") or {}
+_G.KT_APPS.tripeaks = function(on_close)
+    local K = require("ktkit")
+    K.seed()
+    local st = K.settings("tripeaks")
+    local stats = st:readSetting("stats", { played = 0, won = 0, best = 0 })
+    local cards, stock, waste, streak, score, G
+    local function deck()
+        local d = {}
+        for s = 1, 4 do for r = 1, 13 do d[#d + 1] = { r = r, s = s } end end
+        return K.shuffle(d)
+    end
+    local ROWS = { 3, 6, 9, 10 }
+    local function covers(row, j)
+        if row == 4 then return {} end
+        if row == 3 then return { { 4, j }, { 4, j + 1 } } end
+        if row == 2 then local p, k = math.floor((j - 1) / 2), (j - 1) % 2; return { { 3, 3 * p + k + 1 }, { 3, 3 * p + k + 2 } } end
+        return { { 2, 2 * (j - 1) + 1 }, { 2, 2 * (j - 1) + 2 } }
+    end
+    local function free(row, j)
+        for _, c in ipairs(covers(row, j)) do if cards[c[1]][c[2]] then return false end end
+        return true
+    end
+    local function setup()
+        local d = deck()
+        cards = {}
+        local k = 1
+        for row = 1, 4 do cards[row] = {} for j = 1, ROWS[row] do cards[row][j] = d[k]; k = k + 1 end end
+        stock = {} for i = k, 52 do stock[#stock + 1] = d[i] end
+        waste = { table.remove(stock) }
+        streak, score = 0, 0
+        stats.played = stats.played + 1; st:saveSetting("stats", stats); st:flush()
+    end
+    local function left() local n = 0 for row = 1, 4 do for j = 1, ROWS[row] do if cards[row][j] then n = n + 1 end end end return n end
+    local function status()
+        if left() == 0 then G.set("All peaks cleared! Score " .. score) else G.set(string.format("Score %d   Streak %d   Stock %d   Cards left %d", score, streak, #stock, left())) end
+    end
+    local function pos(row, j, w, cw)
+        local x
+        if row == 4 then x = (j - 1) * cw
+        elseif row == 3 then x = (j - 0.5) * cw
+        elseif row == 2 then local p, k = math.floor((j - 1) / 2), (j - 1) % 2; x = (3 * p + k + 1) * cw
+        else x = (3 * (j - 1) + 1.5) * cw end
+        return math.floor(x + (w - 10 * cw) / 2)
+    end
+    local function paint(bb, x, y, w, h)
+        K.fill(bb, x, y, w, h, K.C.felt)
+        local cw = math.floor(w / 10)
+        local ch = math.floor(cw * 1.4)
+        local dy = math.floor(ch * 0.55)
+        for row = 1, 4 do for j = 1, ROWS[row] do
+            local c = cards[row][j]
+            if c then K.card(bb, x + pos(row, j, w, cw) + 2, y + 20 + (row - 1) * dy, cw - 4, ch, c.r, c.s, free(row, j)) end
+        end end
+        local by = y + h - ch - 30
+        if #stock > 0 then K.card(bb, x + math.floor(w * 0.25), by, math.floor(cw * 1.4), math.floor(ch * 1.4), 1, 1, false) end
+        K.drawText(bb, #stock .. " left", 26, x + math.floor(w * 0.25), by - 40, math.floor(cw * 1.4), 36, K.WHITE, true)
+        local top = waste[#waste]
+        if top then K.card(bb, x + math.floor(w * 0.55), by, math.floor(cw * 1.4), math.floor(ch * 1.4), top.r, top.s, true) end
+    end
+    local function tap(tx, ty)
+        local cw = math.floor(G.bw / 10)
+        local ch = math.floor(cw * 1.4)
+        local dy = math.floor(ch * 0.55)
+        local by = G.bh - ch - 30
+        if ty > by and tx > G.bw * 0.25 and tx < G.bw * 0.25 + cw * 1.4 then
+            if #stock > 0 then waste[#waste + 1] = table.remove(stock); streak = 0 end
+            status(); G.redraw(); return
+        end
+        for row = 4, 1, -1 do for j = 1, ROWS[row] do
+            local c = cards[row][j]
+            if c and free(row, j) then
+                local cx, cy = pos(row, j, G.bw, cw), 20 + (row - 1) * dy
+                if tx >= cx and tx < cx + cw and ty >= cy and ty < cy + ch then
+                    local t = waste[#waste]
+                    local diff = math.abs(c.r - t.r)
+                    if diff == 1 or diff == 12 then
+                        waste[#waste + 1] = c; cards[row][j] = nil
+                        streak = streak + 1; score = score + streak * 10 + (row == 1 and 100 or 0)
+                        if left() == 0 then
+                            score = score + #stock * 50
+                            stats.won = stats.won + 1; if score > stats.best then stats.best = score end
+                            st:saveSetting("stats", stats); st:flush()
+                        end
+                    end
+                    status(); G.redraw(left() == 0); return
+                end
+            end
+        end end
+    end
+    setup()
+    G = K.game{ title = "TriPeaks", color = K.C.felt, paint = paint, tap = tap, on_close = on_close, rows = {
+        { { text = "New deal", callback = function() setup(); status(); G.redraw(true) end },
+          { text = "Stats", callback = function() K.info(string.format("Played %d\nWon %d\nBest score %d", stats.played, stats.won, stats.best)) end },
+          { text = "Rules", callback = function() K.viewer("TriPeaks", "Move uncovered cards onto the waste pile if they are one rank higher or lower (K and A wrap). Tap the stock to turn a new card. Runs score more. Clear all three peaks to win.") end } } } }
+    status(); G.show()
+end
+local WidgetContainer = require("ui/widget/container/widgetcontainer")
+return WidgetContainer:extend{ name = "kt_tripeaks", is_doc_only = false }

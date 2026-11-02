@@ -137,3 +137,15 @@ sleepcalc|Sleep Calculator|Best bed and wake-up times by 90-minute sleep cycles|
 papersizes|Paper Sizes|ISO A/B/C, US letter/legal, photo and envelope sizes|Tools
 resistor|Resistor Colours|Colour-band resistor decoder drawn in real colour|Tools
 ohms|Ohm's Law|Voltage, current, resistance and power from any two values; LED resistor|Tools
+ballsort|Ball Sort|Sort coloured balls into tubes, 30 levels|Games
+gems|Gem Swap|Match-3: swap gems to make lines of three, 25 levels with targets|Games
+lines|Colour Lines|Move balls to make lines of five; classic 9x9 strategy game|Games
+blocks|Block Puzzle|Place coloured pieces on a 10x10 board and clear rows and columns|Games
+takuzu|Takuzu|Binary logic puzzle: fill red and blue, no three in a row, balanced lines|Games
+skyscrapers|Skyscrapers|Place towers 1–N so each row/column has each height once and edge clues match|Games
+farkle|Farkle|Push-your-luck dice game against the computer, first to 5000|Games
+snakes|Snakes & Ladders|Classic colour board for 2–4 players or computers|Games
+go9|Go 9x9|The ancient board game on a 9x9 board, vs computer or a friend|Games
+tripeaks|TriPeaks|Solitaire: clear three peaks by playing cards one higher or lower|Games
+crazy8|Crazy Eights|Shed your cards by matching suit or rank; eights are wild. vs 1–3 CPUs|Games
+videopoker|Video Poker|Jacks or Better video poker with hold/draw and paytable|Games
