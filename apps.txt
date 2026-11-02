@@ -161,3 +161,28 @@ acesup|Aces Up|Quick solitaire: discard lower cards of the same suit until only 
 chesspuzzles|Knight & Queens|Knight's Tour and N-Queens chessboard puzzles|Games
 mahjong|Mahjong Solitaire|Match free pairs of colour tiles to clear the stacked layout|Games
 shutbox|Shut the Box|Roll two dice and shut tiles that add up to the total|Games
+goals|Goals|Track goals with colour progress bars, steps and deadlines|Productivity
+budget|Budget|Monthly budget envelopes with spending per category|Productivity
+shopping|Shopping List|Shopping list grouped by aisle, tap to tick, reuse past items|Productivity
+contacts|Contacts|Simple address book: phone, email, address, notes|Productivity
+birthdays|Birthdays|Birthdays and anniversaries with days-until countdown and ages|Productivity
+weekplan|Week Planner|Colour week grid: plan morning, afternoon and evening for 7 days|Productivity
+timetable|Timetable|School/class timetable: 5 days x 8 periods with colour subjects|Productivity
+meals|Meal Planner|Plan breakfast, lunch and dinner for the week and build a shopping list|Productivity
+readplan|Reading Plan|Pages per day to finish a book by a date, with progress log|Productivity
+mood|Mood Tracker|Year in pixels: log your mood each day as a colour|Productivity
+water|Water Tracker|Tap glasses to log water; daily goal and 14-day history chart|Productivity
+sleeplog|Sleep Log|Log bed and wake times, see hours slept and a 2-week chart|Productivity
+workouts|Workout Log|Log exercise sessions, minutes and weekly totals|Productivity
+weightlog|Weight Log|Track body weight with trend chart and BMI|Productivity
+eisenhower|Priority Matrix|Eisenhower matrix: sort tasks into urgent/important colour quadrants|Productivity
+decision|Decision Matrix|Score options against weighted criteria to choose objectively|Productivity
+outliner|Outliner|Hierarchical notes: nested bullet outlines you can expand and collapse|Productivity
+vocab|Vocabulary|Build your own word list with meanings and quiz yourself|Productivity
+timelog|Time Tracker|Start/stop timers per project and see where your hours go|Productivity
+packing|Packing Lists|Trip packing checklists from templates: weekend, beach, business, hiking|Productivity
+plants|Plant Care|Watering schedule for your plants with overdue alerts|Productivity
+subs|Subscriptions|Track subscriptions and their monthly and yearly cost|Productivity
+carlog|Car Log|Fuel fill-ups with consumption, cost per km and service notes|Productivity
+gratitude|Gratitude Journal|Three good things each day, with a random memory from the past|Productivity
+yearprogress|Year Progress|How much of the day, week, month, year and decade has passed|Productivity
