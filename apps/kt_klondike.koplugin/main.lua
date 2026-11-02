@@ -112,6 +112,7 @@ function K.row(specs, total_w, h, gap, px)
             text = sp.text, width = bw, height = h - 2 * Screen:scaleBySize(2),
             bordersize = Screen:scaleBySize(2), radius = Screen:scaleBySize(6),
             text_font_size = K.fs(px or 32), text_font_bold = true,
+            background = Blitbuffer.ColorRGB32(221, 227, 245, 0xFF),
             callback = sp.callback,
         }
         if sp.invert then btn.frame.invert = true end
@@ -148,9 +149,14 @@ end
 
 function K.root(L, o)
     local vg = VerticalGroup:new{ align = "center" }
-    vg[#vg + 1] = CenterContainer:new{
-        dimen = Geom:new{ w = L.W, h = L.header },
-        TextWidget:new{ text = o.title, face = Font:getFace("cfont", K.fs(62)), bold = true },
+    -- coloured title band (Kaleido colour screen)
+    vg[#vg + 1] = FrameContainer:new{
+        background = Blitbuffer.ColorRGB32(16, 48, 128, 0xFF), bordersize = 0, padding = 0, margin = 0,
+        width = L.W, height = L.header,
+        CenterContainer:new{
+            dimen = Geom:new{ w = L.W, h = L.header },
+            TextWidget:new{ text = o.title, face = Font:getFace("cfont", K.fs(62)), bold = true, fgcolor = Blitbuffer.COLOR_WHITE },
+        },
     }
     vg[#vg + 1] = o.status.widget
     vg[#vg + 1] = o.board
@@ -217,10 +223,16 @@ function C.ctext(text, px, red, bold)
     local key = text .. "|" .. px .. "|" .. (red and 1 or 0) .. "|" .. (bold and 1 or 0)
     local tw = ctc[key]
     if not tw then
-        tw = TextWidget:new{
-            text = text, face = Font:getFace("cfont", K.fs(px)), bold = bold,
-            fgcolor = red and RED or BLACK,
-        }
+        local KK = package.loaded["ktkit"]
+        if KK and red then
+            -- real red suits on the colour screen
+            tw = KK.ColorText:new{ text = text, face = Font:getFace("cfont", K.fs(px)), bold = bold, fgcolor = KK.C.red }
+        else
+            tw = TextWidget:new{
+                text = text, face = Font:getFace("cfont", K.fs(px)), bold = bold,
+                fgcolor = red and RED or BLACK,
+            }
+        end
         ctc[key] = tw
     end
     return tw
@@ -247,7 +259,8 @@ function C.drawCard(bb, x, y, w, h, id, o)
     local u = Screen:getWidth() / 1072
     local r = math.floor(w * 0.08)
     local sel = o.sel
-    bb:paintRoundedRect(x, y, w, h, sel and GRAY_B or WHITE, r)
+    local KK = package.loaded["ktkit"]
+    if KK and sel then KK.rrect(bb, x, y, w, h, KK.C.lyellow, r) else bb:paintRoundedRect(x, y, w, h, sel and GRAY_B or WHITE, r) end
     bb:paintBorder(x, y, w, h, math.floor((sel and 7 or 3) * u + 0.5), BLACK, r)
     local red = C.isRed(id)
     local band = o.band or h
@@ -266,7 +279,8 @@ end
 function C.drawBack(bb, x, y, w, h)
     local u = Screen:getWidth() / 1072
     local r = math.floor(w * 0.08)
-    bb:paintRoundedRect(x, y, w, h, Blitbuffer.COLOR_GRAY_7, r)
+    local KK = package.loaded["ktkit"]
+    if KK then KK.rrect(bb, x, y, w, h, KK.C.blue, r) else bb:paintRoundedRect(x, y, w, h, Blitbuffer.COLOR_GRAY_7, r) end
     bb:paintBorder(x, y, w, h, math.floor(3 * u + 0.5), BLACK, r)
     local m = math.floor(w * 0.12)
     bb:paintBorder(x + m, y + m, w - 2 * m, h - 2 * m, math.floor(3 * u + 0.5), WHITE, math.floor(r / 2))
@@ -275,7 +289,8 @@ end
 -- Draw a face-down card showing only a thin strip (h = visible height)
 function C.drawBackStrip(bb, x, y, w, h)
     local u = Screen:getWidth() / 1072
-    bb:paintRect(x, y, w, h, Blitbuffer.COLOR_GRAY_7)
+    local KK = package.loaded["ktkit"]
+    if KK then KK.fill(bb, x, y, w, h, KK.C.blue) else bb:paintRect(x, y, w, h, Blitbuffer.COLOR_GRAY_7) end
     bb:paintRect(x, y, math.floor(3 * u + 0.5), h, BLACK)
     bb:paintRect(x + w - math.floor(3 * u + 0.5), y, math.floor(3 * u + 0.5), h, BLACK)
     bb:paintRect(x, y, w, math.floor(3 * u + 0.5), BLACK)

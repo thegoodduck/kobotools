@@ -112,6 +112,7 @@ function K.row(specs, total_w, h, gap, px)
             text = sp.text, width = bw, height = h - 2 * Screen:scaleBySize(2),
             bordersize = Screen:scaleBySize(2), radius = Screen:scaleBySize(6),
             text_font_size = K.fs(px or 32), text_font_bold = true,
+            background = Blitbuffer.ColorRGB32(238, 224, 255, 0xFF),
             callback = sp.callback,
         }
         if sp.invert then btn.frame.invert = true end
@@ -148,9 +149,14 @@ end
 
 function K.root(L, o)
     local vg = VerticalGroup:new{ align = "center" }
-    vg[#vg + 1] = CenterContainer:new{
-        dimen = Geom:new{ w = L.W, h = L.header },
-        TextWidget:new{ text = o.title, face = Font:getFace("cfont", K.fs(62)), bold = true },
+    -- coloured title band (Kaleido colour screen)
+    vg[#vg + 1] = FrameContainer:new{
+        background = Blitbuffer.ColorRGB32(128, 48, 192, 0xFF), bordersize = 0, padding = 0, margin = 0,
+        width = L.W, height = L.header,
+        CenterContainer:new{
+            dimen = Geom:new{ w = L.W, h = L.header },
+            TextWidget:new{ text = o.title, face = Font:getFace("cfont", K.fs(62)), bold = true, fgcolor = Blitbuffer.COLOR_WHITE },
+        },
     }
     vg[#vg + 1] = o.status.widget
     vg[#vg + 1] = o.board
@@ -481,7 +487,8 @@ _G.KT_APPS.connect4 = function(on_close)
         local cell, ox = geom()
         local gx, gy = x + ox, y
         local gw, gh = cell * COLS, cell * ROWS
-        bb:paintRect(gx, gy, gw, gh, Blitbuffer.COLOR_GRAY_B)
+        local KK = package.loaded["ktkit"]
+        if KK then KK.fill(bb, gx, gy, gw, gh, KK.C.blue) else bb:paintRect(gx, gy, gw, gh, Blitbuffer.COLOR_GRAY_B) end
         bb:paintBorder(gx, gy, gw, gh, 6, BLACK)
         local rad = math.floor(cell * 0.40)
         local ring = math.floor(10 * L.u)
@@ -496,12 +503,12 @@ _G.KT_APPS.connect4 = function(on_close)
                     bb:paintCircle(cx, cy, rad, WHITE)
                     bb:paintCircle(cx, cy, rad, Blitbuffer.COLOR_GRAY_5, 3)
                 elseif v == 1 then
-                    bb:paintCircle(cx, cy, rad, BLACK)
+                    if KK then KK.circle(bb, cx, cy, rad, BLACK); KK.circle(bb, cx, cy, rad - 4, KK.C.red) else bb:paintCircle(cx, cy, rad, BLACK) end
                     if win[idx(c, r)] then bb:paintCircle(cx, cy, math.floor(rad * 0.55), WHITE, math.floor(8 * L.u)) end
                     if last == idx(c, r) and not wcells then bb:paintCircle(cx, cy, math.floor(rad * 0.22), WHITE) end
                 else
-                    bb:paintCircle(cx, cy, rad, WHITE)
-                    bb:paintCircle(cx, cy, rad, BLACK, ring)
+                    if KK then KK.circle(bb, cx, cy, rad, BLACK); KK.circle(bb, cx, cy, rad - 4, KK.C.yellow)
+                    else bb:paintCircle(cx, cy, rad, WHITE); bb:paintCircle(cx, cy, rad, BLACK, ring) end
                     if win[idx(c, r)] then bb:paintCircle(cx, cy, math.floor(rad * 0.55), BLACK, math.floor(8 * L.u)) end
                     if last == idx(c, r) and not wcells then bb:paintCircle(cx, cy, math.floor(rad * 0.22), BLACK) end
                 end

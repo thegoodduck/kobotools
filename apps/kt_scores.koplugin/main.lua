@@ -112,6 +112,7 @@ function K.row(specs, total_w, h, gap, px)
             text = sp.text, width = bw, height = h - 2 * Screen:scaleBySize(2),
             bordersize = Screen:scaleBySize(2), radius = Screen:scaleBySize(6),
             text_font_size = K.fs(px or 32), text_font_bold = true,
+            background = Blitbuffer.ColorRGB32(242, 230, 216, 0xFF),
             callback = sp.callback,
         }
         if sp.invert then btn.frame.invert = true end
@@ -148,9 +149,14 @@ end
 
 function K.root(L, o)
     local vg = VerticalGroup:new{ align = "center" }
-    vg[#vg + 1] = CenterContainer:new{
-        dimen = Geom:new{ w = L.W, h = L.header },
-        TextWidget:new{ text = o.title, face = Font:getFace("cfont", K.fs(62)), bold = true },
+    -- coloured title band (Kaleido colour screen)
+    vg[#vg + 1] = FrameContainer:new{
+        background = Blitbuffer.ColorRGB32(139, 80, 32, 0xFF), bordersize = 0, padding = 0, margin = 0,
+        width = L.W, height = L.header,
+        CenterContainer:new{
+            dimen = Geom:new{ w = L.W, h = L.header },
+            TextWidget:new{ text = o.title, face = Font:getFace("cfont", K.fs(62)), bold = true, fgcolor = Blitbuffer.COLOR_WHITE },
+        },
     }
     vg[#vg + 1] = o.status.widget
     vg[#vg + 1] = o.board

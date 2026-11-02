@@ -112,6 +112,7 @@ function K.row(specs, total_w, h, gap, px)
             text = sp.text, width = bw, height = h - 2 * Screen:scaleBySize(2),
             bordersize = Screen:scaleBySize(2), radius = Screen:scaleBySize(6),
             text_font_size = K.fs(px or 32), text_font_bold = true,
+            background = Blitbuffer.ColorRGB32(213, 243, 243, 0xFF),
             callback = sp.callback,
         }
         if sp.invert then btn.frame.invert = true end
@@ -148,9 +149,14 @@ end
 
 function K.root(L, o)
     local vg = VerticalGroup:new{ align = "center" }
-    vg[#vg + 1] = CenterContainer:new{
-        dimen = Geom:new{ w = L.W, h = L.header },
-        TextWidget:new{ text = o.title, face = Font:getFace("cfont", K.fs(62)), bold = true },
+    -- coloured title band (Kaleido colour screen)
+    vg[#vg + 1] = FrameContainer:new{
+        background = Blitbuffer.ColorRGB32(0, 136, 136, 0xFF), bordersize = 0, padding = 0, margin = 0,
+        width = L.W, height = L.header,
+        CenterContainer:new{
+            dimen = Geom:new{ w = L.W, h = L.header },
+            TextWidget:new{ text = o.title, face = Font:getFace("cfont", K.fs(62)), bold = true, fgcolor = Blitbuffer.COLOR_WHITE },
+        },
     }
     vg[#vg + 1] = o.status.widget
     vg[#vg + 1] = o.board
@@ -354,12 +360,14 @@ _G.KT_APPS.g2048 = function(on_close)
                 else
                     local lvl = math.min(11, math.floor(math.log(v) / math.log(2) + 0.5))
                     local sty = GREYS[lvl]
-                    bb:paintRect(cx, cy, cell, cell, sty[1])
-                    bb:paintBorder(cx, cy, cell, cell, 3, sty[2] and WHITE or BLACK)
+                    local KK = package.loaded["ktkit"]
+                    local TC = KK and { KK.C.lyellow, KK.C.lorange, KK.C.orange, KK.C.red, KK.C.pink, KK.C.purple, KK.C.blue, KK.C.teal, KK.C.green, KK.C.lime, KK.C.navy }
+                    if TC then KK.fill(bb, cx, cy, cell, cell, TC[lvl]) else bb:paintRect(cx, cy, cell, cell, sty[1]) end
+                    bb:paintBorder(cx, cy, cell, cell, 3, BLACK)
                     local digits = #tostring(v)
                     local px = digits <= 2 and 84 or (digits == 3 and 70 or 54)
                     px = math.floor(px * L.u)
-                    K.drawText(bb, tostring(v), px, cx, cy, cell, cell, sty[2], true)
+                    K.drawText(bb, tostring(v), px, cx, cy, cell, cell, lvl >= 3, true)
                 end
             end
         end

@@ -112,6 +112,7 @@ function K.row(specs, total_w, h, gap, px)
             text = sp.text, width = bw, height = h - 2 * Screen:scaleBySize(2),
             bordersize = Screen:scaleBySize(2), radius = Screen:scaleBySize(6),
             text_font_size = K.fs(px or 32), text_font_bold = true,
+            background = Blitbuffer.ColorRGB32(255, 221, 238, 0xFF),
             callback = sp.callback,
         }
         if sp.invert then btn.frame.invert = true end
@@ -148,9 +149,14 @@ end
 
 function K.root(L, o)
     local vg = VerticalGroup:new{ align = "center" }
-    vg[#vg + 1] = CenterContainer:new{
-        dimen = Geom:new{ w = L.W, h = L.header },
-        TextWidget:new{ text = o.title, face = Font:getFace("cfont", K.fs(62)), bold = true },
+    -- coloured title band (Kaleido colour screen)
+    vg[#vg + 1] = FrameContainer:new{
+        background = Blitbuffer.ColorRGB32(208, 48, 128, 0xFF), bordersize = 0, padding = 0, margin = 0,
+        width = L.W, height = L.header,
+        CenterContainer:new{
+            dimen = Geom:new{ w = L.W, h = L.header },
+            TextWidget:new{ text = o.title, face = Font:getFace("cfont", K.fs(62)), bold = true, fgcolor = Blitbuffer.COLOR_WHITE },
+        },
     }
     vg[#vg + 1] = o.status.widget
     vg[#vg + 1] = o.board
@@ -389,12 +395,13 @@ _G.KT_APPS.mines = function(on_close)
         local pw = math.max(3, math.floor(cell * 0.06))
         local px = x + math.floor(cell * 0.42)
         local top, bot = y + math.floor(cell * 0.18), y + math.floor(cell * 0.80)
+        local KK = package.loaded["ktkit"]
         bb:paintRect(px, top, pw, bot - top, BLACK)
         bb:paintRect(x + math.floor(cell * 0.25), bot - pw, math.floor(cell * 0.50), pw * 2, BLACK)
         local fw, fh = math.floor(cell * 0.38), math.floor(cell * 0.36)
         for i = 0, fh - 1 do
             local w = math.floor(fw * (1 - math.abs(2 * i / fh - 1)) + 0.5)
-            if w > 0 then bb:paintRect(px + pw, top + i, w, 1, BLACK) end
+            if w > 0 then if KK then KK.fill(bb, px + pw, top + i, w, 1, KK.C.red) else bb:paintRect(px + pw, top + i, w, 1, BLACK) end end
         end
     end
 
@@ -428,12 +435,18 @@ _G.KT_APPS.mines = function(on_close)
                 if F.mine[i] then
                     drawMine(bb, cx, cy, cell)
                 elseif F.adj[i] > 0 then
-                    K.drawText(bb, tostring(F.adj[i]), math.floor(cell * 0.62), cx, cy, cell, cell, false, true)
+                    local KK = package.loaded["ktkit"]
+                    if KK then
+                        local NC = { KK.C.blue, KK.C.green, KK.C.red, KK.C.navy, KK.C.brown, KK.C.teal, KK.BLACK, KK.DARK }
+                        KK.drawText(bb, tostring(F.adj[i]), math.floor(cell * 0.62), cx, cy, cell, cell, NC[F.adj[i]], true)
+                    else K.drawText(bb, tostring(F.adj[i]), math.floor(cell * 0.62), cx, cy, cell, cell, false, true) end
                 end
             else
                 -- hidden / flagged: raised grey tile
                 local exploded = F.over and not F.won and F.hit == i
-                bb:paintRect(cx, cy, cell, cell, exploded and Blitbuffer.COLOR_GRAY_7 or Blitbuffer.COLOR_LIGHT_GRAY)
+                local KK = package.loaded["ktkit"]
+                if KK then KK.fill(bb, cx, cy, cell, cell, exploded and KK.C.red or KK.C.lteal)
+                else bb:paintRect(cx, cy, cell, cell, exploded and Blitbuffer.COLOR_GRAY_7 or Blitbuffer.COLOR_LIGHT_GRAY) end
                 if not exploded then
                     bb:paintRect(cx, cy, cell, bev, WHITE)
                     bb:paintRect(cx, cy, bev, cell, WHITE)
