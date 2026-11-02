@@ -226,3 +226,15 @@ graphpaper|Drawing Pad|Freehand colour drawing on plain, grid, dot or lined pape
 crossstitch|Cross Stitch|Design cross-stitch patterns with thread colours, symbols and a stitch count|Creative
 palette|Palette Generator|Harmonious colour palettes: lock favourites, get hex codes|Creative
 signmaker|Sign Maker|Huge colourful text signs and banners for the screen|Creative
+haiku|Haiku Studio|Write haiku with a live 5-7-5 syllable counter and keep a collection|Creative
+storydice|Story Dice|Roll nine picture dice and tell a story that links them|Creative
+prompts|Writing Prompts|Hundreds of creative writing prompts by genre, with a timer-free journal|Creative
+namegen|Name Generator|Fantasy, sci-fi, place, tavern and band names for stories and games|Creative
+chords|Guitar Chords|Guitar chord diagrams for major, minor and 7th chords in every common key|Creative
+scales|Music Scales|Piano keyboard showing any scale or chord in any key, with note names|Creative
+typewriter|Typewriter|Distraction-free writing: documents saved as .txt with word counts|Creative
+charsheet|Character Creator|Roll RPG characters: stats (4d6 drop lowest), class, race, traits, backstory|Creative
+plotgen|Plot Generator|Random story plots: hero, goal, obstacle, twist and setting|Creative
+magnets|Poetry Magnets|Fridge-magnet poetry: tap a word, tap the board to place it|Creative
+fontshow|Font Gallery|Preview every font on the device with your own sample text|Creative
+rowcounter|Row Counter|Knitting and crochet row/stitch counters with pattern repeats|Creative
