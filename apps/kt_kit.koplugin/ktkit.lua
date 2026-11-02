@@ -176,12 +176,12 @@ function K.line(bb, x1, y1, x2, y2, t, color)
 end
 function K.box(bb, x, y, w, h, fillc, border, t)
     if fillc then fill(bb, x, y, w, h, fillc) end
-    if border ~= false then K.border(bb, x, y, w, h, t or 3, border or BLACK) end
+    if type(border) ~= "boolean" then K.border(bb, x, y, w, h, t or 3, border or BLACK) end
 end
 function K.rbox(bb, x, y, w, h, fillc, border, t, r)
     r = r or math.floor(math.min(w, h) / 6)
     if fillc then K.rrect(bb, x, y, w, h, fillc, r) end
-    if border ~= false then K.border(bb, x, y, w, h, t or 3, border or BLACK, r) end
+    if type(border) ~= "boolean" then K.border(bb, x, y, w, h, t or 3, border or BLACK, r) end
 end
 function K.disc(bb, cx, cy, r, fillc, border, t)
     K.circle(bb, cx, cy, r, border or BLACK)
@@ -745,6 +745,147 @@ function K.every(secs, fn, alive)
         UIManager:scheduleIn(secs, tick)
     end
     UIManager:scheduleIn(secs, tick)
+end
+
+-- ---------------------------------------------------------------- dates
+function K.today() return os.date("%Y-%m-%d") end
+function K.dayNum(ymd) -- days since epoch for "YYYY-MM-DD"
+    local y, m, d = tostring(ymd):match("^(%d+)-(%d+)-(%d+)")
+    if not y then return nil end
+    return math.floor(os.time{ year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = 12 } / 86400)
+end
+function K.ymd(daynum) return os.date("%Y-%m-%d", daynum * 86400 + 43200) end
+
+-- multi-field form. fields = { {label, value, num=bool, hint=}, ... } -> cb({values})
+function K.form(title, fields, cb)
+    local MultiInputDialog = require("ui/widget/multiinputdialog")
+    local dlg
+    local f = {}
+    for i, fd in ipairs(fields) do
+        f[i] = { description = fd[1], text = fd[2] ~= nil and tostring(fd[2]) or "", hint = fd.hint or fd[1], input_type = fd.num and "number" or nil }
+    end
+    dlg = MultiInputDialog:new{
+        title = title, fields = f,
+        buttons = {{
+            { text = "Cancel", id = "close", callback = function() UIManager:close(dlg) end },
+            { text = "Save", is_enter_default = true, callback = function()
+                local vals = dlg:getFields()
+                UIManager:close(dlg)
+                local ok, err = pcall(cb, vals)
+                if not ok then logger.err("ktkit form:", err); K.info("Error: " .. tostring(err)) end
+            end },
+        }},
+    }
+    UIManager:show(dlg)
+    dlg:onShowKeyboard()
+end
+
+-- Generic record list app.
+-- o = { app, title, fields = { {key=, label=, num=bool, default=function()|value, hint=} },
+--       text(rec) -> string, mandatory(rec) -> string|nil, sort(a,b), summary(recs) -> string|nil,
+--       actions = { {text=, fn=function(rec, recs, save)} }, on_close, key = "records", per_page }
+function K.records(o)
+    local st = K.settings(o.app)
+    local key = o.key or "records"
+    local recs = st:readSetting(key) or {}
+    local m
+    local function save() st:saveSetting(key, recs); st:flush() end
+    local build
+    local function edit(rec)
+        local fields = {}
+        for i, fd in ipairs(o.fields) do
+            local v = rec and rec[fd.key]
+            if v == nil then v = type(fd.default) == "function" and fd.default() or fd.default end
+            fields[i] = { fd.label, v, num = fd.num, hint = fd.hint }
+        end
+        K.form(rec and "Edit" or ("New " .. (o.noun or "entry")), fields, function(vals)
+            local r = rec or {}
+            for i, fd in ipairs(o.fields) do
+                local v = vals[i]
+                if fd.num then v = tonumber(v) or 0 end
+                r[fd.key] = v
+            end
+            if not rec then r.created = os.time(); recs[#recs + 1] = r end
+            if o.on_save then o.on_save(r, recs) end
+            save(); build()
+        end)
+    end
+    build = function()
+        if o.sort then table.sort(recs, o.sort) end
+        local items = {{ text = "＋ Add " .. (o.noun or "entry"), bold = true, callback = function() edit(nil) end }}
+        local sum = o.summary and o.summary(recs)
+        if sum then items[#items + 1] = { text = sum, dim = false, callback = function()
+            if o.on_summary then o.on_summary(recs) else K.viewer(o.title, sum) end
+        end } end
+        for _, extra in ipairs(o.top or {}) do
+            items[#items + 1] = { text = extra.text, callback = function() extra.fn(recs, save, build) end }
+        end
+        for i, r in ipairs(recs) do
+            items[#items + 1] = { text = o.text(r), mandatory = o.mandatory and o.mandatory(r) or nil, callback = function()
+                local acts = { "Edit", "Delete" }
+                for _, a in ipairs(o.actions or {}) do acts[#acts + 1] = a.text end
+                K.choose(o.text(r), acts, function(j)
+                    if j == 1 then edit(r)
+                    elseif j == 2 then K.confirm("Delete this " .. (o.noun or "entry") .. "?", function() table.remove(recs, i); save(); build() end, "Delete")
+                    else o.actions[j - 2].fn(r, recs, save); save(); build() end
+                end)
+            end }
+        end
+        if m then K.refill(m, o.title, items)
+        else m = K.menu{ title = o.title, items = items, on_close = o.on_close, per_page = o.per_page or 10 } end
+    end
+    build()
+    return m
+end
+
+-- Calculator-style app: inputs listed at the top (tap to edit), results below.
+-- o = { app, title, inputs = { {key=, label=, default=, num=bool, multiline=bool, choices={...}} },
+--       compute(v) -> { {label, value}, ... } or string, on_close, mono }
+function K.calcApp(o)
+    local st = K.settings(o.app)
+    local v = st:readSetting("inputs") or {}
+    for _, inp in ipairs(o.inputs) do if v[inp.key] == nil then v[inp.key] = inp.default end end
+    local m
+    local build
+    local function show(val) val = tostring(val == nil and "" or val); val = val:gsub("\n", " ⏎ "); return #val > 40 and (val:sub(1, 38) .. "…") or val end
+    build = function()
+        local items = {}
+        for _, inp in ipairs(o.inputs) do
+            items[#items + 1] = { text = "✎ " .. inp.label, mandatory = show(v[inp.key]), callback = function()
+                local function set(t)
+                    if inp.num then t = tonumber(t) or v[inp.key] end
+                    v[inp.key] = t
+                    st:saveSetting("inputs", v); st:flush()
+                    build()
+                end
+                if inp.choices then K.choose(inp.label, inp.choices, function(_, t) set(t) end)
+                else K.input(inp.label, inp.hint or "", set, v[inp.key] ~= nil and tostring(v[inp.key]) or "", inp.num, inp.multiline) end
+            end }
+        end
+        local ok, res = pcall(o.compute, v)
+        if not ok then res = { { "Error", tostring(res):gsub("^.-:%d+: ", "") } } end
+        if type(res) == "string" then res = { { res, "" } } end
+        items[#items + 1] = { text = "──────── results ────────", callback = function() end }
+        local all = {}
+        for _, r in ipairs(res or {}) do
+            all[#all + 1] = r[1] .. (r[2] ~= "" and (": " .. tostring(r[2])) or "")
+            items[#items + 1] = { text = "▸ " .. r[1], mandatory = show(r[2]), callback = function()
+                K.viewer(r[1], tostring(r[2]), { mono = o.mono, font_size = 28 })
+            end }
+        end
+        items[#items + 1] = { text = "Show all results", callback = function() K.viewer(o.title, table.concat(all, "\n\n"), { mono = o.mono }) end }
+        if m then K.refill(m, o.title, items)
+        else m = K.menu{ title = o.title, items = items, on_close = o.on_close, per_page = o.per_page or 11 } end
+    end
+    build()
+    return m
+end
+function K.fmt(n, d)
+    if type(n) ~= "number" then return tostring(n) end
+    if n ~= n then return "—" end
+    if math.abs(n) >= 1e15 or (math.abs(n) < 1e-6 and n ~= 0) then return string.format("%.6g", n) end
+    local s = string.format("%." .. (d or 4) .. "f", n):gsub("0+$", ""):gsub("%.$", "")
+    return s
 end
 
 return K

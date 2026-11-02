@@ -112,3 +112,28 @@ arxiv|arXiv|Latest arXiv papers by category or search: authors, date and full ab
 github|GitHub|Browse any public repo: stars, forks, README, latest releases and open issues, no login needed|Network
 liteweb|Lite Web|Fast paged colour web browser, no JavaScript (light Chromium alternative)|Network
 flood|Flood It|Fill the board with one colour, 20+ levels|Games
+ascii|ASCII Table|ASCII and Latin-1 codes in dec, hex, octal and binary|Tools
+httpcodes|HTTP Codes|HTTP status codes and common headers explained|Tools
+colormixer|Colour Mixer|Mix RGB colours on the colour screen; hex, HSL and harmonies|Tools
+hashes|Hash Calculator|MD5, SHA-1, SHA-256 and SHA-512 of any text|Tools
+base64|Base64 & URL|Encode/decode Base64, URL-encoding, hex and ROT13|Tools
+roman|Roman Numerals|Convert between Arabic and Roman numerals with a quiz|Tools
+percent|Percentages|Percent of, change, increase/decrease, discount and tax|Tools
+fuelcost|Trip Cost|Fuel cost, consumption and cost per person for a trip|Tools
+textstats|Text Stats|Word, sentence and character counts, reading time, top words|Tools
+fractions|Fractions|Fraction calculator: add, subtract, multiply, divide, simplify|Tools
+primes|Number Theory|Prime test, factorisation, divisors, GCD/LCM, Fibonacci|Tools
+statscalc|Statistics|Mean, median, mode, std-dev, quartiles of a list of numbers|Tools
+solver|Equation Solver|Linear, quadratic, cubic equations and 2x2 / 3x3 linear systems|Tools
+cooking|Kitchen Converter|Cups, spoons, grams by ingredient, oven temperatures|Tools
+sizes|Size Charts|Clothing, shoe and ring size conversions (EU / US / UK)|Tools
+nato|Phonetic Alphabet|NATO spelling alphabet, spell any text, Morse included|Tools
+braille|Braille|Translate text to Grade-1 Braille, drawn as big dots|Tools
+files|File Browser|Browse the Kobo's storage, view text files, sizes and dates|Tools
+diskusage|Disk Usage|Which folders take the most space on the Kobo|Tools
+bigclock|Big Clock|Huge desk clock with date, seconds-free, updates each minute|Tools
+screentest|Screen Test|Colour palette, greys, ghosting cleaner and touch test for the Kaleido screen|Tools
+sleepcalc|Sleep Calculator|Best bed and wake-up times by 90-minute sleep cycles|Tools
+papersizes|Paper Sizes|ISO A/B/C, US letter/legal, photo and envelope sizes|Tools
+resistor|Resistor Colours|Colour-band resistor decoder drawn in real colour|Tools
+ohms|Ohm's Law|Voltage, current, resistance and power from any two values; LED resistor|Tools
