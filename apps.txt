@@ -238,3 +238,9 @@ plotgen|Plot Generator|Random story plots: hero, goal, obstacle, twist and setti
 magnets|Poetry Magnets|Fridge-magnet poetry: tap a word, tap the board to place it|Creative
 fontshow|Font Gallery|Preview every font on the device with your own sample text|Creative
 rowcounter|Row Counter|Knitting and crochet row/stitch counters with pattern repeats|Creative
+kakurasu|Kakurasu|Shade cells so each row and column's index sum matches the clue; levels 4x4 to 8x8|Games
+tents|Tents & Trees|Place a tent next to every tree; row/column counts, tents never touch. 15 levels|Games
+jigsaw|Jigsaw Swap|Restore a scrambled colour picture by swapping tiles; 3x3 up to 8x8|Games
+iceslide|Ice Slide|Slide across the ice until you hit a rock; reach the goal in few moves. Endless levels|Games
+unblock|Unblock|Rush-hour style sliding puzzle: free the red car. Generated levels|Games
+loopover|Loopover|Shift rows and columns (they wrap around) to sort the colour grid. Levels 3x3 to 6x6|Games

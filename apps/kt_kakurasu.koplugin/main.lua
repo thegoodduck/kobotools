@@ -1,0 +1,66 @@
+-- Kakurasu: Shade cells so each row and column's index sum matches the clue; levels 4x4 to 8x8
+_G.KT_APPS = rawget(_G, "KT_APPS") or {}
+_G.KT_APPS.kakurasu = function(on_close)
+    local K = require("ktkit")
+    K.seed()
+    local st = K.settings("kakurasu")
+    local level = st:readSetting("level", 1)
+    local N, sol, g, G
+    local function setup()
+        N = math.min(8, 3 + math.ceil(level / 3))
+        sol, g = {}, {}
+        for r = 1, N do sol[r], g[r] = {}, {} for c = 1, N do sol[r][c] = math.random() < 0.45; g[r][c] = 0 end end
+    end
+    local function sums(a, filled)
+        local rs, cs = {}, {}
+        for i = 1, N do rs[i], cs[i] = 0, 0 end
+        for r = 1, N do for c = 1, N do
+            local on = filled and a[r][c] == 1 or (not filled and a[r][c])
+            if on then rs[r] = rs[r] + c; cs[c] = cs[c] + r end
+        end end
+        return rs, cs
+    end
+    local function solved()
+        local r1, c1 = sums(sol, false)
+        local r2, c2 = sums(g, true)
+        for i = 1, N do if r1[i] ~= r2[i] or c1[i] ~= c2[i] then return false end end
+        return true
+    end
+    local function status() G.set(solved() and ("Level " .. level .. " solved! → Next") or ("Level " .. level .. " (" .. N .. "×" .. N .. ")  tap: shade / mark / clear")) end
+    local function paint(bb, x, y, w, h)
+        local gr = K.grid(w, h, N + 2, N + 2)
+        local rt, ct = sums(sol, false)
+        local rc, cc = sums(g, true)
+        for i = 1, N do
+            local ax, ay = gr.xy(1, i + 1); K.drawText(bb, i, math.floor(gr.cell * 0.4), x + ax, y + ay, gr.cell, gr.cell, K.GRAY, true)
+            ax, ay = gr.xy(i + 1, 1); K.drawText(bb, i, math.floor(gr.cell * 0.4), x + ax, y + ay, gr.cell, gr.cell, K.GRAY, true)
+            ax, ay = gr.xy(N + 2, i + 1); K.drawText(bb, ct[i], math.floor(gr.cell * 0.45), x + ax, y + ay, gr.cell, gr.cell, cc[i] == ct[i] and K.C.green or K.C.red, true)
+            ax, ay = gr.xy(i + 1, N + 2); K.drawText(bb, rt[i], math.floor(gr.cell * 0.45), x + ax, y + ay, gr.cell, gr.cell, rc[i] == rt[i] and K.C.green or K.C.red, true)
+        end
+        for r = 1, N do for c = 1, N do
+            local ax, ay = gr.xy(r + 1, c + 1)
+            local v = g[r][c]
+            K.box(bb, x + ax, y + ay, gr.cell, gr.cell, v == 1 and K.C.blue or K.WHITE, K.BLACK, 2)
+            if v == 2 then K.drawText(bb, "•", math.floor(gr.cell * 0.5), x + ax, y + ay, gr.cell, gr.cell, K.GRAY, true) end
+        end end
+    end
+    local function tap(tx, ty)
+        local gr = K.grid(G.bw, G.bh, N + 2, N + 2)
+        local r, c = gr.hit(tx, ty)
+        if not r then return end
+        r, c = r - 1, c - 1
+        if r < 1 or r > N or c < 1 or c > N then return end
+        g[r][c] = (g[r][c] + 1) % 3
+        if solved() then level = level + 1; st:saveSetting("level", level); st:flush(); level = level - 1 end
+        status(); G.redraw(solved())
+    end
+    setup()
+    G = K.game{ title = "Kakurasu", color = K.C.blue, square = true, paint = paint, tap = tap, on_close = on_close, rows = {
+        { { text = "Next ▶", callback = function() if solved() then level = level + 1 end setup(); status(); G.redraw(true) end },
+          { text = "Clear", callback = function() for r = 1, N do for c = 1, N do g[r][c] = 0 end end status(); G.redraw() end },
+          { text = "Level…", callback = function() K.input("Level 1–20", "", function(t) level = K.clamp(tonumber(t) or level, 1, 20); st:saveSetting("level", level); st:flush(); setup(); status(); G.redraw(true) end, tostring(level), true) end },
+          { text = "Rules", callback = function() K.viewer("Kakurasu", "Shade cells (blue). A shaded cell in column c adds c to its row's total; a shaded cell in row r adds r to its column's total (indices shown in grey). Make every row total (right) and column total (bottom) match its clue. Clues turn green when satisfied. Tap again to mark a cell as empty (dot).") end } } } }
+    status(); G.show()
+end
+local WidgetContainer = require("ui/widget/container/widgetcontainer")
+return WidgetContainer:extend{ name = "kt_kakurasu", is_doc_only = false }
