@@ -31,6 +31,8 @@ UI.sh = Screen:getHeight()
 UI.margin = 24
 UI.title_h = 110
 UI.BLACK, UI.WHITE = Blitbuffer.COLOR_BLACK, Blitbuffer.COLOR_WHITE
+-- colour theme from kt_kit (set when running as a Claude App); nil on plain KOReader
+UI.th = package.loaded["ktkit"] and package.loaded["ktkit"].theme
 UI.GRAY, UI.LGRAY = Blitbuffer.COLOR_GRAY_9, Blitbuffer.COLOR_GRAY_E
 
 function UI.face(size) return Font:getFace("cfont", size) end
@@ -108,8 +110,8 @@ function Btn:init()
         bordersize = bs, margin = 0, padding = 0,
         padding_left = o.align == "left" and 24 or 0,
         radius = o.radius or 10,
-        color = o.dark and UI.BLACK or (o.enabled == false and UI.GRAY or UI.BLACK),
-        background = o.dark and UI.BLACK or o.bg or UI.WHITE,
+        color = (o.dark and UI.th) and UI.th.accent or (o.dark and UI.BLACK or (o.enabled == false and UI.GRAY or UI.BLACK)),
+        background = o.dark and (UI.th and UI.th.accent or UI.BLACK) or o.bg or ((UI.th and o.border ~= 0) and UI.th.tint or UI.WHITE),
         content,
     }
     self[1] = self.frame
@@ -159,9 +161,13 @@ function App:_compose()
         align = "center",
         UI.hspace(UI.margin),
         LeftContainer:new{ dimen = Geom:new{ w = sw - 2 * UI.margin - 190, h = UI.title_h }, title },
-        UI.btn{ text = "Exit", w = 170, h = 84, size = 30, cb = function() self:exit() end },
+        UI.btn{ text = "Exit", w = 170, h = 84, size = 30, bg = UI.WHITE, cb = function() self:exit() end },
         UI.hspace(UI.margin),
     }
+    if UI.th then
+        title.fgcolor = UI.WHITE
+        header = FrameContainer:new{ bordersize = 0, margin = 0, padding = 0, background = UI.th.accent, width = sw, height = UI.title_h, header }
+    end
     self[1] = FrameContainer:new{
         bordersize = 0, margin = 0, padding = 0, background = UI.WHITE,
         width = sw, height = sh,

@@ -31,6 +31,15 @@ if ok and app and app ~= "" then
             end)
             return orig(self, bb, x, y)
         end
+        -- plain text buttons get the category tint (icon buttons and explicitly coloured ones are left alone)
+        local Button = require("ui/widget/button")
+        local orig_init = Button.init
+        Button.init = function(self)
+            if type(self.background) == "nil" and self.text and not self.icon and not self.kt_no_tint then
+                self.background = tint
+            end
+            return orig_init(self)
+        end
     end)
     if not okt then logger.warn("kt_kit theme:", err) end
 end
