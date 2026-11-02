@@ -110,3 +110,5 @@ dominoes|Dominoes|Block dominoes (double-six) against the computer: line of play
 iss|ISS Tracker|Where is the International Space Station now: live position on a world map with the last 90 minutes of ground track|Network
 arxiv|arXiv|Latest arXiv papers by category or search: authors, date and full abstracts, cached|Network
 github|GitHub|Browse any public repo: stars, forks, README, latest releases and open issues, no login needed|Network
+liteweb|Lite Web|Fast paged colour web browser, no JavaScript (light Chromium alternative)|Network
+flood|Flood It|Fill the board with one colour, 20+ levels|Games

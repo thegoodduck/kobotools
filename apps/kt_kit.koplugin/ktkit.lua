@@ -1,0 +1,750 @@
+-- kobotools shared colour UI kit. Use lazily inside an app function:
+--   local K = require("ktkit")
+-- (all plugin dirs are on package.path once plugins have loaded).
+local Blitbuffer = require("ffi/blitbuffer")
+local Button = require("ui/widget/button")
+local CenterContainer = require("ui/widget/container/centercontainer")
+local Device = require("device")
+local Font = require("ui/font")
+local FrameContainer = require("ui/widget/container/framecontainer")
+local Geom = require("ui/geometry")
+local GestureRange = require("ui/gesturerange")
+local HorizontalGroup = require("ui/widget/horizontalgroup")
+local HorizontalSpan = require("ui/widget/horizontalspan")
+local InfoMessage = require("ui/widget/infomessage")
+local InputContainer = require("ui/widget/container/inputcontainer")
+local TextWidget = require("ui/widget/textwidget")
+local UIManager = require("ui/uimanager")
+local VerticalGroup = require("ui/widget/verticalgroup")
+local VerticalSpan = require("ui/widget/verticalspan")
+local logger = require("logger")
+local Screen = Device.screen
+
+local K = {}
+local BLACK, WHITE = Blitbuffer.COLOR_BLACK, Blitbuffer.COLOR_WHITE
+K.BLACK, K.WHITE = BLACK, WHITE
+K.GRAY = Blitbuffer.COLOR_GRAY
+K.LIGHT = Blitbuffer.COLOR_LIGHT_GRAY
+K.DARK = Blitbuffer.COLOR_DARK_GRAY
+K.GRAY_E = Blitbuffer.COLOR_GRAY_E
+
+-- ---------------------------------------------------------------- colour
+function K.rgb(r, g, b) return Blitbuffer.ColorRGB32(r, g, b, 0xFF) end
+-- Kaleido colour is muted, so the palette is saturated; light variants are for backgrounds.
+K.C = {
+    red = K.rgb(0xE0, 0x20, 0x20), orange = K.rgb(0xF0, 0x80, 0x10), yellow = K.rgb(0xF5, 0xD0, 0x00),
+    green = K.rgb(0x20, 0xA0, 0x30), teal = K.rgb(0x00, 0x99, 0x99), blue = K.rgb(0x20, 0x50, 0xD0),
+    navy = K.rgb(0x10, 0x20, 0x70), purple = K.rgb(0x80, 0x30, 0xC0), pink = K.rgb(0xE0, 0x40, 0x90),
+    brown = K.rgb(0x8B, 0x50, 0x20), lime = K.rgb(0x90, 0xD0, 0x20), cyan = K.rgb(0x10, 0xB0, 0xE0),
+    lred = K.rgb(0xFF, 0xC0, 0xC0), lorange = K.rgb(0xFF, 0xDD, 0xB0), lyellow = K.rgb(0xFF, 0xF3, 0xA0),
+    lgreen = K.rgb(0xC0, 0xF0, 0xC0), lteal = K.rgb(0xB0, 0xEE, 0xEE), lblue = K.rgb(0xC0, 0xD4, 0xFF),
+    lpurple = K.rgb(0xE0, 0xC8, 0xFF), lpink = K.rgb(0xFF, 0xCC, 0xE6), lbrown = K.rgb(0xE8, 0xD0, 0xB0),
+    felt = K.rgb(0x10, 0x70, 0x30), wood = K.rgb(0xD8, 0xA8, 0x60), sky = K.rgb(0x90, 0xC8, 0xF0),
+}
+-- ordered list for "colour N" pieces
+K.SEQ = { K.C.red, K.C.blue, K.C.green, K.C.yellow, K.C.purple, K.C.orange, K.C.teal, K.C.pink, K.C.brown, K.C.lime, K.C.navy, K.C.cyan }
+K.LSEQ = { K.C.lred, K.C.lblue, K.C.lgreen, K.C.lyellow, K.C.lpurple, K.C.lorange, K.C.lteal, K.C.lpink, K.C.lbrown }
+-- category accent colours (header bands)
+K.CAT = { Games = K.C.red, Tools = K.C.teal, Productivity = K.C.blue, Network = K.C.purple, Creative = K.C.orange }
+
+-- ---------------------------------------------------------------- colour-aware primitives
+-- KOReader's paintRect/paintCircle/colorblitFrom reduce colours to grey; these keep RGB.
+local isC8 = Blitbuffer.isColor8
+local function fill(bb, x, y, w, h, c)
+    if w <= 0 or h <= 0 then return end
+    c = c or BLACK
+    if isC8(c) then bb:paintRect(x, y, w, h, c) else bb:paintRectRGB32(x, y, w, h, c) end
+end
+K.fill = fill
+function K.border(bb, x, y, w, h, t, c, r)
+    c = c or BLACK
+    if isC8(c) then bb:paintBorder(x, y, w, h, t, c, r) else bb:paintBorderRGB32(x, y, w, h, t, c, r) end
+end
+function K.rrect(bb, x, y, w, h, c, r)
+    c = c or BLACK
+    if isC8(c) then bb:paintRoundedRect(x, y, w, h, c, r) else bb:paintRoundedRectRGB32(x, y, w, h, c, r) end
+end
+-- filled circle, or ring of thickness t
+function K.circle(bb, cx, cy, r, c, t)
+    cx, cy, r = math.floor(cx), math.floor(cy), math.floor(r)
+    if r <= 0 then return end
+    local ri = t and (r - t) or -1
+    for dy = -r, r do
+        local xo = math.floor(math.sqrt(r * r - dy * dy) + 0.5)
+        if ri > 0 and math.abs(dy) < ri then
+            local xi = math.floor(math.sqrt(ri * ri - dy * dy) + 0.5)
+            fill(bb, cx - xo, cy + dy, xo - xi, 1, c)
+            fill(bb, cx + xi, cy + dy, xo - xi + 1, 1, c)
+        else
+            fill(bb, cx - xo, cy + dy, 2 * xo + 1, 1, c)
+        end
+    end
+end
+
+-- ---------------------------------------------------------------- text
+local RenderText = require("ui/rendertext")
+-- TextWidget that paints in real colour when fgcolor is RGB
+local ColorText = TextWidget:extend{}
+function ColorText:paintTo(bb, x, y)
+    if isC8(self.fgcolor) then return TextWidget.paintTo(self, bb, x, y) end
+    self:updateSize()
+    if self._is_empty then return end
+    if not self.use_xtext then
+        RenderText:renderUtf8Text(bb, x, y + self._baseline_h, self.face, self._text_to_draw, true, self.bold, self.fgcolor, self._length)
+        return
+    end
+    if not self._xshaping then
+        self._xshaping = self._xtext:shapeLine(self._shape_start, self._shape_end, self._shape_idx_to_substitute_with_ellipsis)
+    end
+    local text_width = bb:getWidth() - x
+    if self.max_width and self.max_width < text_width then text_width = self.max_width end
+    local pen_x = 0
+    local baseline = self.forced_baseline or self._baseline_h
+    for _, xglyph in ipairs(self._xshaping) do
+        if pen_x >= text_width then break end
+        local face = self.face.getFallbackFont(xglyph.font_num)
+        local glyph = RenderText:getGlyphByIndex(face, xglyph.glyph, self.bold)
+        bb:colorblitFromRGB32(glyph.bb, x + pen_x + glyph.l + xglyph.x_offset, y + baseline - glyph.t - xglyph.y_offset,
+            0, 0, glyph.bb:getWidth(), glyph.bb:getHeight(), self.fgcolor)
+        pen_x = pen_x + xglyph.x_advance
+    end
+end
+K.ColorText = ColorText
+
+function K.fs(px) return px / (Screen:scaleBySize(100) / 100) end
+local tcache, tcount = {}, 0
+function K.text(text, px, color, bold, face)
+    text = tostring(text)
+    if type(color) == "boolean" then color = color and WHITE or nil end
+    local key = text .. "|" .. px .. "|" .. tostring(color) .. "|" .. (bold and 1 or 0) .. "|" .. (face or "")
+    local tw = tcache[key]
+    if not tw then
+        if tcount > 600 then
+            for _, w in pairs(tcache) do pcall(function() w:free() end) end
+            tcache, tcount = {}, 0
+        end
+        tw = ColorText:new{ text = text, face = Font:getFace(face or "cfont", K.fs(px)), bold = bold, fgcolor = color or BLACK }
+        tcache[key] = tw
+        tcount = tcount + 1
+    end
+    return tw
+end
+-- centred in box; color may be a colour object or true (= white)
+function K.drawText(bb, text, px, x, y, w, h, color, bold, face)
+    local tw = K.text(text, px, color, bold, face)
+    local s = tw:getSize()
+    tw:paintTo(bb, x + math.floor((w - s.w) / 2), y + math.floor((h - s.h) / 2))
+    return s.w
+end
+-- left-aligned at (x, y top)
+function K.drawTextL(bb, text, px, x, y, color, bold, face)
+    local tw = K.text(text, px, color, bold, face)
+    tw:paintTo(bb, x, y)
+    return tw:getSize().w
+end
+function K.textWidth(text, px, bold) return K.text(text, px, nil, bold):getSize().w end
+-- word-wrapped text in a box (left aligned); returns height used
+function K.drawWrapped(bb, text, px, x, y, w, color, bold, line_gap)
+    local words = {}
+    for wd in tostring(text):gmatch("%S+") do words[#words + 1] = wd end
+    local line, yy = "", y
+    local lh = math.floor(px * (line_gap or 1.3))
+    for i, wd in ipairs(words) do
+        local try = line == "" and wd or (line .. " " .. wd)
+        if K.textWidth(try, px, bold) > w and line ~= "" then
+            K.drawTextL(bb, line, px, x, yy, color, bold)
+            yy = yy + lh
+            line = wd
+        else
+            line = try
+        end
+        if i == #words then K.drawTextL(bb, line, px, x, yy, color, bold); yy = yy + lh end
+    end
+    return yy - y
+end
+
+-- ---------------------------------------------------------------- drawing
+function K.line(bb, x1, y1, x2, y2, t, color)
+    local dx, dy = x2 - x1, y2 - y1
+    local n = math.max(math.abs(dx), math.abs(dy))
+    if n == 0 then n = 1 end
+    t = t or 3
+    local half = math.floor(t / 2)
+    for i = 0, n, math.max(1, math.floor(t / 2)) do
+        fill(bb, math.floor(x1 + dx * i / n) - half, math.floor(y1 + dy * i / n) - half, t, t, color or BLACK)
+    end
+end
+function K.box(bb, x, y, w, h, fillc, border, t)
+    if fillc then fill(bb, x, y, w, h, fillc) end
+    if border ~= false then K.border(bb, x, y, w, h, t or 3, border or BLACK) end
+end
+function K.rbox(bb, x, y, w, h, fillc, border, t, r)
+    r = r or math.floor(math.min(w, h) / 6)
+    if fillc then K.rrect(bb, x, y, w, h, fillc, r) end
+    if border ~= false then K.border(bb, x, y, w, h, t or 3, border or BLACK, r) end
+end
+function K.disc(bb, cx, cy, r, fillc, border, t)
+    K.circle(bb, cx, cy, r, border or BLACK)
+    if fillc then K.circle(bb, cx, cy, r - (t or 3), fillc) end
+end
+function K.ring(bb, cx, cy, r, color, t) K.circle(bb, cx, cy, r, color or BLACK, t or 3) end
+-- filled polygon by scanlines (pts = {x1,y1,x2,y2,...})
+function K.poly(bb, pts, color)
+    local miny, maxy = math.huge, -math.huge
+    for i = 2, #pts, 2 do miny = math.min(miny, pts[i]); maxy = math.max(maxy, pts[i]) end
+    local n = #pts / 2
+    for y = math.floor(miny), math.ceil(maxy) do
+        local xs = {}
+        for i = 1, n do
+            local j = i % n + 1
+            local x1, y1, x2, y2 = pts[2 * i - 1], pts[2 * i], pts[2 * j - 1], pts[2 * j]
+            if (y1 <= y and y2 > y) or (y2 <= y and y1 > y) then
+                xs[#xs + 1] = x1 + (y - y1) * (x2 - x1) / (y2 - y1)
+            end
+        end
+        table.sort(xs)
+        for k = 1, #xs - 1, 2 do
+            local a, b = math.floor(xs[k]), math.ceil(xs[k + 1])
+            if b > a then fill(bb, a, y, b - a, 1, color) end
+        end
+    end
+end
+-- playing-card pip suits
+K.SUITS = { "♠", "♥", "♦", "♣" }
+function K.suitColor(s) return (s == 2 or s == 3) and K.C.red or BLACK end
+function K.card(bb, x, y, w, h, rank, suit, faceup, sel)
+    local RANKS = { "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K" }
+    if not faceup then
+        K.rbox(bb, x, y, w, h, K.C.blue, BLACK, 2, math.floor(w / 8))
+        K.border(bb, x + 6, y + 6, w - 12, h - 12, 2, WHITE, math.floor(w / 10))
+        return
+    end
+    K.rbox(bb, x, y, w, h, sel and K.C.lyellow or WHITE, sel and K.C.orange or BLACK, sel and 5 or 2, math.floor(w / 8))
+    local col = K.suitColor(suit)
+    local px = math.max(18, math.floor(w * 0.34))
+    K.drawTextL(bb, RANKS[rank] .. K.SUITS[suit], px, x + 6, y + 4, col, true)
+    if h > w * 1.1 then K.drawText(bb, K.SUITS[suit], math.floor(w * 0.6), x, y + math.floor(h * 0.3), w, math.floor(h * 0.6), col) end
+end
+
+-- ---------------------------------------------------------------- settings
+function K.settings(app)
+    local ok, res = pcall(function()
+        local KT = package.loaded["kt_common"]
+        local dir = KT and KT.dataDir(app) or ("/tmp/kobotools-" .. app)
+        if not KT then pcall(function() require("libs/libkoreader-lfs").mkdir(dir) end) end
+        return require("luasettings"):open(dir .. "/state.lua")
+    end)
+    if ok then return res end
+    logger.warn("ktkit settings:", res)
+    -- in-memory fallback with the same API
+    local t = {}
+    return { readSetting = function(_, k, d) if t[k] == nil then return d end return t[k] end,
+        saveSetting = function(_, k, v) t[k] = v end, flush = function() end, delSetting = function(_, k) t[k] = nil end }
+end
+function K.dataDir(app)
+    local KT = package.loaded["kt_common"]
+    if KT then return KT.dataDir(app) end
+    local d = "/tmp/kobotools-" .. app
+    pcall(function() require("libs/libkoreader-lfs").mkdir(d) end)
+    return d
+end
+
+-- ---------------------------------------------------------------- widgets
+-- board widget: paint(self, bb, x, y); on_tap(self, x, y); on_hold(self, x, y)
+function K.board(w, h, paint, on_tap, on_hold, on_pan)
+    local b = InputContainer:new{ dimen = Geom:new{ x = 0, y = 0, w = w, h = h } }
+    b.ges_events = {
+        TapBoard = { GestureRange:new{ ges = "tap", range = function() return b.dimen end } },
+        HoldBoard = { GestureRange:new{ ges = "hold", range = function() return b.dimen end } },
+    }
+    if on_pan then
+        b.ges_events.PanBoard = { GestureRange:new{ ges = "pan", range = function() return b.dimen end } }
+        b.ges_events.PanRelBoard = { GestureRange:new{ ges = "pan_release", range = function() return b.dimen end } }
+        function b:onPanBoard(_, ges)
+            on_pan(self, ges.pos.x - self.dimen.x, ges.pos.y - self.dimen.y, false) return true
+        end
+        function b:onPanRelBoard(_, ges)
+            on_pan(self, ges.pos.x - self.dimen.x, ges.pos.y - self.dimen.y, true) return true
+        end
+    end
+    function b:getSize() return Geom:new{ w = w, h = h } end
+    function b:paintTo(bb, x, y)
+        self.dimen.x, self.dimen.y = x, y
+        local ok, err = pcall(paint, self, bb, x, y)
+        if not ok then logger.err("ktkit paint:", err) end
+    end
+    local function safe(fn, ...)
+        local ok, err = pcall(fn, ...)
+        if not ok then
+            logger.err("ktkit tap:", err)
+            UIManager:show(InfoMessage:new{ text = "Error: " .. tostring(err), timeout = 4 })
+        end
+    end
+    function b:onTapBoard(_, ges)
+        if on_tap then safe(on_tap, self, ges.pos.x - self.dimen.x, ges.pos.y - self.dimen.y) end
+        return true
+    end
+    function b:onHoldBoard(_, ges)
+        if on_hold then safe(on_hold, self, ges.pos.x - self.dimen.x, ges.pos.y - self.dimen.y)
+        elseif on_tap then safe(on_tap, self, ges.pos.x - self.dimen.x, ges.pos.y - self.dimen.y) end
+        return true
+    end
+    return b
+end
+
+function K.status(w, h, px, color)
+    local tw = TextWidget:new{ text = " ", face = Font:getFace("cfont", K.fs(px or 36)), bold = true, max_width = w - 40, fgcolor = color or BLACK }
+    local cc = CenterContainer:new{ dimen = Geom:new{ w = w, h = h }, tw }
+    return { widget = cc, set = function(text) tw:setText(tostring(text)) end }
+end
+
+-- row of equally wide buttons. specs: { {text=, callback=, bg=colour, invert=bool}, ... }
+function K.row(specs, total_w, h, gap, px)
+    local n = #specs
+    local bw = math.floor((total_w - gap * (n - 1)) / n)
+    local hg = HorizontalGroup:new{}
+    local btns = {}
+    for i, sp in ipairs(specs) do
+        local cb = sp.callback
+        local btn = Button:new{
+            text = sp.text, width = bw, height = h - 2 * Screen:scaleBySize(2),
+            bordersize = Screen:scaleBySize(2), radius = Screen:scaleBySize(8),
+            text_font_size = K.fs(px or 32), text_font_bold = true,
+            background = sp.bg,
+            callback = function()
+                local ok, err = pcall(cb)
+                if not ok then
+                    logger.err("ktkit button:", err)
+                    UIManager:show(InfoMessage:new{ text = "Error: " .. tostring(err), timeout = 4 })
+                end
+            end,
+        }
+        if sp.invert then btn.frame.invert = true end
+        btns[i] = btn
+        hg[#hg + 1] = btn
+        if i < n then hg[#hg + 1] = HorizontalSpan:new{ width = gap } end
+    end
+    hg.buttons = btns
+    return hg
+end
+function K.setBtn(btn, text, invert)
+    btn:setText(text, btn.width)
+    btn.frame.invert = invert and true or false
+end
+
+function K.layout(nrows)
+    local W, H = Screen:getWidth(), Screen:getHeight()
+    local u = W / 1072
+    local L = { W = W, H = H, u = u }
+    L.header = math.floor(110 * u)
+    L.status = math.floor(84 * u)
+    L.btn = math.floor(108 * u)
+    L.gap = math.floor(14 * u)
+    L.side = math.floor(30 * u)
+    L.bottom = math.floor(20 * u)
+    L.avail = H - L.header - L.status - nrows * (L.btn + L.gap) - L.bottom - L.gap
+    L.board = math.min(W - 2 * L.side, L.avail)
+    L.bw = W - 2 * L.side -- full board width
+    return L
+end
+
+-- coloured header band with title and an Exit ✕ box on the right
+function K.header(L, title, color, on_exit, extra)
+    return K.board(L.W, L.header, function(_, bb, x, y)
+        fill(bb, x, y, L.W, L.header, color or K.C.blue)
+        K.drawText(bb, title, math.floor(56 * L.u), x + L.header, y, L.W - 2 * L.header, L.header, WHITE, true)
+        local s = math.floor(L.header * 0.72)
+        local bx, by = x + L.W - L.header + math.floor((L.header - s) / 2), y + math.floor((L.header - s) / 2)
+        K.rrect(bb, bx, by, s, s, WHITE, math.floor(s / 5))
+        K.drawText(bb, "✕", math.floor(52 * L.u), bx, by, s, s, color or K.C.blue, true)
+        if extra then
+            K.rrect(bb, x + math.floor((L.header - s) / 2), by, s, s, WHITE, math.floor(s / 5))
+            K.drawText(bb, extra.text, math.floor(48 * L.u), x + math.floor((L.header - s) / 2), by, s, s, color or K.C.blue, true)
+        end
+    end, function(_, tx)
+        if tx > L.W - L.header * 1.2 then on_exit()
+        elseif extra and tx < L.header * 1.2 then extra.callback() end
+    end)
+end
+
+-- Full-screen app root. o = { title, color, status, board, rows = {rowgroups}, on_close,
+--   on_swipe = function(direction), left = {text=, callback=} }
+function K.root(L, o)
+    local root
+    local vg = VerticalGroup:new{ align = "center" }
+    vg[#vg + 1] = K.header(L, o.title, o.color, function() root:exit() end, o.left)
+    if o.status then vg[#vg + 1] = o.status.widget end
+    if o.board then vg[#vg + 1] = o.board end
+    vg[#vg + 1] = VerticalSpan:new{ width = L.gap }
+    for _, r in ipairs(o.rows or {}) do
+        vg[#vg + 1] = r
+        vg[#vg + 1] = VerticalSpan:new{ width = L.gap }
+    end
+    root = InputContainer:new{
+        name = "kt_game", covers_fullscreen = true,
+        dimen = Geom:new{ x = 0, y = 0, w = L.W, h = L.H },
+        FrameContainer:new{ background = o.bg or WHITE, bordersize = 0, padding = 0, margin = 0, width = L.W, height = L.H, vg },
+    }
+    root.key_events = { KTExit = { { "Back" } } }
+    function root:onKTExit() self:exit() return true end
+    function root:exit()
+        if o.on_exit then pcall(o.on_exit) end
+        UIManager:close(self)
+        if o.on_close then o.on_close() end
+    end
+    if o.on_swipe then
+        root.ges_events = { KTSwipe = { GestureRange:new{ ges = "swipe", range = root.dimen } } }
+        function root:onKTSwipe(_, ges)
+            local ok, err = pcall(o.on_swipe, ges.direction)
+            if not ok then logger.err("ktkit swipe:", err) end
+            return true
+        end
+    end
+    local count = 0
+    function root:refresh(force_full)
+        count = count + 1
+        if force_full or count % 12 == 0 then UIManager:setDirty(self, "full")
+        else UIManager:setDirty(self, "ui") end
+    end
+    return root
+end
+
+-- One-call game frame.
+-- o = { title, color, rows = { {spec,...}, ... } (button rows), paint(bb,x,y,w,h), tap(x,y), hold(x,y),
+--       board_h (optional fixed board height), square (bool: square board), on_close, on_swipe, status_px }
+-- returns G = { root, L, status, board, redraw(full), set(text), buttons[r][c] }
+function K.game(o)
+    local nrows = #(o.rows or {})
+    local L = K.layout(nrows)
+    local G = { L = L }
+    local bh = o.board_h or (o.square and L.board or L.avail)
+    local bw = o.square and L.board or L.bw
+    G.bw, G.bh = bw, bh
+    G.status = K.status(L.W, L.status, o.status_px or 36, o.status_color)
+    G.set = G.status.set
+    G.board = K.board(bw, bh, function(_, bb, x, y) o.paint(bb, x, y, bw, bh) end,
+        o.tap and function(_, x, y) o.tap(x, y) end,
+        o.hold and function(_, x, y) o.hold(x, y) end,
+        o.pan and function(_, x, y, rel) o.pan(x, y, rel) end)
+    local rows = {}
+    G.buttons = {}
+    for i, specs in ipairs(o.rows or {}) do
+        local r = K.row(specs, L.W - 2 * L.side, L.btn, L.gap, o.btn_px or 32)
+        G.buttons[i] = r.buttons
+        rows[i] = HorizontalGroup:new{ HorizontalSpan:new{ width = L.side }, r }
+    end
+    local boardw = CenterContainer:new{ dimen = Geom:new{ w = L.W, h = bh }, G.board }
+    G.root = K.root(L, { title = o.title, color = o.color, status = G.status, board = boardw, rows = rows,
+        on_close = o.on_close, on_swipe = o.on_swipe, left = o.left, on_exit = o.on_exit, bg = o.bg })
+    function G.redraw(full) G.root:refresh(full) end
+    function G.show() UIManager:show(G.root); G.root:refresh(true) end
+    function G.exit() G.root:exit() end
+    return G
+end
+
+-- cell geometry helper for an R x C grid inside w x h, square cells, centred.
+function K.grid(w, h, R, C)
+    local cell = math.floor(math.min(w / C, h / R))
+    local ox, oy = math.floor((w - cell * C) / 2), math.floor((h - cell * R) / 2)
+    return {
+        cell = cell, ox = ox, oy = oy, R = R, C = C,
+        xy = function(r, c) return ox + (c - 1) * cell, oy + (r - 1) * cell end, -- 1-based
+        hit = function(x, y)
+            local c, r = math.floor((x - ox) / cell) + 1, math.floor((y - oy) / cell) + 1
+            if x < ox or y < oy or c < 1 or c > C or r < 1 or r > R then return nil end
+            return r, c
+        end,
+    }
+end
+
+-- ---------------------------------------------------------------- dialogs & lists
+function K.info(text, timeout)
+    UIManager:show(InfoMessage:new{ text = tostring(text), timeout = timeout or 4 })
+end
+function K.confirm(text, ok_cb, ok_text, cancel_cb)
+    local ConfirmBox = require("ui/widget/confirmbox")
+    UIManager:show(ConfirmBox:new{ text = text, ok_text = ok_text or "OK", ok_callback = ok_cb, cancel_callback = cancel_cb })
+end
+function K.input(title, hint, cb, initial, numeric, multiline)
+    local InputDialog = require("ui/widget/inputdialog")
+    local dlg
+    dlg = InputDialog:new{
+        title = title, input = initial or "", input_hint = hint,
+        input_type = numeric and "number" or nil,
+        allow_newline = multiline or nil, fullscreen = multiline or nil,
+        buttons = {{
+            { text = "Cancel", id = "close", callback = function() UIManager:close(dlg) end },
+            { text = "OK", is_enter_default = not multiline, callback = function()
+                local t = dlg:getInputText()
+                UIManager:close(dlg)
+                local ok, err = pcall(cb, t)
+                if not ok then logger.err("ktkit input:", err); K.info("Error: " .. tostring(err)) end
+            end },
+        }},
+    }
+    UIManager:show(dlg)
+    dlg:onShowKeyboard()
+    return dlg
+end
+-- pick one of options (list of strings) -> cb(index, text)
+function K.choose(title, options, cb)
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local dlg
+    local buttons = {}
+    for i, t in ipairs(options) do
+        buttons[#buttons + 1] = {{ text = t, callback = function()
+            UIManager:close(dlg)
+            local ok, err = pcall(cb, i, t)
+            if not ok then logger.err("ktkit choose:", err); K.info("Error: " .. tostring(err)) end
+        end }}
+    end
+    buttons[#buttons + 1] = {{ text = "Cancel", callback = function() UIManager:close(dlg) end }}
+    dlg = ButtonDialog:new{ title = title, buttons = buttons }
+    UIManager:show(dlg)
+end
+
+-- Full-screen list. o = { title, items, on_close, per_page, font_size, multiline }
+-- Items: { text=, mandatory=, callback=, hold_callback= }
+function K.menu(o)
+    local Menu = require("ui/widget/menu")
+    local m = Menu:new{
+        title = o.title, item_table = o.items or {},
+        width = Screen:getWidth(), height = Screen:getHeight(),
+        is_borderless = true, is_popout = false, is_enable_shortcut = false,
+        items_per_page = o.per_page or 10, items_font_size = o.font_size,
+        title_bar_left_icon = o.left_icon, close_callback = o.on_close,
+        multilines_show_more_text = o.multiline, items_max_lines = o.max_lines,
+        single_line = o.single_line,
+    }
+    m.onMenuSelect = function(_, item)
+        if item.callback then
+            local ok, err = pcall(item.callback)
+            if not ok then logger.err("ktkit menu:", err); K.info("Error: " .. tostring(err)) end
+        end
+        return true
+    end
+    m.onMenuHold = function(_, item)
+        if item.hold_callback then pcall(item.hold_callback) end
+        return true
+    end
+    if o.on_left then m.onLeftButtonTap = o.on_left end
+    UIManager:show(m)
+    return m
+end
+function K.refill(m, title, items) m:switchItemTable(title, items) end
+function K.close(w) if w then UIManager:close(w) end end
+
+function K.viewer(title, text, opts)
+    opts = opts or {}
+    local TextViewer = require("ui/widget/textviewer")
+    local v = TextViewer:new{
+        title = title, text = text, width = Screen:getWidth(), height = Screen:getHeight(),
+        text_type = "general",
+        text_types = { general = { monospace_font = opts.mono or false, font_size = opts.font_size or 24, justified = false } },
+        buttons_table = opts.buttons, add_default_buttons = opts.buttons and true or nil,
+        auto_para_direction = true,
+    }
+    UIManager:show(v)
+    return v
+end
+
+-- Reference app: sections = { {name, items = { {title, body}, ... } }, ... }  (single section -> flat)
+function K.reference(title, sections, on_close, opts)
+    opts = opts or {}
+    local function itemsFor(sec)
+        local items = {}
+        for _, it in ipairs(sec.items) do
+            items[#items + 1] = { text = it[1], mandatory = opts.mandatory and it[3] or nil, callback = function()
+                K.viewer(it[1], it[2], { font_size = opts.font_size or 26, mono = opts.mono })
+            end }
+        end
+        return items
+    end
+    if #sections == 1 then
+        return K.menu{ title = title, items = itemsFor(sections[1]), on_close = on_close, per_page = opts.per_page }
+    end
+    local top = {}
+    for _, sec in ipairs(sections) do
+        top[#top + 1] = { text = sec.name, mandatory = tostring(#sec.items), callback = function()
+            K.menu{ title = sec.name, items = itemsFor(sec), per_page = opts.per_page }
+        end }
+    end
+    return K.menu{ title = title, items = top, on_close = on_close, per_page = opts.per_page }
+end
+
+-- ---------------------------------------------------------------- network
+function K.urlencode(s)
+    return (tostring(s):gsub("[^%w%-%._~]", function(c) return string.format("%%%02X", c:byte()) end))
+end
+-- Blocking HTTP GET (follows redirects). Returns body, final_url, headers or nil, errmsg. Never throws.
+function K.fetch(url, headers, max_bytes)
+    local ok, body, final, rh = pcall(function()
+        local socketutil = require("socketutil")
+        local hdrs = headers or {}
+        hdrs["User-Agent"] = hdrs["User-Agent"] or "Mozilla/5.0 (Linux; Kobo) kobotools/2.0"
+        hdrs["Accept-Encoding"] = "identity"
+        for _hop = 1, 7 do
+            local http = url:find("^https") and require("ssl.https") or require("socket.http")
+            local sink = {}
+            socketutil:set_timeout(12, 45)
+            local r, code, rh = http.request{ url = url, method = "GET", headers = hdrs, sink = socketutil.table_sink(sink) }
+            socketutil:reset_timeout()
+            if r == nil then return nil, "network error: " .. tostring(code) end
+            if type(code) == "number" and code >= 300 and code < 400 and rh and rh.location then
+                local loc = rh.location
+                if loc:find("^//") then loc = url:match("^(https?:)") .. loc
+                elseif loc:find("^/") then loc = url:match("^(https?://[^/]+)") .. loc
+                elseif not loc:find("^%a+://") then loc = url:gsub("[^/]*$", "") .. loc end
+                url = loc
+            else
+                if code ~= 200 then return nil, "HTTP " .. tostring(code) end
+                local b = table.concat(sink)
+                if max_bytes and #b > max_bytes then b = b:sub(1, max_bytes) end
+                return b, url, rh
+            end
+        end
+        return nil, "too many redirects"
+    end)
+    if not ok then
+        pcall(function() require("socketutil"):reset_timeout() end)
+        return nil, tostring(body)
+    end
+    return body, final, rh
+end
+function K.getJSON(url, headers)
+    local body, err = K.fetch(url, headers)
+    if not body then return nil, err end
+    local ok, data = pcall(function() return require("json").decode(body) end)
+    if not ok or type(data) ~= "table" then return nil, "bad response" end
+    return data
+end
+-- Run fn() when online, with a busy message; done(a, b) gets fn's results. Errors -> InfoMessage.
+function K.work(text, fn, done)
+    local function go()
+        local msg = InfoMessage:new{ text = text or "Loading…" }
+        UIManager:show(msg)
+        UIManager:forceRePaint()
+        local ok, a, b = pcall(fn)
+        UIManager:close(msg)
+        UIManager:forceRePaint()
+        if not ok then
+            logger.err("ktkit work:", a)
+            K.info("Error: " .. tostring(a), 5)
+            return
+        end
+        if done then
+            local ok2, err = pcall(done, a, b)
+            if not ok2 then logger.err("ktkit done:", err); K.info("Error: " .. tostring(err), 5) end
+        end
+    end
+    local ok, NetworkMgr = pcall(require, "ui/network/manager")
+    if ok and NetworkMgr and NetworkMgr.runWhenOnline then NetworkMgr:runWhenOnline(go) else go() end
+end
+-- html entities / tags -> plain text
+function K.unescape(s)
+    if not s then return "" end
+    local ents = { amp = "&", lt = "<", gt = ">", quot = '"', apos = "'", nbsp = " ", mdash = "—", ndash = "–",
+        hellip = "…", rsquo = "’", lsquo = "‘", rdquo = "”", ldquo = "“", copy = "©", deg = "°", eacute = "é" }
+    s = s:gsub("&#[xX](%x+);", function(h) local n = tonumber(h, 16); return n and require("util").unicodeCodepointToUtf8(n) or "" end)
+    s = s:gsub("&#(%d+);", function(d) local n = tonumber(d); return n and require("util").unicodeCodepointToUtf8(n) or "" end)
+    s = s:gsub("&(%a+);", function(e) return ents[e] or ("&" .. e .. ";") end)
+    return s
+end
+function K.strip(html)
+    if not html then return "" end
+    html = html:gsub("<!%[CDATA%[(.-)%]%]>", "%1")
+    html = html:gsub("<[sS][cC][rR][iI][pP][tT].-</[sS][cC][rR][iI][pP][tT]>", "")
+    html = html:gsub("<[sS][tT][yY][lL][eE].-</[sS][tT][yY][lL][eE]>", "")
+    html = html:gsub("<[bB][rR]%s*/?>", "\n"):gsub("</[pP]>", "\n\n"):gsub("<[lL][iI][^>]*>", "\n• ")
+    html = html:gsub("<[^>]+>", "")
+    html = K.unescape(html)
+    html = html:gsub("[ \t]+", " "):gsub("\n%s*\n%s*\n+", "\n\n")
+    return (html:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+-- minimal RSS/Atom parser -> { {title, link, desc, date}, ... }
+function K.parseFeed(xml)
+    local items = {}
+    for block in xml:gmatch("<item[%s>].-</item>") do
+        items[#items + 1] = {
+            title = K.strip(block:match("<title[^>]*>(.-)</title>") or ""),
+            link = K.strip(block:match("<link[^>]*>(.-)</link>") or ""),
+            desc = K.strip(block:match("<description[^>]*>(.-)</description>") or block:match("<content:encoded>(.-)</content:encoded>") or ""),
+            date = K.strip(block:match("<pubDate>(.-)</pubDate>") or block:match("<dc:date>(.-)</dc:date>") or ""),
+        }
+    end
+    if #items == 0 then
+        for block in xml:gmatch("<entry[%s>].-</entry>") do
+            items[#items + 1] = {
+                title = K.strip(block:match("<title[^>]*>(.-)</title>") or ""),
+                link = block:match("<link[^>]-rel=\"alternate\"[^>]-href=\"([^\"]+)\"") or block:match("<link[^>]-href=\"([^\"]+)\"") or "",
+                desc = K.strip(block:match("<summary[^>]*>(.-)</summary>") or block:match("<content[^>]*>(.-)</content>") or ""),
+                date = K.strip(block:match("<updated>(.-)</updated>") or block:match("<published>(.-)</published>") or ""),
+            }
+        end
+    end
+    return items
+end
+-- open a URL in the Lite Web browser on top of the current app (if installed)
+function K.web(url)
+    local fn = rawget(_G, "KT_APPS") and _G.KT_APPS.liteweb
+    if fn then fn(function() end, url) else K.info("Lite Web is not installed.\n" .. tostring(url)) end
+end
+-- Feed reader: feeds = { {name, url}, ... }. Tap an item: summary viewer with "Open page" button.
+function K.feedApp(title, feeds, on_close)
+    local function showItems(name, items)
+        local list = {}
+        for _, it in ipairs(items) do
+            list[#list + 1] = { text = it.title ~= "" and it.title or "(untitled)", callback = function()
+                local v
+                v = K.viewer(it.title, (it.date ~= "" and (it.date .. "\n\n") or "") .. (it.desc ~= "" and it.desc or "(no summary)") .. "\n\n" .. it.link, {
+                    buttons = {{ { text = "Open page", callback = function() K.web(it.link) end } }} })
+            end }
+        end
+        if #list == 0 then list[1] = { text = "(no items)" } end
+        K.menu{ title = name, items = list, multiline = true, max_lines = 3 }
+    end
+    local function load(f)
+        K.work("Loading " .. f[1] .. "…", function()
+            local body, err = K.fetch(f[2])
+            if not body then return nil, err end
+            return K.parseFeed(body)
+        end, function(items, err)
+            if not items then K.info("Could not load: " .. tostring(err)) return end
+            showItems(f[1], items)
+        end)
+    end
+    if #feeds == 1 then
+        local m = K.menu{ title = title, items = {{ text = "Open " .. feeds[1][1], callback = function() load(feeds[1]) end }}, on_close = on_close }
+        load(feeds[1])
+        return m
+    end
+    local top = {}
+    for _, f in ipairs(feeds) do top[#top + 1] = { text = f[1], callback = function() load(f) end } end
+    return K.menu{ title = title, items = top, on_close = on_close }
+end
+
+-- ---------------------------------------------------------------- misc
+function K.shuffle(t)
+    for i = #t, 2, -1 do local j = math.random(i); t[i], t[j] = t[j], t[i] end
+    return t
+end
+function K.copy(t)
+    if type(t) ~= "table" then return t end
+    local c = {}
+    for k, v in pairs(t) do c[k] = K.copy(v) end
+    return c
+end
+function K.seed() math.randomseed(os.time() + math.floor(os.clock() * 1000)) end
+function K.clamp(v, a, b) return math.max(a, math.min(b, v)) end
+-- schedule repeating fn every secs while alive() is true
+function K.every(secs, fn, alive)
+    local function tick()
+        if alive and not alive() then return end
+        local ok, err = pcall(fn)
+        if not ok then logger.err("ktkit every:", err) return end
+        UIManager:scheduleIn(secs, tick)
+    end
+    UIManager:scheduleIn(secs, tick)
+end
+
+return K

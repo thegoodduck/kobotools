@@ -448,7 +448,7 @@ function Browser:init()
                 btn("Reload", function() self:reload() end),
                 btn("URL", function() self:promptURL() end),
                 btn("Marks", function() self:showMarks() end),
-                btn("Log", function() self:showLog() end),
+                btn("Read", function() self:openLite() end),
                 btn("Exit", function() self:exit() end),
             },
             {
@@ -631,7 +631,7 @@ function Browser:applyEmulation()
     }, nil, s)
     c:send("Emulation.setUserAgentOverride", { userAgent = mobile and MOBILE_UA or "", acceptLanguage = "en-US,en" }, nil, s)
     c:send("Emulation.setEmulatedVisionDeficiency",
-        { type = (self.settings:readSetting("grey") ~= false) and "achromatopsia" or "none" }, nil, s)
+        { type = (self.settings:readSetting("grey") == true) and "achromatopsia" or "none" }, nil, s)
 end
 
 -- Lite mode: no script execution, no images/media (Network.setBlockedURLs).  Also used to switch it off again.
@@ -1101,6 +1101,16 @@ function Browser:promptType(initial, kind)
         input = initial or "", buttons = buttons, multiline = (kind == "textarea" or kind == "editable") }
 end
 
+-- Open the current page in the fast Lite Web reader (no JS, paged), on top of Chromium.
+function Browser:openLite()
+    local fn = rawget(_G, "KT_APPS") and _G.KT_APPS.liteweb
+    if not fn then
+        UIManager:show(InfoMessage:new{ text = "Lite Web is not installed." })
+        return
+    end
+    fn(function() end, self.url)
+end
+
 function Browser:bookmarks() return self.settings:readSetting("bookmarks") or {} end
 
 function Browser:showMarks()
@@ -1133,8 +1143,8 @@ function Browser:showMarks()
             { text = "View Chromium log", callback = function() UIManager:close(menu); self:showLog() end },
             { text = string.format("Memory available: %s MB (warn < %d)",
                 memAvailableMB() and string.format("%d", memAvailableMB()) or "?", LOW_MEM_MB) },
-            { text = "Greyscale rendering: " .. (onoff("grey", true) and "on" or "off"), callback = function()
-                toggle("grey", true); self:applyEmulation(); self:armShot(0.5)
+            { text = "Greyscale rendering: " .. (onoff("grey", false) and "on" or "off"), callback = function()
+                toggle("grey", false); self:applyEmulation(); self:armShot(0.5)
                 UIManager:close(menu); self:showMarks()
             end },
             { text = "Mobile sites: " .. (onoff("mobile", true) and "on" or "off"), callback = function()
