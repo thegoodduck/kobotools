@@ -378,7 +378,9 @@ _G.KT_APPS.lightsout = function(on_close)
             local r, c = math.floor((i - 1) / N), (i - 1) % N
             local cx, cy = x + ox + c * cell, y + r * cell
             local on = G[i] == 1
-            bb:paintRect(cx + gap, cy + gap, cell - 2 * gap, cell - 2 * gap, on and BLACK or Blitbuffer.COLOR_GRAY_E)
+            local KK = package.loaded["ktkit"]
+            if KK then KK.fill(bb, cx + gap, cy + gap, cell - 2 * gap, cell - 2 * gap, on and KK.C.yellow or KK.C.navy)
+            else bb:paintRect(cx + gap, cy + gap, cell - 2 * gap, cell - 2 * gap, on and BLACK or Blitbuffer.COLOR_GRAY_E) end
             bb:paintBorder(cx + gap, cy + gap, cell - 2 * gap, cell - 2 * gap, 4, BLACK)
             if on then
                 -- inner highlight so lit tiles read clearly

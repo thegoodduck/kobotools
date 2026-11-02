@@ -332,8 +332,10 @@ _G.KT_APPS.hanoi = function(on_close)
             for k, d in ipairs(pegs[p]) do
                 local w = minw + math.floor((maxw - minw) * (d - 1) / math.max(1, n - 1))
                 local dy = baseY - k * dh
-                bb:paintRect(cx - math.floor(w / 2), dy, w, dh - math.floor(8 * u),
-                    (d % 2 == 0) and Blitbuffer.COLOR_GRAY_5 or BLACK)
+                local KK = package.loaded["ktkit"]
+                if KK then KK.fill(bb, cx - math.floor(w / 2), dy, w, dh - math.floor(8 * u), KK.SEQ[(d - 1) % #KK.SEQ + 1])
+                else bb:paintRect(cx - math.floor(w / 2), dy, w, dh - math.floor(8 * u),
+                    (d % 2 == 0) and Blitbuffer.COLOR_GRAY_5 or BLACK) end
             end
         end
         bb:paintRect(x + math.floor(10 * u), baseY, bw - math.floor(20 * u), math.floor(20 * u), BLACK)

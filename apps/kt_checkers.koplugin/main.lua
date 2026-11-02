@@ -521,7 +521,9 @@ _G.KT_APPS.checkers = function(on_close)
             for c = 1, 8 do
                 local i = sq(r, c)
                 local px, py = gx + (c - 1) * cell, gy + (r - 1) * cell
-                bb:paintRect(px, py, cell, cell, ((r + c) % 2 == 1) and Blitbuffer.COLOR_GRAY_9 or WHITE)
+                local KK = package.loaded["ktkit"]
+                if KK then KK.fill(bb, px, py, cell, cell, ((r + c) % 2 == 1) and KK.C.brown or KK.C.lbrown)
+                else bb:paintRect(px, py, cell, cell, ((r + c) % 2 == 1) and Blitbuffer.COLOR_GRAY_9 or WHITE) end
                 if last and (i == last[1] or i == last[2]) then
                     bb:paintBorder(px + 3, py + 3, cell - 6, cell - 6, 4, WHITE)
                 end
@@ -536,7 +538,11 @@ _G.KT_APPS.checkers = function(on_close)
             local cy = gy + (ROW[i] - 1) * cell + math.floor(cell / 2)
             if p > 0 then
                 local blk = sideOf(p) == 1
-                if blk then
+                local KK = package.loaded["ktkit"]
+                if blk and KK then
+                    KK.circle(bb, cx, cy, rad, BLACK); KK.circle(bb, cx, cy, rad - 4, KK.C.red)
+                    KK.ring(bb, cx, cy, math.floor(rad * 0.7), WHITE, 3)
+                elseif blk then
                     bb:paintCircle(cx, cy, rad, BLACK)
                     bb:paintCircle(cx, cy, math.floor(rad * 0.7), WHITE, 3)
                 else

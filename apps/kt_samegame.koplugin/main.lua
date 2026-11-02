@@ -273,6 +273,15 @@ function Same:undo()
 end
 
 function Same:drawSym(bb, v, cx, cy)
+    local KK = package.loaded["ktkit"]
+    if KK then
+        local col = ({ KK.C.red, KK.C.blue, KK.C.green, KK.C.yellow, KK.C.purple })[v] or KK.C.orange
+        if v == 1 then KK.circle(bb, cx, cy, 30, KK.BLACK); KK.circle(bb, cx, cy, 27, col)
+        elseif v == 2 then KK.circle(bb, cx, cy, 30, KK.BLACK); KK.circle(bb, cx, cy, 27, col); KK.circle(bb, cx, cy, 12, KK.WHITE)
+        elseif v == 3 then KK.poly(bb, { cx, cy - 31, cx + 31, cy + 25, cx - 31, cy + 25 }, col)
+        else KK.fill(bb, cx - 25, cy - 25, 50, 50, KK.BLACK); KK.fill(bb, cx - 22, cy - 22, 44, 44, col) end
+        return
+    end
     if v == 1 then
         bb:paintCircle(cx, cy, 28, K.BLACK, 28)
     elseif v == 2 then

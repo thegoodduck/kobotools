@@ -428,8 +428,12 @@ _G.KT_APPS.pegsol = function(on_close)
                     local cx, cy = ctr(r, c)
                     bb:paintCircle(cx, cy, R, Blitbuffer.COLOR_GRAY_5, math.max(3, math.floor(3 * L.u))) -- hole outline
                     if g[r][c] == 1 then
+                        local KK = package.loaded["ktkit"]
+                        if KK then KK.circle(bb, cx, cy, R, KK.BLACK); KK.circle(bb, cx, cy, R - 4, KK.C.purple); KK.circle(bb, cx - math.floor(R / 3), cy - math.floor(R / 3), math.floor(R / 5), KK.C.lpurple)
+                        else
                         bb:paintCircle(cx, cy, R, BLACK)
                         bb:paintCircle(cx - math.floor(R / 3), cy - math.floor(R / 3), math.floor(R / 5), Blitbuffer.COLOR_GRAY_5)
+                        end
                     end
                 end
             end

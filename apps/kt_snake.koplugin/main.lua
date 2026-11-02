@@ -339,12 +339,15 @@ _G.KT_APPS.snake = function(on_close)
         local w = cell - 2 * pad
         for i, s in ipairs(body) do
             local px, py = x + (s.x - 1) * cell + pad, y + (s.y - 1) * cell + pad
-            bb:paintRect(px, py, w, w, i == 1 and BLACK or Blitbuffer.COLOR_GRAY_5)
+            local KK = package.loaded["ktkit"]
+            if KK then KK.fill(bb, px, py, w, w, i == 1 and KK.C.green or KK.C.lime)
+            else bb:paintRect(px, py, w, w, i == 1 and BLACK or Blitbuffer.COLOR_GRAY_5) end
         end
         if food then
             local cx = x + (food.x - 1) * cell + math.floor(cell / 2)
             local cy = y + (food.y - 1) * cell + math.floor(cell / 2)
-            bb:paintCircle(cx, cy, math.floor(cell * 0.3), BLACK)
+            local KK = package.loaded["ktkit"]
+            if KK then KK.circle(bb, cx, cy, math.floor(cell * 0.3), KK.C.red) else bb:paintCircle(cx, cy, math.floor(cell * 0.3), BLACK) end
         end
         if over then
             local ow, oh = math.floor(bsz * 0.7), math.floor(bsz * 0.2)

@@ -455,7 +455,8 @@ _G.KT_APPS.gomoku = function(on_close)
     local half = math.floor(cell / 2)
     local function paint(self, bb, bx, by)
         local ox, oy = bx + math.floor((L.board - bsize) / 2), by
-        bb:paintRect(ox, oy, bsize, bsize, GRAY_D)
+        local KK = package.loaded["ktkit"]
+        if KK then KK.fill(bb, ox, oy, bsize, bsize, KK.C.wood) else bb:paintRect(ox, oy, bsize, bsize, GRAY_D) end
         for i = 0, N - 1 do
             bb:paintRect(ox + half + i * cell - 1, oy + half, 3, (N - 1) * cell + 1, BLACK)
             bb:paintRect(ox + half, oy + half + i * cell - 1, (N - 1) * cell + 1, 3, BLACK)

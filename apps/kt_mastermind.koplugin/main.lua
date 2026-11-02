@@ -142,6 +142,17 @@ local LETTERS = { "A", "B", "C", "D", "E", "F" }
 local function drawSym(bb, s, cx, cy, r)
     cx, cy = math.floor(cx), math.floor(cy)
     local BL, WH = K.BLACK, K.WHITE
+    local KK = package.loaded["ktkit"]
+    if KK then
+        -- colour pegs (shape + letter kept for black/white readability)
+        local col = ({ KK.C.red, KK.C.blue, KK.C.green, KK.C.yellow, KK.C.purple, KK.C.orange })[s]
+        KK.circle(bb, cx, cy, r + 4, BL)
+        KK.circle(bb, cx, cy, r, col)
+        local KT = KK.text(LETTERS[s], math.floor(r * 1.0), s == 4 and BL or WH, true)
+        local ts = KT:getSize()
+        KT:paintTo(bb, cx - math.floor(ts.w / 2), cy - math.floor(ts.h / 2))
+        return
+    end
     local tcol = WH
     if s == 1 then bb:paintCircle(cx, cy, r, BL, r)
     elseif s == 2 then bb:paintRect(cx - r, cy - r, 2 * r, 2 * r, BL)

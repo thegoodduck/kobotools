@@ -645,8 +645,12 @@ _G.KT_APPS.sudoku = function(on_close)
             if isGiven(i) then bg = Blitbuffer.COLOR_GRAY_E end
             if selv > 0 and v == selv then bg = Blitbuffer.COLOR_GRAY_B end
             local bad = conflict[i] or wrong[i]
+            local KK = package.loaded["ktkit"]
+            if KK and not bad then
+                if selv > 0 and v == selv then bg = KK.C.lyellow elseif isGiven(i) then bg = KK.C.lblue end
+            end
             if bad then bg = BLACK end
-            bb:paintRect(px, py, cell, cell, bg)
+            if KK then KK.fill(bb, px, py, cell, cell, bg) else bb:paintRect(px, py, cell, cell, bg) end
             if v > 0 then
                 K.drawText(bb, tostring(v), math.floor(cell * 0.6), px, py, cell, cell, bad, isGiven(i))
                 if hinted[i] == 1 and not bad then

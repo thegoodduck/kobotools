@@ -434,8 +434,8 @@ _G.KT_APPS.hex = function(on_close)
     end
 
     local function pname(who)
-        if mode == "ai" then return who == 1 and "You (Black)" or "Computer (White)" end
-        return who == 1 and "Black" or "White"
+        if mode == "ai" then return who == 1 and "You (Red)" or "Computer (Blue)" end
+        return who == 1 and "Red" or "Blue"
     end
     local function canSwap()
         return swapRule and not over and nmoves == 1 and turn == 2 and not busy
@@ -447,7 +447,7 @@ _G.KT_APPS.hex = function(on_close)
         if over then
             local w = b[winp[1]]
             if mode == "ai" then return w == 1 and "You win!" or "Computer wins." end
-            return (w == 1 and "Black" or "White") .. " wins!"
+            return (w == 1 and "Red" or "Blue") .. " wins!"
         end
         if busy then return "Computer is thinking..." end
         return pname(turn) .. " to move"
@@ -519,7 +519,7 @@ _G.KT_APPS.hex = function(on_close)
     local function doSwap()
         if not swapRule then msg = "Swap rule is off (toggle it first)" refresh(false) return end
         if not canSwap() then
-            msg = (mode == "ai") and "Swap is decided by the computer" or "Swap only after Black's first move"
+            msg = (mode == "ai") and "Swap is decided by the computer" or "Swap only after Red's first move"
             refresh(false) return
         end
         hist[#hist + 1] = { b = { table.unpack(b) }, turn = turn, last = last, n = nmoves }
@@ -528,7 +528,7 @@ _G.KT_APPS.hex = function(on_close)
         local ni = c * N + r + 1
         b[ni] = 2
         last, turn = ni, 1
-        msg = "White swapped - Black to move"
+        msg = "Blue swapped - Red to move"
         save(); refresh(false)
     end
 
@@ -633,7 +633,10 @@ _G.KT_APPS.hex = function(on_close)
             if v ~= 0 then
                 local cx, cy = center(i)
                 cx, cy = bx + cx, by + cy
-                if v == 1 then
+                local KK = package.loaded["ktkit"]
+                if KK then
+                    KK.circle(bb, cx, cy, sr, BLACK); KK.circle(bb, cx, cy, sr - 4, v == 1 and KK.C.red or KK.C.blue)
+                elseif v == 1 then
                     bb:paintCircle(cx, cy, sr, BLACK, sr)
                 else
                     bb:paintCircle(cx, cy, sr, BLACK, sr)
@@ -650,14 +653,14 @@ _G.KT_APPS.hex = function(on_close)
         local iy = by + oy + rowh * (N - 1) + s + 50
         local nb, nw = 0, 0
         for i = 1, NN do if b[i] == 1 then nb = nb + 1 elseif b[i] == 2 then nw = nw + 1 end end
-        K.drawText(bb, "Black: top - bottom (solid edges)", 30, bx, iy, BW, 40, false, true)
-        K.drawText(bb, "White: left - right (hollow edges)", 30, bx, iy + 44, BW, 40, false, true)
+        K.drawText(bb, "Red: top - bottom (solid edges)", 30, bx, iy, BW, 40, false, true)
+        K.drawText(bb, "Blue: left - right (hollow edges)", 30, bx, iy + 44, BW, 40, false, true)
         local t = tally[mode]
-        local a, c = (mode == "ai") and "You" or "Black", (mode == "ai") and "CPU" or "White"
+        local a, c = (mode == "ai") and "You" or "Red", (mode == "ai") and "CPU" or "Blue"
         K.drawText(bb, string.format("Wins:  %s %d   %s %d      Stones %d / %d", a, t[1], c, t[2], nb, nw), 32,
             bx, iy + 100, BW, 44, false, false)
         if swapRule then
-            K.drawText(bb, "Swap rule: White may take over Black's opening move", 26, bx, iy + 148, BW, 36, false, false)
+            K.drawText(bb, "Swap rule: Blue may take over Red's opening move", 26, bx, iy + 148, BW, 36, false, false)
         end
     end
 

@@ -396,7 +396,8 @@ function Reversi:drawGame(bb)
     local bx = math.floor((self.W - cell * N) / 2)
     local by = 215
     -- board
-    bb:paintRect(bx, by, cell * N, cell * N, K.G3)
+    local KK = package.loaded["ktkit"]
+    if KK then KK.fill(bb, bx, by, cell * N, cell * N, KK.C.felt) else bb:paintRect(bx, by, cell * N, cell * N, K.G3) end
     for i = 0, N do
         bb:paintRect(bx + i * cell - 1, by, 3, cell * N + 1, K.BLACK)
         bb:paintRect(bx, by + i * cell - 1, cell * N + 1, 3, K.BLACK)

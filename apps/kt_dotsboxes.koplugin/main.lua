@@ -598,7 +598,9 @@ _G.KT_APPS.dotsboxes = function(on_close)
                 local o = S.owner[bId(r, c)]
                 if o > 0 then
                     local px, py = gx + (c - 1) * sp, gy + (r - 1) * sp
-                    bb:paintRect(px + math.floor(lt / 2) + 2, py + math.floor(lt / 2) + 2, sp - lt - 3, sp - lt - 3, o == 1 and Blitbuffer.COLOR_GRAY_B or Blitbuffer.COLOR_GRAY_E)
+                    local KK = package.loaded["ktkit"]
+                    if KK then KK.fill(bb, px + math.floor(lt / 2) + 2, py + math.floor(lt / 2) + 2, sp - lt - 3, sp - lt - 3, o == 1 and KK.C.lred or KK.C.lblue)
+                    else bb:paintRect(px + math.floor(lt / 2) + 2, py + math.floor(lt / 2) + 2, sp - lt - 3, sp - lt - 3, o == 1 and Blitbuffer.COLOR_GRAY_B or Blitbuffer.COLOR_GRAY_E) end
                     local ch = (o == 1) and a:sub(1, 1) or b:sub(1, 1)
                     if not vs_ai then ch = tostring(o) end
                     K.drawText(bb, ch, math.floor(sp * 0.42), px, py, sp, sp, false, true)

@@ -367,10 +367,14 @@ _G.KT_APPS.tictactoe = function(on_close)
             if B[i] == 1 then
                 local e = math.floor(cell * 0.28)
                 local w = math.floor(24 * L.u)
-                K.line(bb, cx - e, cy - e, cx + e, cy + e, w, BLACK)
-                K.line(bb, cx - e, cy + e, cx + e, cy - e, w, BLACK)
+                local KK = package.loaded["ktkit"]
+                local xc = KK and KK.C.red or BLACK
+                if KK then KK.line(bb, cx - e, cy - e, cx + e, cy + e, w, xc); KK.line(bb, cx - e, cy + e, cx + e, cy - e, w, xc)
+                else K.line(bb, cx - e, cy - e, cx + e, cy + e, w, BLACK); K.line(bb, cx - e, cy + e, cx + e, cy - e, w, BLACK) end
             elseif B[i] == 2 then
-                bb:paintCircle(cx, cy, math.floor(cell * 0.32), BLACK, math.floor(22 * L.u))
+                local KK = package.loaded["ktkit"]
+                if KK then KK.ring(bb, cx, cy, math.floor(cell * 0.32), KK.C.blue, math.floor(22 * L.u))
+                else bb:paintCircle(cx, cy, math.floor(cell * 0.32), BLACK, math.floor(22 * L.u)) end
             end
         end
         -- tally strip
