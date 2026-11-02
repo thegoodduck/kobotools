@@ -186,3 +186,18 @@ subs|Subscriptions|Track subscriptions and their monthly and yearly cost|Product
 carlog|Car Log|Fuel fill-ups with consumption, cost per km and service notes|Productivity
 gratitude|Gratitude Journal|Three good things each day, with a random memory from the past|Productivity
 yearprogress|Year Progress|How much of the day, week, month, year and decade has passed|Productivity
+worldnews|World News|Headlines from BBC, Al Jazeera, NPR, Guardian, DW and France 24|Network
+technews|Tech News|Ars Technica, The Verge, Slashdot, The Register, Wired and more|Network
+sciencenews|Science News|ScienceDaily, Phys.org, NASA, Quanta and New Scientist headlines|Network
+sportsnews|Sports News|Football, F1, tennis and more from BBC Sport and ESPN|Network
+businessnews|Business News|Markets and economy headlines from BBC, CNBC, Guardian|Network
+blogs|Blogs|Curated great blogs: Kottke, Daring Fireball, Seth Godin, Marginal Revolution…|Network
+reddit|Reddit Reader|Read subreddits via RSS; add your own|Network
+devto|DEV Community|Top programming articles from dev.to by tag|Network
+bluesky|Bluesky Reader|Read public Bluesky profiles' posts (no login)|Network
+crypto|Crypto Prices|Top cryptocurrencies by market cap with 24h change (CoinGecko)|Network
+stocks|Stock Quotes|Watchlist of stock and index quotes (stooq.com, delayed)|Network
+jokes|Jokes|Dad jokes and safe-mode programming/pun jokes from free APIs|Network
+wisdom|Daily Wisdom|Random advice and famous quotes from free APIs|Network
+numfacts|Number Facts|Trivia, math and date facts about any number (numbersapi)|Network
+countries|Countries|Every country: capital, population, area, languages, currency (REST Countries)|Network

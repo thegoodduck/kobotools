@@ -614,8 +614,19 @@ end
 function K.getJSON(url, headers)
     local body, err = K.fetch(url, headers)
     if not body then return nil, err end
-    local ok, data = pcall(function() return require("json").decode(body) end)
+    local json = require("json")
+    local ok, data = pcall(function() return json.decode(body) end)
     if not ok or type(data) ~= "table" then return nil, "bad response" end
+    -- JSON null decodes to a sentinel; turn it into nil so `x or default` works
+    local null = json.null
+    local function clean(t, depth)
+        if depth > 12 then return end
+        for k, v in pairs(t) do
+            if v == null or type(v) == "function" or type(v) == "userdata" then t[k] = nil
+            elseif type(v) == "table" then clean(v, depth + 1) end
+        end
+    end
+    clean(data, 0)
     return data
 end
 -- Run fn() when online, with a busy message; done(a, b) gets fn's results. Errors -> InfoMessage.
