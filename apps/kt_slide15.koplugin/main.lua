@@ -96,9 +96,11 @@ end
 function Game:refresh(mode) UIManager:setDirty(self, mode or "ui") end
 function Game:button(bb, x, y, w, h, label, fn, o)
     o = o or {}
+    local KK = package.loaded["ktkit"]
     if o.selected then
-        bb:paintRoundedRect(x, y, w, h, K.BLACK, 12)
+        if KK then KK.rrect(bb, x, y, w, h, Blitbuffer.ColorRGB32(128, 48, 192, 0xFF), 12) else bb:paintRoundedRect(x, y, w, h, K.BLACK, 12) end
     else
+        if KK then KK.rrect(bb, x, y, w, h, Blitbuffer.ColorRGB32(238, 224, 255, 0xFF), 12) end
         bb:paintBorder(x, y, w, h, o.bw or 4, K.BLACK, 12, true)
     end
     K.text(bb, label, x + w / 2, y + h / 2, o.px or 34, { bold = true, color = o.selected and K.WHITE or K.BLACK })
@@ -106,8 +108,14 @@ function Game:button(bb, x, y, w, h, label, fn, o)
 end
 -- standard title + status line. Returns y below header.
 function Game:header(bb, title, status)
-    K.text(bb, title, self.W / 2, 70, 60, { bold = true })
-    bb:paintRect(40, 118, self.W - 80, 4, K.BLACK)
+    local KK = package.loaded["ktkit"]
+    if KK then
+        KK.fill(bb, 0, 0, self.W, 128, Blitbuffer.ColorRGB32(128, 48, 192, 0xFF))
+        K.text(bb, title, self.W / 2, 64, 60, { bold = true, color = K.WHITE })
+    else
+        K.text(bb, title, self.W / 2, 70, 60, { bold = true })
+        bb:paintRect(40, 118, self.W - 80, 4, K.BLACK)
+    end
     K.text(bb, status or "", self.W / 2, 175, 42, { bold = false })
     return 215
 end
@@ -252,7 +260,9 @@ function SZ:drawGame(bb)
         local x, y = bx + cx * cell, by + cy * cell
         if v ~= 0 then
             local ok = (v == i)
-            bb:paintRect(x + 4, y + 4, cell - 8, cell - 8, ok and K.G3 or K.WHITE)
+            local KK = package.loaded["ktkit"]
+            if KK then KK.fill(bb, x + 4, y + 4, cell - 8, cell - 8, ok and KK.C.lgreen or KK.C.lyellow)
+            else bb:paintRect(x + 4, y + 4, cell - 8, cell - 8, ok and K.G3 or K.WHITE) end
             bb:paintBorder(x + 4, y + 4, cell - 8, cell - 8, 5, K.BLACK, 14, true)
             K.text(bb, tostring(v), x + cell / 2, y + cell / 2, fs, { bold = true })
         else
