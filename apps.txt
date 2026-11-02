@@ -201,3 +201,15 @@ jokes|Jokes|Dad jokes and safe-mode programming/pun jokes from free APIs|Network
 wisdom|Daily Wisdom|Random advice and famous quotes from free APIs|Network
 numfacts|Number Facts|Trivia, math and date facts about any number (numbersapi)|Network
 countries|Countries|Every country: capital, population, area, languages, currency (REST Countries)|Network
+holidays|Public Holidays|Public holidays for 100+ countries and any year (Nager.Date)|Network
+launches|Space Launches|Upcoming rocket launches worldwide with countdown (Launch Library 2)|Network
+nettools|Network Tools|Public IP, DNS lookup, TCP port check, HTTP headers and latency|Network
+speedtest|Speed Test|Measure download speed and latency using Cloudflare's speed servers|Network
+foodfacts|Food Facts|Look up packaged food by barcode or name: Nutri-Score, nutrients (Open Food Facts)|Network
+mealdb|Recipes|Thousands of recipes by name, ingredient, cuisine or at random (TheMealDB)|Network
+cocktails|Cocktails|Cocktail and mocktail recipes by name, ingredient or at random (TheCocktailDB)|Network
+datamuse|Word Finder|Rhymes, synonyms, sounds-like, related and descriptive words (Datamuse)|Network
+archive|Internet Archive|Search books and texts on archive.org and read them in Lite Web|Network
+eonet|Natural Events|Live wildfires, storms, volcanoes and icebergs tracked by NASA EONET|Network
+aurora|Aurora Forecast|Planetary Kp index chart and 3-day geomagnetic forecast (NOAA SWPC)|Network
+hnsearch|HN Search|Search all of Hacker News: stories and comments (Algolia)|Network
