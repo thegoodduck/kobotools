@@ -1030,4 +1030,25 @@ function K.stroke(bb, x0, y0, x1, y1, t, color)
     return { math.min(x0, x1) - t, math.min(y0, y1) - t, math.abs(dx) + 2 * t, math.abs(dy) + 2 * t }
 end
 
+-- ---------------------------------------------------------------- location (Open-Meteo geocoding)
+-- K.location(app, cb, force): cb({name=, lat=, lon=}) with the saved place, asking (city search) if none/forced.
+function K.location(app, cb, force)
+    local st = K.settings(app)
+    local loc = st:readSetting("location")
+    if loc and not force then return cb(loc) end
+    K.input("City or place", "e.g. Toronto", function(q)
+        K.work("Searching…", function() return K.getJSON("https://geocoding-api.open-meteo.com/v1/search?count=8&name=" .. K.urlencode(q)) end, function(d)
+            if not d or not d.results or #d.results == 0 then K.info("Place not found") return end
+            local names = {}
+            for i, r in ipairs(d.results) do names[i] = r.name .. ", " .. (r.admin1 and (r.admin1 .. ", ") or "") .. (r.country or "") end
+            K.choose("Choose place", names, function(i)
+                local r = d.results[i]
+                loc = { name = r.name, lat = r.latitude, lon = r.longitude, country = r.country_code }
+                st:saveSetting("location", loc); st:flush()
+                cb(loc)
+            end)
+        end)
+    end)
+end
+
 return K

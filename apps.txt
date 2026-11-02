@@ -250,3 +250,39 @@ numbersround|Numbers Round|Reach the target from six numbers with + − × ÷, T
 klotski|Klotski|Classic sliding-block puzzles: get the big block to the exit. 6 famous layouts|Games
 quarto|Quarto|Give your opponent the piece they must place; four in a row sharing a trait wins. vs CPU|Games
 bimaru|Bimaru|Battleship puzzle: find the hidden fleet from row and column counts. Levels 6x6 to 10x10|Games
+barcode|Barcode Maker|Draw EAN-13 barcodes (with check digit) big on the screen for scanning|Tools
+teampicker|Team Picker|Random name picker and fair team splitter for games and classes|Tools
+rpgdice|RPG Dice|Roll dice with notation like 3d6+2, d20 advantage, d100; history and colours|Tools
+energycost|Energy Cost|What an appliance costs to run per day, month and year|Tools
+compound|Savings Growth|Compound interest: savings with monthly deposits, chart of growth|Tools
+agecalc|Age Calculator|Exact age in years, months, days, hours; next birthday; age on other planets|Tools
+pace|Pace Calculator|Running/cycling pace, time and distance; race-time predictions|Tools
+bmr|Calorie Needs|BMR and daily calorie needs (Mifflin-St Jeor) with activity levels and macros|Tools
+timecalc|Time Calculator|Add and subtract durations, time between two clock times, and decimal hours|Tools
+numwords|Number to Words|Spell numbers in English words (cheques, invoices), plus ordinal form|Tools
+dayplanner|Day Planner|Hour-by-hour plan for today with colour blocks and a now marker|Productivity
+chores|Chore Rota|Share household chores fairly: rotating assignments each week|Productivity
+meds|Medication Log|Track medicines and doses taken today, with times and a 7-day history|Productivity
+bills|Bills|Recurring bills with due dates, paid status and monthly total|Productivity
+stickies|Sticky Notes|A colourful board of sticky notes: add, recolour, reorder|Productivity
+proscons|Pros & Cons|Weigh a decision: weighted pros vs cons with a colour balance|Productivity
+wishlist|Wishlist|Things you want, gift ideas for others, with prices and links|Productivity
+inventory|Home Inventory|Where things are stored: rooms, boxes, quantities, search|Productivity
+exams|Exam Countdown|Study planner: exams with countdowns, topics and revision progress|Productivity
+dailylog|Daily Log|One line a day: a quick diary with streaks and on-this-day memories|Productivity
+tides|Tide Times|High and low tide predictions for US/NOAA stations with a tide curve|Network
+waves|Waves & Surf|Marine forecast: wave height, period and direction for any coast (Open-Meteo)|Network
+pollen|Pollen Forecast|Hourly pollen levels for birch, grass, alder, ragweed and more (Europe, Open-Meteo)|Network
+uvindex|UV & Sunshine|Daily UV index, sunshine hours and sun-protection advice (Open-Meteo)|Network
+weatherhistory|Weather History|This date's weather in past years for your town, with a 40-year chart (Open-Meteo archive)|Network
+fxchart|FX Charts|Exchange-rate history charts for 30 currencies (ECB via Frankfurter)|Network
+standardebooks|Standard Ebooks|New public-domain releases from Standard Ebooks; open to download|Network
+museumart|Museum Art|Open-access masterpieces from the Cleveland Museum of Art, shown in colour|Network
+podcasts|Podcast Notes|Read episode show notes of popular podcasts (text only)|Network
+handwriting|Handwriting|Practise letters and words: trace grey guides on ruled lines with a pen|Creative
+origami|Origami|Step-by-step folding instructions for classic origami models|Creative
+genart|Generative Art|Algorithmic colour art: circle packing, flow fields, walkers, Voronoi glass|Creative
+stamps|Symbol Stamps|Stamp colourful symbols and shapes to make pictures and patterns|Creative
+doodle|Daily Doodle|A drawing prompt for every day plus a colour sketch pad|Creative
+colorwheel|Colour Wheel|Interactive colour wheel: complementary, triadic, warm/cool and tints explained|Creative
+blackout|Blackout Poetry|Find a poem hidden in a page of classic prose by blacking out the other words|Creative
