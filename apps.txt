@@ -309,3 +309,10 @@ texttools|Text Tools|Sort lines, remove duplicates, change case, trim, number an
 rpncalc|RPN Calculator|Reverse Polish notation calculator with a visible stack, like classic HP calculators|Tools
 hiit|Interval Timer|Work/rest interval timer for workouts (HIIT, Tabata) with rounds|Tools
 pwstrength|Password Strength|Estimate password strength, entropy and crack time (offline, nothing is sent)|Tools
+readstats|Reading Stats|Your KOReader reading statistics: time per day, top books and totals in colour charts|Productivity
+meetingnotes|Meeting Notes|Structured notes: attendees, agenda, decisions and action items|Productivity
+recipebox|Recipe Box|Save your own recipes with ingredients, steps, servings and tags; search them|Productivity
+itinerary|Trip Itinerary|Plan trips day by day: places, times, bookings and notes|Productivity
+routines|Routines|Morning and evening routine checklists that reset every day, with streaks|Productivity
+moneyjars|Money Jars|Savings goals as colourful jars that fill up as you add money|Productivity
+weeklyreview|Weekly Review|A guided weekly reflection: wins, lessons, priorities — saved week by week|Productivity
