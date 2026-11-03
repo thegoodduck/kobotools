@@ -571,3 +571,5 @@ starstories|STAR Stories|Prepare interview answers with the STAR method: situati
 pixelbanner|Pixel Banner|Type a word and see it in a chunky retro pixel font with rainbow, fire or neon colouring|Creative
 ridgelines|Ridgelines|Stacked mountain-like ridgelines from random signals, the famous pulsar-plot look, in colour or ink|Creative
 spots|Spot Paintings|Grids of perfectly random coloured spots, gallery style: no colour repeats in a row or column|Creative
+hebcal|Jewish Calendar|Upcoming Jewish holidays, Rosh Chodesh, fast days and the Hebrew date, colour-coded (Hebcal)|Network
+chessdaily|Chess Daily Puzzle|Today's chess puzzle from Chess.com drawn on a colour board: find the best move, then reveal|Network
