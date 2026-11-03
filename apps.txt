@@ -387,3 +387,8 @@ liarsdice|Liar's Dice|Bluff and bid on hidden dice against two computer players|
 roulette|Roulette|European roulette with a colour wheel, chips and red/black, odd/even, dozens and number bets|Games
 scorpion|Scorpion|Solitaire: build each suit from King down to Ace, moving any face-up card with what's on it|Games
 accordion|Accordion|Squeeze 52 cards into one pile: move a card onto its neighbour or three to the left when suit or rank match|Games
+tartan|Tartan Maker|Weave plaid and tartan patterns from colour thread stripes; randomise or design your own|Creative
+isoblocks|Iso Blocks|Build 3-D-looking pictures by stacking colour cubes on an isometric grid|Creative
+fifths|Circle of Fifths|Interactive circle of fifths: keys, relative minors, key signatures and chords|Creative
+chordprog|Chord Progressions|Generate chord progressions in any key with Roman numerals and moods|Creative
+dotart|Dot Art|Pointillist painting: tap or drag to place dots of colour in different sizes and patterns|Creative
