@@ -564,3 +564,7 @@ minisudoku|Mini Sudoku|Quick 4×4 and 6×6 sudoku with unique solutions — grea
 brandubh|Brandubh|Irish Viking chess on a 7×7 board: escort the king to a corner, or capture him. AI opponent|Games
 holdem|Texas Hold'em|Heads-up no-frills poker against the computer: blinds, betting rounds and real hand ranking|Games
 montecarlo|Monte Carlo|Quick patience: remove touching pairs of the same rank from a 5×5 grid, then close the gaps|Games
+okrs|OKRs|Objectives and key results: set goals with measurable key results and watch the progress bars fill|Productivity
+retro|Retro Board|Team or personal retrospective: start, stop and continue notes on a colourful three-column board|Productivity
+standup|Daily Standup|Yesterday, today, blockers: a quick daily log you can review week by week|Productivity
+starstories|STAR Stories|Prepare interview answers with the STAR method: situation, task, action, result — tagged by skill|Productivity
