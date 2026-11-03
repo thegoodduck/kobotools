@@ -342,3 +342,10 @@ flags|Flag Quiz|Guess the country from its flag, drawn in colour (stripes, cross
 earthnow|Earth Now|Today's colour images of the whole Earth from NASA EPIC and NOAA GOES satellites|Network
 sunnow|Sun Now|The Sun right now in many wavelengths from NASA's Solar Dynamics Observatory|Network
 potd|Picture of the Day|Wikimedia Commons picture of the day in colour, with today's and past days|Network
+planets|Planets Tonight|Where Mercury, Venus, Mars, Jupiter and Saturn are in your sky right now, on a colour sky dome|Tools
+mooncal|Moon Calendar|Moon phases for every day of the month, with full and new moon dates|Tools
+daynight|Day & Night Map|World map in colour showing where it is day and night right now, with the sun's position|Tools
+battery|Battery History|Log and chart your Kobo's battery level each time you check|Tools
+unicode|Unicode Browser|Browse symbols, arrows, maths, box drawing and alphabets; see codepoints and UTF-8|Tools
+ulam|Ulam Spiral|Prime numbers on a number spiral reveal surprising diagonal patterns, in colour|Creative
+lissajous|Lissajous|Draw Lissajous and rose curves with adjustable ratios, layered in colour|Creative
