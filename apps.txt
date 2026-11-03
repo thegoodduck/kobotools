@@ -606,3 +606,7 @@ liftlog|Lift Log|Strength training log: sets of weight × reps per exercise, est
 rosecurves|Rose Curves|Mathematical roses r = cos(kθ) and Maurer roses: change n and d and watch the petals bloom in colour|Creative
 chladni|Chladni Patterns|Sand on a vibrating plate gathers on the still lines: explore the beautiful nodal patterns by mode|Creative
 startiles|Star Tiles|Islamic-style geometric tilings of eight-pointed stars and crosses in jewel colours|Creative
+laundry|Laundry Symbols|What do the care-label symbols mean? Drawn washing, drying, ironing, bleaching and dry-cleaning symbols|Tools
+pianokeys|Piano Keys|A two-octave keyboard with note names, frequencies and MIDI numbers; tap keys to learn the notes|Tools
+capcodes|Capacitor Codes|Decode 3-digit capacitor codes (104 = 100 nF) and convert between pF, nF and µF|Tools
+ledcalc|LED Resistor|Pick the series resistor for an LED: supply voltage, LED colour and current; nearest standard value|Tools
