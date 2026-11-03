@@ -625,3 +625,5 @@ altitude|Altitude & Pressure|Convert between altitude and air pressure; boiling 
 horizon|Distance to Horizon|How far can you see from a height? And can you spot a lighthouse or mountain beyond the curve?|Tools
 stairs|Stair Calculator|Plan a staircase: number of steps, riser height, tread depth and stringer length from the total rise|Tools
 concrete|Concrete & Gravel|Volume for slabs, footings and post holes; bags of concrete, gravel tonnes and cost|Tools
+lightsrows|Lights Row|Turn every lamp on: tapping a lamp flips it and its neighbours in a line. Longer rows each level|Games
+numbercrunch|Number Crunch|Reach the target number from a start using +, −, × and ÷ buttons in as few steps as possible. Levels|Games
