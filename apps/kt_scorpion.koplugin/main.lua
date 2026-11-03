@@ -1,0 +1,83 @@
+-- Scorpion: Solitaire: build each suit from King down to Ace, moving any face-up card with what's on it
+_G.KT_APPS = rawget(_G, "KT_APPS") or {}
+_G.KT_APPS.scorpion = function(on_close)
+    local K = require("ktkit")
+    K.seed()
+    local st = K.settings("scorpion")
+    local stats = st:readSetting("stats", { played = 0, won = 0 })
+    local cols, reserve, sel, G
+    local function setup()
+        local d = {}
+        for s = 1, 4 do for r = 1, 13 do d[#d + 1] = { r = r, s = s } end end
+        K.shuffle(d)
+        cols = {}
+        local k = 1
+        for i = 1, 7 do cols[i] = {} for j = 1, 7 do local c = d[k]; k = k + 1; c.up = not (i <= 4 and j <= 3); cols[i][j] = c end end
+        reserve = { d[50], d[51], d[52] }
+        for _, c in ipairs(reserve) do c.up = true end
+        sel = nil
+        stats.played = stats.played + 1; st:saveSetting("stats", stats); st:flush()
+    end
+    local function won()
+        local runs = 0
+        for i = 1, 7 do
+            local c = cols[i]
+            if #c == 13 then local ok = true for j = 1, 13 do if not c[j].up or c[j].s ~= c[1].s or c[j].r ~= 14 - j then ok = false end end if ok then runs = runs + 1 end end
+        end
+        return runs == 4
+    end
+    local function flip() for i = 1, 7 do local t = cols[i][#cols[i]]; if t then t.up = true end end end
+    local function geo(w) local cw = math.floor(w / 7) - 8; return cw, math.floor(cw * 1.4), math.floor(cw * 0.25), math.floor(cw * 0.45) end
+    local function paint(bb, x, y, w, h)
+        K.fill(bb, x, y, w, h, K.C.felt)
+        local cw, ch, down, up = geo(w)
+        for i = 1, 7 do
+            local cx, cy = x + (i - 1) * (cw + 8) + 4, y + 10
+            if #cols[i] == 0 then K.rbox(bb, cx, cy, cw, ch, false, K.WHITE, 2, 10) end
+            for j, c in ipairs(cols[i]) do
+                K.card(bb, cx, cy, cw, ch, c.r, c.s, c.up, sel and sel[1] == i and j >= sel[2])
+                cy = cy + (c.up and up or down)
+            end
+        end
+        if #reserve > 0 then
+            K.card(bb, x + w - cw - 20, y + h - ch - 10, cw, ch, 1, 1, false)
+            K.drawText(bb, "deal 3", 24, x + w - cw - 20, y + h - ch - 46, cw, 30, K.WHITE, true)
+        end
+    end
+    local function tap(tx, ty)
+        local cw, ch, down, up = geo(G.bw)
+        if #reserve > 0 and tx > G.bw - cw - 20 and ty > G.bh - ch - 10 then
+            for i = 1, 3 do if reserve[i] then table.insert(cols[i], reserve[i]) end end
+            reserve = {}; sel = nil; G.redraw(); return
+        end
+        local i = math.floor(tx / (cw + 8)) + 1
+        if i < 1 or i > 7 then return end
+        local cy, hit = 10, nil
+        for j, c in ipairs(cols[i]) do
+            local hh = (j == #cols[i]) and ch or (c.up and up or down)
+            if ty >= cy and ty < cy + hh then hit = j end
+            cy = cy + (c.up and up or down)
+        end
+        if sel and sel[1] ~= i then
+            local mv = cols[sel[1]][sel[2]]
+            local tgt = cols[i][#cols[i]]
+            if (not tgt and mv.r == 13) or (tgt and tgt.up and tgt.s == mv.s and tgt.r == mv.r + 1) then
+                for k = sel[2], #cols[sel[1]] do cols[i][#cols[i] + 1] = cols[sel[1]][k] end
+                for k = #cols[sel[1]], sel[2], -1 do cols[sel[1]][k] = nil end
+                flip()
+            end
+            sel = nil
+            if won() then stats.won = stats.won + 1; st:saveSetting("stats", stats); st:flush(); G.set("You won Scorpion!") end
+            G.redraw(won()); return
+        end
+        if hit and cols[i][hit].up then sel = { i, hit } else sel = nil end
+        G.redraw()
+    end
+    setup()
+    G = K.game{ title = "Scorpion", color = K.C.felt, paint = paint, tap = tap, on_close = on_close, rows = {
+        { { text = "New deal", callback = function() setup(); G.set("Won " .. stats.won .. " of " .. stats.played); G.redraw(true) end },
+          { text = "Rules", callback = function() K.viewer("Scorpion", "Goal: four columns each holding one suit from King down to Ace. Move any face-up card — with every card on top of it — onto a card of the same suit one rank higher. Only Kings (with their pile) go to empty columns. Tap the face-down stack once to deal the last 3 cards onto the first three columns.") end } } } }
+    G.set("Won " .. stats.won .. " of " .. stats.played); G.show()
+end
+local WidgetContainer = require("ui/widget/container/widgetcontainer")
+return WidgetContainer:extend{ name = "kt_scorpion", is_doc_only = false }

@@ -382,3 +382,8 @@ aspect|Aspect Ratio|Resize width/height keeping the aspect ratio; common ratios 
 grades|Grade Calculator|Weighted average of marks, what you need on the final exam, and letter grade|Tools
 speeddist|Speed Distance Time|Solve speed, distance or time from the other two, in km/h, mph, knots|Tools
 markdown|Markdown Viewer|Read and write Markdown notes rendered with headings, lists and colour|Tools
+ludo|Ludo|The classic race board game in colour for 2-4 players or computers|Games
+liarsdice|Liar's Dice|Bluff and bid on hidden dice against two computer players|Games
+roulette|Roulette|European roulette with a colour wheel, chips and red/black, odd/even, dozens and number bets|Games
+scorpion|Scorpion|Solitaire: build each suit from King down to Ace, moving any face-up card with what's on it|Games
+accordion|Accordion|Squeeze 52 cards into one pile: move a card onto its neighbour or three to the left when suit or rank match|Games

@@ -1,0 +1,53 @@
+-- Accordion: Squeeze 52 cards into one pile: move a card onto its neighbour or three to the left when suit or rank match
+_G.KT_APPS = rawget(_G, "KT_APPS") or {}
+_G.KT_APPS.accordion = function(on_close)
+    local K = require("ktkit")
+    K.seed()
+    local st = K.settings("accordion")
+    local best = st:readSetting("best", 52)
+    local piles, sel, G
+    local function setup()
+        local d = {}
+        for s = 1, 4 do for r = 1, 13 do d[#d + 1] = { r = r, s = s } end end
+        K.shuffle(d)
+        piles = d
+        sel = nil
+    end
+    local function canMove(i, j) if j ~= i - 1 and j ~= i - 3 then return false end local a, b = piles[i], piles[j]; return a and b and (a.r == b.r or a.s == b.s) end
+    local function anyMove() for i = 2, #piles do if canMove(i, i - 1) or (i > 3 and canMove(i, i - 3)) then return true end end return false end
+    local function status()
+        G.set(#piles == 1 and "One pile — you win!" or string.format("%d piles left   best %d%s", #piles, best, anyMove() and "" or "   (no moves left)"))
+    end
+    local PER = 8
+    local function geo(w) local cw = math.floor(w / PER) - 6; return cw, math.floor(cw * 1.3) end
+    local function paint(bb, x, y, w, h)
+        K.fill(bb, x, y, w, h, K.C.felt)
+        local cw, ch = geo(w)
+        for i, c in ipairs(piles) do
+            local cx, cy = x + ((i - 1) % PER) * (cw + 6) + 3, y + math.floor((i - 1) / PER) * (ch + 8) + 6
+            if cy + ch > y + h then break end
+            local target = sel and (canMove(sel, i))
+            K.card(bb, cx, cy, cw, ch, c.r, c.s, true, sel == i or target)
+            if target then K.ring(bb, cx + cw / 2, cy + ch / 2, cw * 0.35, K.C.green, 5) end
+        end
+    end
+    local function tap(tx, ty)
+        local cw, ch = geo(G.bw)
+        local i = math.floor(ty / (ch + 8)) * PER + math.floor(tx / (cw + 6)) + 1
+        if not piles[i] then return end
+        if sel and canMove(sel, i) then
+            piles[i] = piles[sel]
+            table.remove(piles, sel)
+            sel = nil
+            if #piles < best then best = #piles; st:saveSetting("best", best); st:flush() end
+        else sel = (sel == i) and nil or i end
+        status(); G.redraw(#piles == 1)
+    end
+    setup()
+    G = K.game{ title = "Accordion", color = K.C.felt, paint = paint, tap = tap, on_close = on_close, rows = {
+        { { text = "New deal", callback = function() setup(); status(); G.redraw(true) end },
+          { text = "Rules", callback = function() K.viewer("Accordion", "All 52 cards are laid out in a row (read left to right, top to bottom). Tap a card, then tap the card directly before it or three before it: if they share a suit or rank, the selected card moves on top of it. Possible targets get a green ring. Try to end with as few piles as possible — one pile wins.") end } } } }
+    status(); G.show()
+end
+local WidgetContainer = require("ui/widget/container/widgetcontainer")
+return WidgetContainer:extend{ name = "kt_accordion", is_doc_only = false }
