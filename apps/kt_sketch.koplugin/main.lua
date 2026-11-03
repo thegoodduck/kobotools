@@ -243,16 +243,21 @@ local function disc(r)
 end
 
 local function stamp(bb, x, y, r, color)
+    -- colour pens: paintRect would reduce RGB to grey, so use the RGB32 variant
+    local rect = Blitbuffer.isColor8(color) and bb.paintRect or bb.paintRectRGB32
     if r <= 1 then
-        bb:paintRect(x - 1, y - 1, 3, 3, color)
+        rect(bb, x - 1, y - 1, 3, 3, color)
         return
     end
     local d = disc(r)
     for dy = -r, r do
         local hw = d[dy]
-        bb:paintRect(x - hw, y + dy, 2 * hw + 1, 1, color)
+        rect(bb, x - hw, y + dy, 2 * hw + 1, 1, color)
     end
 end
+local PEN_COLORS = { { "Black", BLACK }, { "Red", Blitbuffer.ColorRGB32(0xE0, 0x20, 0x20, 0xFF) }, { "Blue", Blitbuffer.ColorRGB32(0x20, 0x50, 0xD0, 0xFF) },
+    { "Green", Blitbuffer.ColorRGB32(0x20, 0xA0, 0x30, 0xFF) }, { "Orange", Blitbuffer.ColorRGB32(0xF0, 0x80, 0x10, 0xFF) }, { "Purple", Blitbuffer.ColorRGB32(0x80, 0x30, 0xC0, 0xFF) },
+    { "Brown", Blitbuffer.ColorRGB32(0x8B, 0x50, 0x20, 0xFF) }, { "Pink", Blitbuffer.ColorRGB32(0xE0, 0x40, 0x90, 0xFF) } }
 
 -- draw a segment by stamping discs; returns nothing
 local function segment(bb, x0, y0, x1, y1, r, color)
@@ -271,9 +276,10 @@ _G.KT_APPS = rawget(_G, "KT_APPS") or {}
 _G.KT_APPS.sketch = function(on_close)
     local L = K.layout(2)
     local CW, CH = L.W - 2 * L.side, L.board
-    local canvas_bb = Blitbuffer.new(CW, CH, Blitbuffer.TYPE_BB8)
+    local canvas_bb = Blitbuffer.new(CW, CH, Blitbuffer.TYPE_BBRGB32)
     canvas_bb:fill(WHITE)
     local pen, eraser = 2, false
+    local pcol = 1
     local undo = {}
     local strokes = 0
     local drawing, lx, ly = false, 0, 0
@@ -283,12 +289,12 @@ _G.KT_APPS.sketch = function(on_close)
 
     local function radius() return eraser and ERASER_R or PENS[pen].r end
     local function updateStatus(msg)
-        status.set(msg or string.format("%s   Strokes %d   Undo %d", eraser and "Eraser" or (PENS[pen].name .. " pen"),
+        status.set(msg or string.format("%s   Strokes %d   Undo %d", eraser and "Eraser" or (PENS[pen].name .. " " .. PEN_COLORS[pcol][1] .. " pen"),
             strokes, #undo))
     end
 
     local function pushUndo()
-        local s = Blitbuffer.new(CW, CH, Blitbuffer.TYPE_BB8)
+        local s = Blitbuffer.new(CW, CH, Blitbuffer.TYPE_BBRGB32)
         s:blitFrom(canvas_bb)
         undo[#undo + 1] = s
         if #undo > MAX_UNDO then
@@ -312,7 +318,7 @@ _G.KT_APPS.sketch = function(on_close)
     end
 
     local function extend(x, y)
-        local color = eraser and WHITE or BLACK
+        local color = eraser and WHITE or PEN_COLORS[pcol][2]
         local r = radius()
         segment(canvas_bb, lx, ly, x, y, r, color)
         local a, b = math.min(lx, x), math.min(ly, y)
@@ -504,9 +510,10 @@ _G.KT_APPS.sketch = function(on_close)
         { text = "Medium", callback = function() setTool(2, false) end },
         { text = "Thick", callback = function() setTool(3, false) end },
         { text = "Eraser", callback = function() setTool(pen, true) end },
+        { text = "Colour", callback = function() pcol = pcol % #PEN_COLORS + 1; setTool(pen, false) end },
     }, fullw, L.btn, L.gap, 32)
     btns_tool = row1
-    for i, b in ipairs(row1.buttons) do b.text_orig = ({ "Thin", "Medium", "Thick", "Eraser" })[i] end
+    for i, b in ipairs(row1.buttons) do b.text_orig = ({ "Thin", "Medium", "Thick", "Eraser", "Colour" })[i] end
     local row2 = K.row({
         { text = "Undo", callback = undoLast },
         { text = "Clear", callback = clearAll },
