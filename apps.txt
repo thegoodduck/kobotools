@@ -404,3 +404,6 @@ picross|Picross Endless|Endless generated picture-logic puzzles with growing gri
 crosssums|Cross Sums|Fill the grid so every row and column equation adds up. Levels with bigger numbers|Games
 nback|N-Back|Working-memory training: does this square match the one N steps back? Levels 1-back to 5-back|Games
 tenpairs|Ten Pairs|Clear the number grid by matching pairs that sum to 10 or are equal; neighbours only. Endless|Games
+metar|Aviation Weather|Decoded airport weather reports (METAR) and flight categories in colour|Network
+worlddata|World Data|Population, GDP, life expectancy and more for any country as colour charts (World Bank)|Network
+nasaimages|NASA Images|Search NASA's image library — planets, nebulae, astronauts, Earth — and view in colour|Network
