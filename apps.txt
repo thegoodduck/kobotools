@@ -407,3 +407,8 @@ tenpairs|Ten Pairs|Clear the number grid by matching pairs that sum to 10 or are
 metar|Aviation Weather|Decoded airport weather reports (METAR) and flight categories in colour|Network
 worlddata|World Data|Population, GDP, life expectancy and more for any country as colour charts (World Bank)|Network
 nasaimages|NASA Images|Search NASA's image library — planets, nebulae, astronauts, Earth — and view in colour|Network
+sumplete|Sumplete|Cross out numbers so every row and column adds up to its target. Grids grow with each level|Games
+fillapix|Fill-a-Pix|Picture logic with number clues: each number counts the filled squares around it. Levels grow|Games
+slitherlink|Slitherlink|Draw one closed loop through the dots: each number says how many of its sides the loop uses. Levels|Games
+solochess|Solo Chess|Solitaire chess puzzles: every move must capture until one piece is left. Levels add pieces|Games
+startrader|Star Trader|Buy low, sell high across six star systems: fuel, pirates, booms and busts. Beat your best fortune|Games
