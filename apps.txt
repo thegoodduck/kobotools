@@ -299,3 +299,13 @@ backgammon|Backgammon|Backgammon against the computer: hitting, bar entry and be
 pentago|Pentago|Place a marble, then twist a quadrant. Five in a row wins. vs CPU|Games
 yukon|Yukon|Solitaire where any face-up card can move with the cards on top of it|Games
 treasure|Treasure Hunt|Dig for buried treasure using hot/cold colour hints. Levels with more treasure and fewer digs|Games
+epoch|Date Formats|Unix time, ISO week, day of year, Julian day and more for any date|Tools
+checkdigits|Check Digits|Validate credit-card (Luhn), ISBN-10/13 and IBAN numbers; convert ISBN-10 to 13|Tools
+subnet|Subnet Calculator|IPv4 CIDR calculator: network, broadcast, host range, mask and host count|Tools
+chmod|Chmod Calculator|Unix file permissions: tap read/write/execute boxes to get octal and symbolic modes|Tools
+luapattern|Pattern Tester|Try Lua patterns (like regex) against text: matches, captures and gsub|Tools
+jsonfmt|JSON Formatter|Validate and pretty-print JSON, show structure, keys and types|Tools
+texttools|Text Tools|Sort lines, remove duplicates, change case, trim, number and reverse text|Tools
+rpncalc|RPN Calculator|Reverse Polish notation calculator with a visible stack, like classic HP calculators|Tools
+hiit|Interval Timer|Work/rest interval timer for workouts (HIIT, Tabata) with rounds|Tools
+pwstrength|Password Strength|Estimate password strength, entropy and crack time (offline, nothing is sent)|Tools
