@@ -399,3 +399,8 @@ garden|Garden Planner|When to sow, plant out and harvest each crop, as a colour 
 quotebook|Quote Book|Save memorable quotes from your reading with book, author and page; browse at random|Productivity
 readchallenge|Reading Challenge|Yearly book goal with a colour shelf of finished books and pace tracking|Productivity
 weathercharts|Weather Charts|Colour forecast: drawn weather icons, 48-hour temperature curve, rain bars and 7 days|Network
+cryptogram|Cryptogram|Decode famous quotes written in a letter-substitution cipher|Games
+picross|Picross Endless|Endless generated picture-logic puzzles with growing grids and colour fills|Games
+crosssums|Cross Sums|Fill the grid so every row and column equation adds up. Levels with bigger numbers|Games
+nback|N-Back|Working-memory training: does this square match the one N steps back? Levels 1-back to 5-back|Games
+tenpairs|Ten Pairs|Clear the number grid by matching pairs that sum to 10 or are equal; neighbours only. Endless|Games
