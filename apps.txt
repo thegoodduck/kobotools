@@ -419,3 +419,10 @@ dicestats|Dice Probability|Exact odds for any dice roll: sums, highest die, 4d6-
 normaldist|Normal Distribution|Bell-curve probabilities, z-scores and percentiles with the area shaded in colour|Tools
 feelslike|Feels Like|Wind chill, heat index, humidex and dew point from temperature, wind and humidity|Tools
 geocalc|Coordinates|Distance, bearing and midpoint between two places; decimal ↔ degrees-minutes-seconds|Tools
+stainedglass|Stained Glass|Generative stained-glass windows: tap to add panes, pick a palette, lead lines in black|Creative
+paintbynum|Paint by Numbers|Colour generated pictures by number: sunsets, mountains, flowers. More cells every level|Creative
+mondrian|Grid Art|Mondrian-style compositions of bold rectangles; tap a block to recolour it|Creative
+circlepack|Circle Packing|Fill the page with touching circles in colour; tap to drop the largest circle that fits|Creative
+flowfield|Flow Fields|Generative art: hundreds of coloured lines drifting through an invisible current|Creative
+hexpaint|Hex Painter|Paint a honeycomb of hexagons: pick colours, flood-fill, random patterns; saved automatically|Creative
+sunflower|Sunflower Spirals|Phyllotaxis: seeds placed at the golden angle form spirals; change the angle and watch them twist|Creative
