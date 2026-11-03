@@ -518,3 +518,8 @@ pointillism|Pointillism|Generated scenes painted Seurat-style in thousands of co
 guilloche|Guilloche|Intricate banknote-style rosettes from overlapping parametric curves, in up to three colours|Creative
 spritegen|Sprite Generator|Endless symmetric pixel-art creatures and spaceships, generated in colourful sheets|Creative
 kilim|Kilim Rugs|Generative woven-rug patterns: mirrored diamond and hook motifs in rich, warm colours|Creative
+nurikabe|Nurikabe|Shade the sea so every numbered island has exactly that many squares. Generated levels that grow|Games
+kuromasu|Kuromasu|Place black cells so each number sees exactly that many cells in its row and column. Levels|Games
+memorygrid|Memory Grid|Memorise the lit squares before they vanish, then tap them all. More squares every level|Games
+oddshade|Odd Shade Out|Spot the one tile that's a slightly different colour. Shades get closer and grids bigger every level|Games
+huepuzzle|Hue Puzzle|Restore a beautiful colour gradient by swapping tiles; dotted tiles are fixed. Bigger grids each level|Games
