@@ -610,3 +610,5 @@ laundry|Laundry Symbols|What do the care-label symbols mean? Drawn washing, dryi
 pianokeys|Piano Keys|A two-octave keyboard with note names, frequencies and MIDI numbers; tap keys to learn the notes|Tools
 capcodes|Capacitor Codes|Decode 3-digit capacitor codes (104 = 100 nF) and convert between pF, nF and µF|Tools
 ledcalc|LED Resistor|Pick the series resistor for an LED: supply voltage, LED colour and current; nearest standard value|Tools
+jotto|Jotto|Find the secret 5-letter word: each guess tells you how many letters it shares. Use the alphabet board to deduce|Games
+wordwheel|Word Wheel|Make as many words as you can from eight letters on a wheel, always using the centre letter. Find the 8-letter word!|Games
