@@ -154,6 +154,9 @@ local PIPS = {
     { { .27, .22 }, { .27, .5 }, { .27, .78 }, { .73, .22 }, { .73, .5 }, { .73, .78 } },
 }
 local GREY = Blitbuffer.COLOR_GRAY_7
+-- classic coloured pip set: one colour per value
+local PIPCOL = { function(K) return K.C.blue end, function(K) return K.C.green end, function(K) return K.C.red end,
+    function(K) return K.C.purple end, function(K) return K.C.orange end, function(K) return K.C.navy end }
 
 local Dom = Game:extend{ name = "kt_dominoes_screen" }
 
@@ -187,13 +190,24 @@ function Dom:tile(bb, x, y, horiz, a, b, s, o)
         local oy = horiz and 0 or (half - 1) * s
         if v >= 1 then
             for _, p in ipairs(PIPS[v]) do
-                bb:paintCircle(x + ox + math.floor(p[1] * s), y + oy + math.floor(p[2] * s), pr, pc, pr)
+                local KK = package.loaded["ktkit"]
+                if KK and not o.grey then
+                    KK.circle(bb, x + ox + math.floor(p[1] * s), y + oy + math.floor(p[2] * s), pr, PIPCOL[v](KK))
+                else
+                    bb:paintCircle(x + ox + math.floor(p[1] * s), y + oy + math.floor(p[2] * s), pr, pc, pr)
+                end
             end
         end
     end
 end
 
 function Dom:backTile(bb, x, y, s)
+    local KK = package.loaded["ktkit"]
+    if KK then
+        KK.rrect(bb, x, y, s, 2 * s, KK.C.brown, 6)
+        KK.rrect(bb, x + 6, y + 6, s - 12, 2 * s - 12, KK.C.orange, 4)
+        return
+    end
     bb:paintRoundedRect(x, y, s, 2 * s, K.BLACK, 6)
     bb:paintRoundedRect(x + 6, y + 6, s - 12, 2 * s - 12, Blitbuffer.COLOR_GRAY_9, 4)
 end

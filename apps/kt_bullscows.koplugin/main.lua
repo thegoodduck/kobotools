@@ -335,7 +335,17 @@ _G.KT_APPS.bullscows = function(on_close)
             end
             local rt = tw(res, 32, false)
             local rs = rt:getSize()
-            rt:paintTo(bb, x + BW - math.floor(24 * L.u) - rs.w, ly + math.floor((LINE_H - rs.h) / 2))
+            local rx = x + BW - math.floor(24 * L.u) - rs.w
+            rt:paintTo(bb, rx, ly + math.floor((LINE_H - rs.h) / 2))
+            -- coloured clue pegs: green = bull, yellow = cow, grey = miss
+            local KK = package.loaded["ktkit"]
+            if KK then
+                local pr = math.floor(LINE_H * 0.16)
+                for k = 1, CODE_LEN do
+                    local c = k <= h.b and KK.C.green or (k <= h.b + h.c and KK.C.yellow or KK.LIGHT)
+                    KK.circle(bb, rx - math.floor(20 * L.u) - (CODE_LEN - k) * (2 * pr + 6) - pr, ly + math.floor(LINE_H / 2), pr, c)
+                end
+            end
         end
         if #history == 0 then
             local t = tw("Enter 4 different digits, then OK", 32, false)
