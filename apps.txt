@@ -540,3 +540,6 @@ packages|Package Search|Look up software packages on npm, PyPI and crates.io: ve
 bible|Bible Reader|Read the Bible by book and chapter (World English Bible, KJV and more), with verse numbers|Network
 quran|Quran Reader|Read the Quran surah by surah in Arabic with an English translation (Sahih International)|Network
 rfcreader|RFC Reader|Read internet standards (RFCs) as plain text: HTTP, TCP, email, the famous April Fools ones|Network
+calculation|Calculation|Patience of arithmetic: build four foundations by ones, twos, threes and fours up to King|Games
+castle|Beleaguered Castle|Open solitaire: every card is face up; move cards between rows to build the four foundations|Games
+clocksol|Clock Patience|The classic luck patience: cards dealt round a clock face; turn them up and see if the Kings come last|Games
