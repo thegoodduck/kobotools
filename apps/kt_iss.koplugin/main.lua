@@ -629,7 +629,7 @@ local function fillPoly(bb, ox, oy, poly, color)
         table.sort(xs)
         for k = 1, #xs - 1, 2 do
             local a, b = math.floor(xs[k] + 0.5), math.floor(xs[k + 1] + 0.5)
-            if b >= a then bb:paintRect(ox + a, oy + y, b - a + 1, 1, color) end
+            if b >= a then if Blitbuffer.isColor8(color) then bb:paintRect(ox + a, oy + y, b - a + 1, 1, color) else bb:paintRectRGB32(ox + a, oy + y, b - a + 1, 1, color) end end
         end
     end
 end
@@ -649,13 +649,19 @@ local mapbb
 local function worldBitmap()
     if mapbb then return mapbb end
     local bb = Blitbuffer.new(MAPW, MAPH, Screen.bb and Screen.bb:getType() or nil)
-    bb:fill(WHITE)
+    local KK = package.loaded["ktkit"]
+    local SEA = KK and KK.C.lblue or WHITE
+    local LANDC = KK and KK.rgb(0x9C, 0xD0, 0x80) or LAND
+    if KK and bb:getType() ~= Blitbuffer.TYPE_BBRGB32 then
+        bb:free(); bb = Blitbuffer.new(MAPW, MAPH, Blitbuffer.TYPE_BBRGB32)
+    end
+    if KK then KK.fill(bb, 0, 0, MAPW, MAPH, SEA) else bb:fill(WHITE) end
     -- graticule every 30 degrees
     for lon = -180, 180, 30 do bb:paintRect(px(lon), 0, 1, MAPH, GRID) end
     for lat = -90, 90, 30 do bb:paintRect(0, math.min(py(lat), MAPH - 1), MAPW, 1, GRID) end
     bb:paintRect(0, py(0), MAPW, 2, Blitbuffer.COLOR_GRAY_B) -- equator
-    for _i, p in ipairs(LANDS) do fillPoly(bb, 0, 0, p, LAND) end
-    for _i, p in ipairs(SEAS) do fillPoly(bb, 0, 0, p, WHITE) end
+    for _i, p in ipairs(LANDS) do fillPoly(bb, 0, 0, p, LANDC) end
+    for _i, p in ipairs(SEAS) do fillPoly(bb, 0, 0, p, SEA) end
     for i, p in ipairs(LANDS) do strokePoly(bb, 0, 0, p, Blitbuffer.COLOR_GRAY_5, i < #LANDS) end
     for _i, p in ipairs(SEAS) do strokePoly(bb, 0, 0, p, Blitbuffer.COLOR_GRAY_5, true) end
     mapbb = bb
