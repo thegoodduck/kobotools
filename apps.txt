@@ -426,3 +426,10 @@ circlepack|Circle Packing|Fill the page with touching circles in colour; tap to 
 flowfield|Flow Fields|Generative art: hundreds of coloured lines drifting through an invisible current|Creative
 hexpaint|Hex Painter|Paint a honeycomb of hexagons: pick colours, flood-fill, random patterns; saved automatically|Creative
 sunflower|Sunflower Spirals|Phyllotaxis: seeds placed at the golden angle form spirals; change the angle and watch them twist|Creative
+debtpayoff|Debt Payoff|Plan paying off debts with the snowball or avalanche method; see the debt-free date and chart|Productivity
+networth|Net Worth|Track assets and debts over time with a colour chart of your net worth|Productivity
+cycle|Cycle Tracker|Log period start days; predicts the next period and fertile window on a colour calendar|Productivity
+bloodpressure|Blood Pressure|Log readings with colour categories (normal to crisis), averages and a trend chart|Productivity
+phrasebook|Phrasebook|Essential travel phrases in Spanish, French, German, Italian and Portuguese, with pronunciation|Productivity
+fiveyear|Five-Year Journal|One line a day; see what you wrote on this date in previous years, in colour by year|Productivity
+dayssince|Days Since|Colourful counters for the last time you did something: watered plants, called home, changed filters|Productivity

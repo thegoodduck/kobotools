@@ -896,7 +896,9 @@ function K.fmt(n, d)
     if type(n) ~= "number" then return tostring(n) end
     if n ~= n then return "—" end
     if math.abs(n) >= 1e15 or (math.abs(n) < 1e-6 and n ~= 0) then return string.format("%.6g", n) end
-    local s = string.format("%." .. (d or 4) .. "f", n):gsub("0+$", ""):gsub("%.$", "")
+    local s = string.format("%." .. (d or 4) .. "f", n)
+    if s:find("%.") then s = s:gsub("0+$", ""):gsub("%.$", "") end
+    if s == "-0" then s = "0" end
     return s
 end
 
