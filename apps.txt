@@ -576,3 +576,7 @@ chessdaily|Chess Daily Puzzle|Today's chess puzzle from Chess.com drawn on a col
 farm|Little Farm|Plant, water and harvest crops day by day; sell at market, buy more fields and beat your best season|Games
 fishing|Fishing|Cast your line at different depths and times of day; catch 20 kinds of colourful fish for your logbook|Games
 pocketpet|Pocket Pet|A little creature that lives in your Kobo: feed it, play, clean and let it sleep. It grows over real days|Games
+retirement|Retirement Planner|How savings grow to retirement and how long they last after, drawn as a colour chart|Tools
+salary|Salary Converter|Convert pay between hourly, daily, weekly, monthly and yearly, with overtime and time off|Tools
+coffee|Coffee Ratios|Brew ratios for pour-over, French press, AeroPress, espresso and cold brew: coffee and water amounts|Tools
+gearing|Bike Gearing|Gear inches and speed for every chainring and cog combination, as a colour heat map|Tools
