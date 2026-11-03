@@ -392,3 +392,9 @@ isoblocks|Iso Blocks|Build 3-D-looking pictures by stacking colour cubes on an i
 fifths|Circle of Fifths|Interactive circle of fifths: keys, relative minors, key signatures and chords|Creative
 chordprog|Chord Progressions|Generate chord progressions in any key with Roman numerals and moods|Creative
 dotart|Dot Art|Pointillist painting: tap or drag to place dots of colour in different sizes and patterns|Creative
+homeupkeep|Home Upkeep|Home maintenance schedule: filters, smoke alarms, gutters — what's due and when|Productivity
+petcare|Pet Care|Feeding, walks, medicine and vet visits for your pets, with today's checklist|Productivity
+babylog|Baby Log|Track feeds, sleeps and nappies with times and daily totals|Productivity
+garden|Garden Planner|When to sow, plant out and harvest each crop, as a colour month calendar|Productivity
+quotebook|Quote Book|Save memorable quotes from your reading with book, author and page; browse at random|Productivity
+readchallenge|Reading Challenge|Yearly book goal with a colour shelf of finished books and pace tracking|Productivity

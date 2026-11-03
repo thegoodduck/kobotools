@@ -1,0 +1,22 @@
+-- Home Upkeep: Home maintenance schedule: filters, smoke alarms, gutters — what's due and when
+_G.KT_APPS = rawget(_G, "KT_APPS") or {}
+_G.KT_APPS.homeupkeep = function(on_close)
+    local K = require("ktkit")
+    local function due(r) return (K.dayNum(r.last) or K.dayNum(K.today())) + math.floor((r.months or 6) * 30.4) - K.dayNum(K.today()) end
+    K.records{ app = "homeupkeep", title = "Home Upkeep", noun = "task", on_close = on_close,
+        fields = { { key = "task", label = "Task", hint = "e.g. Replace furnace filter" }, { key = "months", label = "Every N months", num = true, default = 6 },
+            { key = "last", label = "Last done (YYYY-MM-DD)", default = K.today }, { key = "note", label = "Notes (parts, sizes…)", default = "" } },
+        text = function(r) local d = due(r); return (d < 0 and "⚠ " or (d <= 14 and "● " or "")) .. r.task end,
+        mandatory = function(r) local d = due(r); return d < 0 and ((-d) .. " d overdue") or ("in " .. d .. " d") end,
+        sort = function(a, b) return due(a) < due(b) end,
+        summary = function(recs) local n = 0 for _, r in ipairs(recs) do if due(r) <= 14 then n = n + 1 end end return n .. " task(s) due in the next two weeks" end,
+        top = { { text = "＋ Add common tasks", fn = function(recs, save, build)
+            for _, t in ipairs({ { "Replace furnace / AC filter", 3 }, { "Test smoke & CO alarms", 6 }, { "Clean gutters", 12 }, { "Descale kettle", 2 }, { "Clean fridge coils", 12 }, { "Check fire extinguisher", 12 }, { "Flush water heater", 12 } }) do
+                recs[#recs + 1] = { task = t[1], months = t[2], last = K.today(), note = "" }
+            end
+            save(); build() end } },
+        actions = { { text = "Done today", fn = function(r) r.last = K.today() end } },
+    }
+end
+local WidgetContainer = require("ui/widget/container/widgetcontainer")
+return WidgetContainer:extend{ name = "kt_homeupkeep", is_doc_only = false }
