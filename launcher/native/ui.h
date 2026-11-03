@@ -17,7 +17,7 @@ typedef struct {
     int x, y, w, h, kind, arg;
 } Hit;
 
-#define MAX_APPS 512
+#define MAX_APPS 1024
 #define CANVAS_BPP 3
 #define MAX_CATS 16
 #define MAX_HITS 64
