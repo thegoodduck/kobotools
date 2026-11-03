@@ -555,3 +555,8 @@ inkblot|Ink Blots|Symmetric ink-blot pictures, Rorschach style, in black or rich
 marbling|Paper Marbling|Suminagashi-style marbled paper: drop rings of ink, then comb or swirl them into patterns|Creative
 topomap|Topo Maps|Invent islands and mountain ranges: generated terrain with colour elevation bands and contour lines|Creative
 galaxy|Galaxy Generator|Spiral galaxies of thousands of coloured stars: choose arms, twist and colour, each one unique|Creative
+factortree|Factor Tree|Break any number into primes as a colourful factor tree, with its divisors listed|Tools
+pascal|Pascal's Triangle|Pascal's triangle coloured by remainders: watch Sierpinski triangles appear; tap a number|Tools
+euclid|Euclid's Algorithm|Find the greatest common divisor by tiling a rectangle with squares; LCM and every step shown|Tools
+collatz|Collatz Explorer|The 3n+1 problem: follow any number down to 1 and compare how long the journeys are|Tools
+fibonacci|Fibonacci Spiral|Squares with Fibonacci sides tile a golden rectangle; the spiral and the ratio approaching φ|Tools
