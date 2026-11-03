@@ -603,3 +603,6 @@ worldweather|World Weather Map|Current temperatures in 40 world cities on a colo
 pricebook|Price Book|Track what everyday items cost at each store over time; charts show the trend and the cheapest shop|Productivity
 meters|Meter Readings|Log electricity, gas and water meter readings; see daily use and costs as colour charts|Productivity
 liftlog|Lift Log|Strength training log: sets of weight × reps per exercise, estimated one-rep max and progress charts|Productivity
+rosecurves|Rose Curves|Mathematical roses r = cos(kθ) and Maurer roses: change n and d and watch the petals bloom in colour|Creative
+chladni|Chladni Patterns|Sand on a vibrating plate gathers on the still lines: explore the beautiful nodal patterns by mode|Creative
+startiles|Star Tiles|Islamic-style geometric tilings of eight-pointed stars and crosses in jewel colours|Creative
