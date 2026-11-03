@@ -375,7 +375,11 @@ _G.KT_APPS.nim = function(on_close)
             local ry = y + (r - 1) * rowH
             for j = 1, heaps[r] do
                 local cx = x + (j - 1) * slotW + math.floor(slotW / 2)
-                bb:paintRect(cx - math.floor(stw / 2), ry + math.floor(rowH * 0.1), stw, math.floor(rowH * 0.8), BLACK)
+                local KK = package.loaded["ktkit"]
+                if KK then
+                    KK.fill(bb, cx - math.floor(stw / 2), ry + math.floor(rowH * 0.1), stw, math.floor(rowH * 0.8), KK.C.wood)
+                    KK.circle(bb, cx, ry + math.floor(rowH * 0.12), math.floor(stw * 0.8), KK.C.red)
+                else bb:paintRect(cx - math.floor(stw / 2), ry + math.floor(rowH * 0.1), stw, math.floor(rowH * 0.8), BLACK) end
             end
         end
     end

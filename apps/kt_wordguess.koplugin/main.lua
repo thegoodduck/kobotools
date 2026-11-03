@@ -326,10 +326,12 @@ end
 -- draw one letter cell; state: "c" correct, "p" present, "a" absent, "t" typed, nil empty
 function WG:cell(bb, x, y, w, h, letter, state, px)
     local fg = K.BLACK
+    local KK = package.loaded["ktkit"]
     if state == "c" then
-        bb:paintRoundedRect(x, y, w, h, K.BLACK, 8); fg = K.WHITE
+        if KK then KK.rrect(bb, x, y, w, h, KK.C.green, 8) else bb:paintRoundedRect(x, y, w, h, K.BLACK, 8) end
+        fg = K.WHITE
     elseif state == "p" then
-        bb:paintRoundedRect(x, y, w, h, GREY_P, 8)
+        if KK then KK.rrect(bb, x, y, w, h, KK.C.yellow, 8) else bb:paintRoundedRect(x, y, w, h, GREY_P, 8) end
         K.box(bb, x, y, w, h, 2, K.BLACK)
     elseif state == "a" then
         K.box(bb, x, y, w, h, 3, GREY_A); fg = GREY_A
@@ -380,8 +382,9 @@ function WG:drawGame(bb)
     elseif self.done == "win" then status = "Solved in " .. #self.guesses .. " of " .. MAXG .. "!"
     elseif self.done == "lose" then status = "The word was " .. self.word
     else status = (self.mode == "daily" and "Daily puzzle" or "Random puzzle") .. "  -  guess " .. (#self.guesses + 1) .. " of " .. MAXG end
-    K.text(bb, "WORD GUESS", self.W / 2, 62, 56, { bold = true })
-    bb:paintRect(40, 105, self.W - 80, 4, K.BLACK)
+    local KK = package.loaded["ktkit"]
+    if KK then KK.fill(bb, 0, 0, self.W, 118, KK.C.green); K.text(bb, "WORD GUESS", self.W / 2, 58, 56, { bold = true, color = K.WHITE })
+    else K.text(bb, "WORD GUESS", self.W / 2, 62, 56, { bold = true }); bb:paintRect(40, 105, self.W - 80, 4, K.BLACK) end
     K.text(bb, status, self.W / 2, 148, 40, {})
     local cs, gap = 118, 8
     local gx = math.floor((self.W - (5 * cs + 4 * gap)) / 2)

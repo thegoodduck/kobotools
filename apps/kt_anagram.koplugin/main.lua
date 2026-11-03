@@ -763,7 +763,8 @@ _G.KT_APPS.anagram = function(on_close)
         center(bb, msgTW, x, y + MSG_Y, W, math.floor(80 * L.u))
         for p, idx in ipairs(R.order) do
             local sx = x + slotX(p, n)
-            bb:paintRect(sx, y + TRAY_Y, T, T, Blitbuffer.COLOR_BLACK)
+            local KK = package.loaded["ktkit"]
+            if KK then KK.rrect(bb, sx, y + TRAY_Y, T, T, KK.SEQ[(p - 1) % 6 + 1], 10) else bb:paintRect(sx, y + TRAY_Y, T, T, Blitbuffer.COLOR_BLACK) end
             center(bb, letter(R.letters[idx], true), sx, y + TRAY_Y, T, T)
         end
     end

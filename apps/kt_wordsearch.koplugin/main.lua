@@ -371,7 +371,10 @@ _G.KT_APPS.wordsearch = function(on_close)
                 local bg = WHITE
                 if isSel then bg = Blitbuffer.COLOR_GRAY_7
                 elseif foundCells[r * 100 + c] then bg = Blitbuffer.COLOR_GRAY_D end
-                if bg ~= WHITE then bb:paintRect(cx + 2, cy + 2, CS - 4, CS - 4, bg) end
+                local KK = package.loaded["ktkit"]
+                if KK and isSel then KK.fill(bb, cx + 2, cy + 2, CS - 4, CS - 4, KK.C.yellow)
+                elseif KK and foundCells[r * 100 + c] then KK.fill(bb, cx + 2, cy + 2, CS - 4, CS - 4, KK.LSEQ[(foundCells[r * 100 + c] == true and 3 or 3)])
+                elseif bg ~= WHITE then bb:paintRect(cx + 2, cy + 2, CS - 4, CS - 4, bg) end
                 bb:paintBorder(cx, cy, CS, CS, 1, Blitbuffer.COLOR_GRAY_9)
                 K.drawText(bb, grid[r][c], 44, cx, cy, CS, CS, isSel)
             end
