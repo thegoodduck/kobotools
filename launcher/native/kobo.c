@@ -241,7 +241,9 @@ int main(int argc, char **argv)
         int dx = ax - sx0, dy = ay - sy0;
         const Hit *h;
         Hit swipe = { 0, 0, 0, 0, dx < 0 ? HIT_NEXT : HIT_PREV, 0 };
+        Hit vjump = { 0, 0, 0, 0, HIT_JUMP, dy < 0 ? 5 : -5 }; // vertical swipe: jump 5 pages
         if (abs(dx) > SWIPE_PX && abs(dx) > abs(dy)) h = &swipe;
+        else if (abs(dy) > SWIPE_PX * 2 && abs(dy) > abs(dx)) h = &vjump;
         else h = ui_hit(&ui, ax, ay);
         if (!h) continue;
 

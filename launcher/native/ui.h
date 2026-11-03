@@ -11,7 +11,7 @@ typedef struct {
     uint8_t *px; // w*h*3 RGB (CANVAS_BPP bytes per pixel)
 } Canvas;
 
-enum { HIT_NONE, HIT_EXIT, HIT_CAT, HIT_APP, HIT_PREV, HIT_NEXT };
+enum { HIT_NONE, HIT_EXIT, HIT_CAT, HIT_APP, HIT_PREV, HIT_NEXT, HIT_JUMP };
 
 typedef struct {
     int x, y, w, h, kind, arg;

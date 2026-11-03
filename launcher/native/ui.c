@@ -367,6 +367,8 @@ void ui_render(UI *ui, Canvas *c)
     button(c, W - M - fbw, fby, fbw, fbh, "Next ›", P(36), 0, ui->page < pages - 1, acc);
     add_hit(ui, 0, fby - P(10), M + fbw + P(20), H - fby + P(10), HIT_PREV, 0);
     add_hit(ui, W - M - fbw - P(20), fby - P(10), M + fbw + P(20), H - fby + P(10), HIT_NEXT, 0);
+    // the page label jumps ahead 5 pages (wrapping), for long lists
+    add_hit(ui, M + fbw + P(20), fby - P(10), W - 2 * (M + fbw + P(20)), fbh + P(20), HIT_JUMP, 5);
     snprintf(buf, sizeof buf, "Page %d of %d", ui->page + 1, pages);
     text(c, (W - text_w(buf, P(32), 0)) / 2, fby + fbh / 2 + P(11), buf, P(32), 0, acc);
 #undef P
@@ -406,6 +408,15 @@ int ui_apply(UI *ui, const Hit *h)
         if (ui->page == 0) return UI_IGNORED;
         ui->page--;
         return UI_REDRAW;
+    case HIT_JUMP: {
+        int pages = ui_pages(ui);
+        if (pages <= 1) return UI_IGNORED;
+        int p = ui->page + h->arg;
+        if (p >= pages) p = (ui->page == pages - 1) ? 0 : pages - 1;
+        if (p < 0) p = (ui->page == 0) ? pages - 1 : 0;
+        ui->page = p;
+        return UI_REDRAW;
+    }
     case HIT_NEXT:
         if (ui->page >= ui_pages(ui) - 1) return UI_IGNORED;
         ui->page++;

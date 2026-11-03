@@ -53,7 +53,7 @@ xkcd|xkcd|Latest, random and numbered xkcd comics with alt text and favourites|N
 apod|NASA APOD|Astronomy Picture of the Day with date navigation|Network
 currency|Currency|Currency converter with cached ECB rates (works offline)|Network
 periodic|Periodic Table|All 118 elements in an 18-column grid; tap for details|Productivity
-mathdrill|Math Drill|Arithmetic drills for +, −, × and ÷ with three levels, score, time and best|Productivity
+mathdrill|Math Drill|Arithmetic drills for + - x / with three levels, score, time and best|Productivity
 wordofday|Word of the Day|Advanced English word per day with definition, example and favourites|Productivity
 anagram|Anagram|Unscramble 370 six and seven letter words with hints, streaks and score|Games
 freecell|FreeCell|Numbered Microsoft deals, supermoves, multi-level undo and auto-move|Games
@@ -150,7 +150,7 @@ tripeaks|TriPeaks|Solitaire: clear three peaks by playing cards one higher or lo
 crazy8|Crazy Eights|Shed your cards by matching suit or rank; eights are wild. vs 1–3 CPUs|Games
 videopoker|Video Poker|Jacks or Better video poker with hold/draw and paytable|Games
 ultimate|Ultimate Tic-Tac-Toe|Nine boards in one: your move picks the opponent's board. vs CPU or 2 players|Games
-make24|Make 24|Combine four numbers with + − × ÷ to make 24; timed-free levels and hints|Games
+make24|Make 24|Combine four numbers with + - x / to make 24, with hints|Games
 lemonade|Lemonade Stand|Run a lemonade stand for 30 days: weather, prices, stock and profit|Games
 dungeon|Dungeon Crawl|Turn-based roguelike: explore 10 colour dungeon levels, fight, loot|Games
 morris|Nine Men's Morris|Mills strategy board game vs computer or a friend|Games
@@ -246,7 +246,7 @@ unblock|Unblock|Rush-hour style sliding puzzle: free the red car. Generated leve
 loopover|Loopover|Shift rows and columns (they wrap around) to sort the colour grid. Levels 3x3 to 6x6|Games
 numbrix|Numbrix|Fill in the numbers to make a path 1…N² through neighbouring cells. Levels 4x4 to 9x9|Games
 colorlights|Colour Lights|Lights Out with three colours: each tap cycles a cell and its neighbours. 25 levels|Games
-numbersround|Numbers Round|Reach the target from six numbers with + − × ÷, TV-quiz style. Easy to hard|Games
+numbersround|Numbers Round|Reach the target from six numbers with + - x /, TV-quiz style. Easy to hard|Games
 klotski|Klotski|Classic sliding-block puzzles: get the big block to the exit. 6 famous layouts|Games
 quarto|Quarto|Give your opponent the piece they must place; four in a row sharing a trait wins. vs CPU|Games
 bimaru|Bimaru|Battleship puzzle: find the hidden fleet from row and column counts. Levels 6x6 to 10x10|Games
