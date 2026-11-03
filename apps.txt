@@ -535,3 +535,8 @@ beaufort|Beaufort Scale|Wind force 0–12 explained: speeds in km/h, mph and kno
 firstaid|First Aid Guide|Offline quick reference for common emergencies: CPR, choking, bleeding, burns, stroke signs|Tools
 semaphore|Flag Semaphore|See any word spelled in flag semaphore: drawn signaller with red and yellow flags for each letter|Tools
 telltime|Tell the Time|Read the analogue clock and pick the right time. Levels: hours, half hours, quarters, 5 minutes, minutes|Games
+ghtrending|GitHub Trending|The most-starred new repositories this week, by language, with README in Lite Web|Network
+packages|Package Search|Look up software packages on npm, PyPI and crates.io: versions, downloads, licences|Network
+bible|Bible Reader|Read the Bible by book and chapter (World English Bible, KJV and more), with verse numbers|Network
+quran|Quran Reader|Read the Quran surah by surah in Arabic with an English translation (Sahih International)|Network
+rfcreader|RFC Reader|Read internet standards (RFCs) as plain text: HTTP, TCP, email, the famous April Fools ones|Network
