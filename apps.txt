@@ -294,3 +294,8 @@ mosaic|Star Mosaic|Islamic-style geometric star tilings generated in colour|Crea
 textart|Text Art|Turn words into big block-letter banners and boxed text you can read off the screen|Creative
 melody|Melody Writer|Write simple melodies on a music staff with coloured notes; see note names|Creative
 tangram|Tangram|Rotate and place the seven colour tans to recreate silhouettes|Creative
+hearts|Hearts|The classic trick-taking card game against three computer players (to 100 points)|Games
+backgammon|Backgammon|Backgammon against the computer: hitting, bar entry and bearing off|Games
+pentago|Pentago|Place a marble, then twist a quadrant. Five in a row wins. vs CPU|Games
+yukon|Yukon|Solitaire where any face-up card can move with the cards on top of it|Games
+treasure|Treasure Hunt|Dig for buried treasure using hot/cold colour hints. Levels with more treasure and fewer digs|Games
