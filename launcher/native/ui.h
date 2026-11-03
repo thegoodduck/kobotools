@@ -11,7 +11,7 @@ typedef struct {
     uint8_t *px; // w*h*3 RGB (CANVAS_BPP bytes per pixel)
 } Canvas;
 
-enum { HIT_NONE, HIT_EXIT, HIT_CAT, HIT_APP, HIT_PREV, HIT_NEXT, HIT_JUMP };
+enum { HIT_NONE, HIT_EXIT, HIT_CAT, HIT_APP, HIT_PREV, HIT_NEXT, HIT_JUMP, HIT_INDEX, HIT_LETTER };
 
 typedef struct {
     int x, y, w, h, kind, arg;
@@ -33,6 +33,7 @@ typedef struct {
     int recent[MAX_RECENT]; // most recently launched apps (indices into apps), newest first
     int nrecent;
     int nview;
+    int index_mode; // 1 = showing the A-Z jump grid instead of tiles
     Hit hits[MAX_HITS];
     int nhits;
 } UI;

@@ -213,6 +213,12 @@ static int wrap(char out[][160], int lines, const char *s, int px, int max_w)
 
 // --- model -------------------------------------------------------------------------------------
 
+static const UI *sort_ui;
+static int cmp_label(const void *a, const void *b)
+{
+    return strcasecmp(sort_ui->apps[*(const int *)a].label, sort_ui->apps[*(const int *)b].label);
+}
+
 static int cmp_app(const void *a, const void *b)
 {
     const App *x = a, *y = b;
@@ -275,6 +281,7 @@ void ui_set_cat(UI *ui, int cat)
     if (cat < 0 || cat >= ui->ncats) cat = 0;
     ui->cat = cat;
     ui->page = 0;
+    ui->index_mode = 0;
     ui->nview = 0;
     if (!strcmp(ui->cats[cat], "Recent")) {
         for (int i = 0; i < ui->nrecent; i++) ui->view[ui->nview++] = ui->recent[i];
@@ -282,6 +289,10 @@ void ui_set_cat(UI *ui, int cat)
     }
     for (int i = 0; i < ui->napps; i++)
         if (cat == 0 || !strcmp(ui->apps[i].cat, ui->cats[cat])) ui->view[ui->nview++] = i;
+    if (cat == 0) { // "All" is alphabetical so the A-Z index works across categories
+        sort_ui = ui;
+        qsort(ui->view, ui->nview, sizeof ui->view[0], cmp_label);
+    }
 }
 
 void ui_set_recent(UI *ui, char names[][48], int n)
@@ -363,7 +374,29 @@ void ui_render(UI *ui, Canvas *c)
     int cw = (W - 2 * M - cgap * (COLS - 1)) / COLS;
     int ch = (gh - rgap * (ROWS - 1)) / ROWS;
     int first = ui->page * PER_PAGE;
-    for (int k = 0; k < PER_PAGE && first + k < ui->nview; k++) {
+    if (ui->index_mode) {
+        // A-Z grid: each letter jumps to the page holding the first app starting with it
+        const int LC = 6, LR = 5;
+        int lw = (W - 2 * M - cgap * (LC - 1)) / LC, lh = (gh - rgap * (LR - 1)) / LR;
+        text(c, M, gy - P(6), "Jump to letter", P(28), 1, acc);
+        for (int L = 0; L < 26; L++) {
+            int pos = -1;
+            for (int i = 0; i < ui->nview; i++) {
+                char ch = ui->apps[ui->view[i]].label[0];
+                if (ch >= 'a' && ch <= 'z') ch -= 32;
+                if (ch == 'A' + L) { pos = i; break; }
+            }
+            int x = M + (L % LC) * (lw + cgap), y = gy + P(20) + (L / LC) * (lh + rgap);
+            char lb[2] = { (char)('A' + L), 0 };
+            int on = pos >= 0 && pos / PER_PAGE == ui->page;
+            button(c, x, y, lw, lh - P(10), lb, P(56), on, pos >= 0, acc);
+            if (pos >= 0) add_hit(ui, x, y, lw, lh, HIT_LETTER, pos / PER_PAGE);
+        }
+        int x = M + (26 % LC) * (lw + cgap), y = gy + P(20) + (26 / LC) * (lh + rgap);
+        button(c, x, y, lw * 2 + cgap, lh - P(10), "Close", P(40), 0, 1, acc);
+        add_hit(ui, x, y, lw * 2 + cgap, lh, HIT_INDEX, 0);
+    }
+    for (int k = 0; !ui->index_mode && k < PER_PAGE && first + k < ui->nview; k++) {
         const App *a = &ui->apps[ui->view[first + k]];
         int x = M + (k % COLS) * (cw + cgap), y = gy + (k / COLS) * (ch + rgap);
         Col ac = cat_color(a->cat);
@@ -385,10 +418,12 @@ void ui_render(UI *ui, Canvas *c)
     button(c, W - M - fbw, fby, fbw, fbh, "Next ›", P(36), 0, ui->page < pages - 1, acc);
     add_hit(ui, 0, fby - P(10), M + fbw + P(20), H - fby + P(10), HIT_PREV, 0);
     add_hit(ui, W - M - fbw - P(20), fby - P(10), M + fbw + P(20), H - fby + P(10), HIT_NEXT, 0);
-    // the page label jumps ahead 5 pages (wrapping), for long lists
-    add_hit(ui, M + fbw + P(20), fby - P(10), W - 2 * (M + fbw + P(20)), fbh + P(20), HIT_JUMP, 5);
+    // the page label opens the A-Z index (vertical swipes still jump 5 pages)
+    add_hit(ui, M + fbw + P(20), fby - P(10), W - 2 * (M + fbw + P(20)), fbh + P(20), HIT_INDEX, 0);
     snprintf(buf, sizeof buf, "Page %d of %d", ui->page + 1, pages);
-    text(c, (W - text_w(buf, P(32), 0)) / 2, fby + fbh / 2 + P(11), buf, P(32), 0, acc);
+    text(c, (W - text_w(buf, P(32), 0)) / 2, fby + fbh / 2 - P(4), buf, P(32), 0, acc);
+    const char *hint = ui->index_mode ? "tap a letter" : "tap for A–Z";
+    text(c, (W - text_w(hint, P(24), 0)) / 2, fby + fbh / 2 + P(30), hint, P(24), 0, GREY(120));
 #undef P
 }
 
@@ -425,6 +460,7 @@ int ui_apply(UI *ui, const Hit *h)
     case HIT_PREV:
         if (ui->page == 0) return UI_IGNORED;
         ui->page--;
+        ui->index_mode = 0;
         return UI_REDRAW;
     case HIT_JUMP: {
         int pages = ui_pages(ui);
@@ -435,9 +471,18 @@ int ui_apply(UI *ui, const Hit *h)
         ui->page = p;
         return UI_REDRAW;
     }
+    case HIT_INDEX:
+        if (ui->nview <= PER_PAGE && !ui->index_mode) return UI_IGNORED;
+        ui->index_mode = !ui->index_mode;
+        return UI_REDRAW;
+    case HIT_LETTER:
+        ui->page = h->arg;
+        ui->index_mode = 0;
+        return UI_REDRAW;
     case HIT_NEXT:
         if (ui->page >= ui_pages(ui) - 1) return UI_IGNORED;
         ui->page++;
+        ui->index_mode = 0;
         return UI_REDRAW;
     }
     return UI_IGNORED;
