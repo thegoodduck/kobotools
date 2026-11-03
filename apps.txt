@@ -333,3 +333,9 @@ cannon|Cannon Duel|Turn-based artillery vs the computer: set angle and power, mi
 lander|Lunar Lander|Turn-based moon landing: choose thrust each second, land softly on the pad. Levels|Games
 qubic|Qubic|3-D tic-tac-toe on a 4x4x4 cube: four in a line through any layer or diagonal. vs CPU|Games
 ginrummy|Gin Rummy|Classic two-player Gin Rummy against the computer: melds, deadwood, knock and gin|Games
+bridges|Bridges|Hashi puzzle: connect islands with 1 or 2 bridges so every number is satisfied. Levels|Games
+lightup|Light Up|Akari: place bulbs to light every white cell; numbers count adjacent bulbs. Levels|Games
+starbattle|Star Battle|Place one star in every row, column and colour region; stars never touch. Levels 5x5 to 10x10|Games
+hitori|Hitori|Shade numbers so no row or column repeats one; shaded cells never touch, white stays connected|Games
+capitals|Capitals Quiz|World capital cities quiz with four choices, streaks and continents|Games
+flags|Flag Quiz|Guess the country from its flag, drawn in colour (stripes, crosses and circles)|Games

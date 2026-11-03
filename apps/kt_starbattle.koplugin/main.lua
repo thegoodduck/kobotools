@@ -1,0 +1,88 @@
+-- Star Battle: Place one star in every row, column and colour region; stars never touch. Levels 5x5 to 10x10
+_G.KT_APPS = rawget(_G, "KT_APPS") or {}
+_G.KT_APPS.starbattle = function(on_close)
+    local K = require("ktkit")
+    K.seed()
+    local st = K.settings("starbattle")
+    local level = st:readSetting("level", 1)
+    local N, reg, star, G
+    local function setup()
+        N = math.min(10, 4 + level)
+        local pos
+        for _ = 1, 500 do
+            pos = {}
+            local ok = true
+            local used = {}
+            for r = 1, N do
+                local opts = {}
+                for c = 1, N do if not used[c] and (r == 1 or math.abs(pos[r - 1] - c) > 1) then opts[#opts + 1] = c end end
+                if #opts == 0 then ok = false break end
+                pos[r] = opts[math.random(#opts)]; used[pos[r]] = true
+            end
+            if ok then break end
+        end
+        reg = {}
+        for r = 1, N do reg[r] = {} end
+        local frontier = {}
+        for r = 1, N do reg[r][pos[r]] = r; frontier[#frontier + 1] = { r, pos[r] } end
+        local left = N * N - N
+        while left > 0 do
+            local i = math.random(#frontier)
+            local f = frontier[i]
+            local d = ({ { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 } })[math.random(4)]
+            local rr, cc = f[1] + d[1], f[2] + d[2]
+            if rr >= 1 and rr <= N and cc >= 1 and cc <= N and not reg[rr][cc] then
+                reg[rr][cc] = reg[f[1]][f[2]]; frontier[#frontier + 1] = { rr, cc }; left = left - 1
+            end
+        end
+        star = {}
+        for r = 1, N do star[r] = {} end
+    end
+    local function solved()
+        local rc, cc, rg = {}, {}, {}
+        local n = 0
+        for r = 1, N do for c = 1, N do if star[r][c] == 1 then
+            n = n + 1
+            rc[r] = (rc[r] or 0) + 1; cc[c] = (cc[c] or 0) + 1; rg[reg[r][c]] = (rg[reg[r][c]] or 0) + 1
+            for dr = -1, 1 do for dc = -1, 1 do if (dr ~= 0 or dc ~= 0) and star[r + dr] and star[r + dr][c + dc] == 1 then return false end end end
+        end end end
+        if n ~= N then return false end
+        for i = 1, N do if rc[i] ~= 1 or cc[i] ~= 1 or rg[i] ~= 1 then return false end end
+        return true
+    end
+    local function status() G.set(solved() and ("Level " .. level .. " solved! → Next") or ("Level " .. level .. "  " .. N .. "×" .. N .. "  tap: star / dot / empty")) end
+    local function paint(bb, x, y, w, h)
+        local gr = K.grid(w, h, N, N)
+        for r = 1, N do for c = 1, N do
+            local ax, ay = gr.xy(r, c)
+            K.fill(bb, x + ax, y + ay, gr.cell, gr.cell, K.LSEQ[(reg[r][c] - 1) % #K.LSEQ + 1])
+            K.border(bb, x + ax, y + ay, gr.cell, gr.cell, 1, K.GRAY)
+        end end
+        for r = 1, N do for c = 1, N do
+            local ax, ay = gr.xy(r, c)
+            ax, ay = x + ax, y + ay
+            if c < N and reg[r][c] ~= reg[r][c + 1] then K.fill(bb, ax + gr.cell - 3, ay, 6, gr.cell, K.BLACK) end
+            if r < N and reg[r][c] ~= reg[r + 1][c] then K.fill(bb, ax, ay + gr.cell - 3, gr.cell, 6, K.BLACK) end
+            if star[r][c] == 1 then K.drawText(bb, "★", math.floor(gr.cell * 0.7), ax, ay, gr.cell, gr.cell, K.C.red, true)
+            elseif star[r][c] == 2 then K.circle(bb, ax + gr.cell / 2, ay + gr.cell / 2, 6, K.DARK) end
+        end end
+        K.border(bb, x + gr.ox, y + gr.oy, gr.cell * N, gr.cell * N, 6, K.BLACK)
+    end
+    local function tap(tx, ty)
+        local gr = K.grid(G.bw, G.bh, N, N)
+        local r, c = gr.hit(tx, ty)
+        if not r then return end
+        star[r][c] = ((star[r][c] or 0) + 1) % 3
+        if star[r][c] == 0 then star[r][c] = nil end
+        if solved() then level = level + 1; st:saveSetting("level", level); st:flush(); level = level - 1 end
+        status(); G.redraw(solved())
+    end
+    setup()
+    G = K.game{ title = "Star Battle", color = K.C.red, square = true, paint = paint, tap = tap, on_close = on_close, rows = {
+        { { text = "Next ▶", callback = function() if solved() then level = level + 1 end setup(); status(); G.redraw(true) end },
+          { text = "Clear", callback = function() for r = 1, N do star[r] = {} end status(); G.redraw() end },
+          { text = "Rules", callback = function() K.viewer("Star Battle", "Place exactly one star in every row, every column and every coloured region (bold outlines). Stars may not touch each other, not even diagonally. Tap: star → dot → empty.") end } } } }
+    status(); G.show()
+end
+local WidgetContainer = require("ui/widget/container/widgetcontainer")
+return WidgetContainer:extend{ name = "kt_starbattle", is_doc_only = false }
