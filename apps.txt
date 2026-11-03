@@ -560,3 +560,7 @@ pascal|Pascal's Triangle|Pascal's triangle coloured by remainders: watch Sierpin
 euclid|Euclid's Algorithm|Find the greatest common divisor by tiling a rectangle with squares; LCM and every step shown|Tools
 collatz|Collatz Explorer|The 3n+1 problem: follow any number down to 1 and compare how long the journeys are|Tools
 fibonacci|Fibonacci Spiral|Squares with Fibonacci sides tile a golden rectangle; the spiral and the ratio approaching φ|Tools
+minisudoku|Mini Sudoku|Quick 4×4 and 6×6 sudoku with unique solutions — great for beginners and kids; levels get harder|Games
+brandubh|Brandubh|Irish Viking chess on a 7×7 board: escort the king to a corner, or capture him. AI opponent|Games
+holdem|Texas Hold'em|Heads-up no-frills poker against the computer: blinds, betting rounds and real hand ranking|Games
+montecarlo|Monte Carlo|Quick patience: remove touching pairs of the same rank from a 5×5 grid, then close the gaps|Games
