@@ -593,3 +593,4 @@ shortcuts|Keyboard Shortcuts|Offline cheat sheet of everyday shortcuts for Windo
 gitcheat|Git Cheat Sheet|Offline git reference: everyday commands, branching, undoing mistakes and remote work|Tools
 constants|Physical Constants|SI prefixes and the key constants of physics and chemistry, with values and units|Tools
 greek|Greek Alphabet|All 24 Greek letters with names, pronunciation and where you meet them in maths and science|Tools
+wikifamily|Wiki Sister Sites|Wikivoyage travel guides, Wikibooks, Wikiquote, Wikisource texts and Wiktionary — search and read in Lite Web|Network
