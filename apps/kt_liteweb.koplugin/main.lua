@@ -86,6 +86,37 @@ blockquote { margin-left: 0.8em; padding-left: 0.5em; border-left: 3px solid #f0
 nav ul, header ul, footer ul { padding-left: 1em; }
 ]]
 
+local VOID = { img = true, br = true, hr = true, input = true, meta = true, link = true, source = true, area = true, wbr = true, col = true, embed = true, param = true, track = true }
+-- Remove whole elements (with their contents) whose opening tag matches pred(tagname, tagtext).
+local function removeElements(html, pred)
+    local out, pos = {}, 1
+    while true do
+        local s1, e1, name = html:find("<([%a][%w]*)[^>]*>", pos)
+        if not s1 then break end
+        local lname = name:lower()
+        local tag = html:sub(s1, e1)
+        if not VOID[lname] and tag:sub(-2) ~= "/>" and pred(lname, tag) then
+            out[#out + 1] = html:sub(pos, s1 - 1)
+            local depth, p2 = 1, e1 + 1
+            while depth > 0 do
+                local s2, e2, close, n2 = html:find("<(/?)([%a][%w]*)[^>]*>", p2)
+                if not s2 then p2 = #html + 1 break end
+                if n2:lower() == lname then
+                    if close == "/" then depth = depth - 1 elseif html:sub(e2 - 1, e2) ~= "/>" then depth = depth + 1 end
+                end
+                p2 = e2 + 1
+            end
+            pos = p2
+        else
+            out[#out + 1] = html:sub(pos, e1)
+            pos = e1 + 1
+        end
+    end
+    out[#out + 1] = html:sub(pos)
+    return table.concat(out)
+end
+local CLUTTER = { "navbox", "vector%-menu", "mw%-jump", "sidebar", "cookie", "consent", "banner", "advert", "promo", "popup", "modal", "share", "social", "newsletter", "subscribe", "related", "comments?%-", "breadcrumb", "skip%-link", "toc%-mobile", "noprint" }
+
 _G.KT_APPS = rawget(_G, "KT_APPS") or {}
 _G.KT_APPS.liteweb = function(on_close, start_url)
     local K = require("ktkit")
@@ -190,6 +221,16 @@ _G.KT_APPS.liteweb = function(on_close, start_url)
             if main and #main > 500 then body = main end
             body = dropBlocks(body, { "nav", "header", "footer", "aside", "form" })
         end
+        local okr, cleaned = pcall(removeElements, body, function(name, tag)
+            local low = tag:lower()
+            if low:find("%shidden[%s>=/]") or low:find("aria%-hidden%s*=%s*[\"']?true") or low:find("display%s*:%s*none") then return true end
+            if opts.reader then
+                local cls = (low:match("class%s*=%s*\"([^\"]*)\"") or "") .. " " .. (low:match("id%s*=%s*\"([^\"]*)\"") or "")
+                for _, c in ipairs(CLUTTER) do if cls:find(c) then return true end end
+            end
+            return false
+        end)
+        if okr and #cleaned > 200 then body = cleaned end
         if not opts.styles then
             body = body:gsub("(<[%a][^>]-)%s+style%s*=%s*\"[^\"]*\"", "%1"):gsub("(<[%a][^>]-)%s+style%s*=%s*'[^']*'", "%1")
             body = body:gsub("(<[%a][^>]-)%s+class%s*=%s*\"[^\"]*\"", "%1")
@@ -227,6 +268,7 @@ _G.KT_APPS.liteweb = function(on_close, start_url)
             body = body:gsub("<[tT][dD]([^>]*)>", "<span%1> "):gsub("</[tT][dD]%s*>", " </span>")
             body = body:gsub("<[tT][hH]([^>]*)>", "<b%1> "):gsub("</[tT][hH]%s*>", " </b>")
         end
+        if opts.reader and title and not body:find("<[hH]1") then body = "<h1>" .. title:gsub("[<>]", "") .. "</h1>" .. body end
         if #body > 1500000 then body = body:sub(1, 1500000) end
         return body, title, table.concat(css, "\n"), imgs, base
     end
@@ -470,7 +512,7 @@ _G.KT_APPS.liteweb = function(on_close, start_url)
             "Reader mode: " .. (opts.reader and "on" or "off"),
             "Page styles: " .. (opts.styles and "on" or "off"),
             "Simplify page (FrogFind)", "Fill a search form…", "Go to page…",
-            "Search engine: " .. opts.engine, "Reload", "Clear history",
+            "Search engine: " .. opts.engine, "Reload", "Clear history", "Save page for offline", "Saved pages",
         }
         K.choose("Lite Web", opt, function(i)
             if i == 1 then K.input("Search", "words or address", function(t) loadUrl(t) end)
@@ -501,6 +543,27 @@ _G.KT_APPS.liteweb = function(on_close, start_url)
                 end)
             elseif i == 15 then if cur.url then loadUrl(cur.url, box and box.page_number or 1, true) else rerender() end
             elseif i == 16 then history = {}; saveOpts(); K.info("History cleared", 2)
+            elseif i == 17 then
+                if not cur.body then K.info("Nothing to save on this page") return end
+                local saved = st:readSetting("saved") or {}
+                saved[#saved + 1] = { title = (cur.title or cur.url or "page"):sub(1, 80), url = cur.url, body = cur.body, date = os.date("%Y-%m-%d") }
+                while #saved > 40 do table.remove(saved, 1) end
+                st:saveSetting("saved", saved); st:flush()
+                K.info("Saved for offline reading (text only)", 2)
+            elseif i == 18 then
+                local saved = st:readSetting("saved") or {}
+                local items, sm = {}, nil
+                for k = #saved, 1, -1 do
+                    local sp = saved[k]
+                    items[#items + 1] = { text = sp.title, mandatory = sp.date, callback = function()
+                        K.close(sm)
+                        pushHistory()
+                        cur = { url = sp.url, title = sp.title, body = sp.body }
+                        showHtml(sp.body, nil, 1, false)
+                    end, hold_callback = function() K.confirm("Delete saved page?", function() table.remove(saved, k); st:saveSetting("saved", saved); st:flush(); K.close(sm) end) end }
+                end
+                if #items == 0 then items[1] = { text = "No saved pages yet — use ☰ › Save page for offline" } end
+                sm = K.menu{ title = "Saved pages (hold = delete)", items = items }
             end
         end)
     end
