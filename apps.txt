@@ -568,3 +568,6 @@ okrs|OKRs|Objectives and key results: set goals with measurable key results and 
 retro|Retro Board|Team or personal retrospective: start, stop and continue notes on a colourful three-column board|Productivity
 standup|Daily Standup|Yesterday, today, blockers: a quick daily log you can review week by week|Productivity
 starstories|STAR Stories|Prepare interview answers with the STAR method: situation, task, action, result — tagged by skill|Productivity
+pixelbanner|Pixel Banner|Type a word and see it in a chunky retro pixel font with rainbow, fire or neon colouring|Creative
+ridgelines|Ridgelines|Stacked mountain-like ridgelines from random signals, the famous pulsar-plot look, in colour or ink|Creative
+spots|Spot Paintings|Grids of perfectly random coloured spots, gallery style: no colour repeats in a row or column|Creative
