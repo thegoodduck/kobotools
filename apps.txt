@@ -499,3 +499,9 @@ photocalc|Photo Calculator|Depth of field, hyperfocal distance, exposure value a
 datacalc|Data & Bitrate|Download/transfer time for a file, and video or audio file size from bitrate and length|Tools
 voltdrop|Voltage Drop|Voltage drop and power loss in copper or aluminium wire, with the gauge you need|Tools
 knitgauge|Knitting Gauge|Turn your swatch gauge into cast-on stitches and rows for any size; resize patterns|Tools
+metmuseum|Met Museum|Browse public-domain masterpieces from The Metropolitan Museum of Art in full colour|Network
+vamuseum|V&A Collections|Design and decorative art from London's Victoria and Albert Museum: tiles, textiles, posters|Network
+disasters|Disaster Alerts|Live global disaster alerts (earthquakes, cyclones, floods, volcanoes, fires) colour-coded by severity|Network
+lemmy|Lemmy|Read the Fediverse link aggregator: hot, top and new posts from lemmy.world communities|Network
+booktrends|Trending Books|What the world is reading on Open Library today, this week and this month — with colour covers|Network
+skisnow|Ski Snow Report|Snow depth and fresh snow forecast for famous ski resorts worldwide, in colour (Open-Meteo)|Network
