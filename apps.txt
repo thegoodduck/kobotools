@@ -339,3 +339,6 @@ starbattle|Star Battle|Place one star in every row, column and colour region; st
 hitori|Hitori|Shade numbers so no row or column repeats one; shaded cells never touch, white stays connected|Games
 capitals|Capitals Quiz|World capital cities quiz with four choices, streaks and continents|Games
 flags|Flag Quiz|Guess the country from its flag, drawn in colour (stripes, crosses and circles)|Games
+earthnow|Earth Now|Today's colour images of the whole Earth from NASA EPIC and NOAA GOES satellites|Network
+sunnow|Sun Now|The Sun right now in many wavelengths from NASA's Solar Dynamics Observatory|Network
+potd|Picture of the Day|Wikimedia Commons picture of the day in colour, with today's and past days|Network

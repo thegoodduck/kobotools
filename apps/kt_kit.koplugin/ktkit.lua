@@ -1051,4 +1051,47 @@ function K.location(app, cb, force)
     end)
 end
 
+-- ---------------------------------------------------------------- remote image viewer
+-- o = { title, color, on_close, sources = { {name, get = function() return url, caption end}, ... } }
+-- get() runs inside K.work (network allowed); the image is decoded and scaled to fit, in colour.
+function K.imageViewer(o)
+    local RenderImage = require("ui/renderimage")
+    local L = K.layout(1)
+    local IW, IH = L.bw, L.avail - 120
+    local idx, img, caption = 1, nil, ""
+    local G
+    local function free() if img then img:free(); img = nil end end
+    local function load()
+        local src = o.sources[idx]
+        K.work("Loading " .. src[1] .. "…", function()
+            local url, cap = src.get()
+            if not url then return nil, cap or "no image available" end
+            local data, err = K.fetch(url, { Accept = "image/*" })
+            if not data then return nil, err end
+            local ok, bb = pcall(function() return RenderImage:renderImageData(data, #data, false) end)
+            if not ok or not bb then return nil, "could not decode image" end
+            local sc = math.min(IW / bb:getWidth(), IH / bb:getHeight())
+            if sc ~= 1 then bb = RenderImage:scaleBlitBuffer(bb, math.max(1, math.floor(bb:getWidth() * sc)), math.max(1, math.floor(bb:getHeight() * sc)), true) end
+            return bb, cap
+        end, function(bb, cap)
+            if not bb then K.info("Could not load: " .. tostring(cap)) return end
+            free(); img = bb; caption = cap or ""
+            G.set(src[1]); G.redraw(true)
+        end)
+    end
+    G = K.game{ title = o.title, color = o.color, on_close = o.on_close, on_exit = free,
+        paint = function(bb, x, y, w, h)
+            K.fill(bb, x, y, w, IH, o.bg or K.BLACK)
+            if img then bb:blitFrom(img, x + math.floor((w - img:getWidth()) / 2), y + math.floor((IH - img:getHeight()) / 2), 0, 0, img:getWidth(), img:getHeight()) end
+            K.drawWrapped(bb, caption, 24, x + 10, y + IH + 10, w - 20, K.DARK, false, 1.2)
+        end,
+        rows = { { { text = "◀", callback = function() idx = (idx - 2) % #o.sources + 1; load() end },
+            { text = "Refresh", callback = load },
+            { text = "▶", callback = function() idx = idx % #o.sources + 1; load() end },
+            { text = "Choose…", callback = function() local n = {} for i, s in ipairs(o.sources) do n[i] = s[1] end K.choose(o.title, n, function(i) idx = i; load() end) end } } } }
+    G.set(o.sources[1][1]); G.show()
+    load()
+    return G
+end
+
 return K
