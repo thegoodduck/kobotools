@@ -600,3 +600,4 @@ towers|Tower Defence|Turn-based tower defence: place towers beside the path, sta
 stroop|Stroop Test|Colour words printed in the wrong ink: tap the INK colour, not the word. Fast, fun, harder each level|Games
 digitspan|Digit Span|How many digits can you hold in mind? Memorise the number, then type it back. Grows with each success|Games
 quakemap|Earthquake Map|This week's earthquakes on a colour world map: circle size and colour by magnitude (USGS)|Network
+worldweather|World Weather Map|Current temperatures in 40 world cities on a colour map, from Open-Meteo, warm red to icy blue|Network
