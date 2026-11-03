@@ -580,3 +580,5 @@ retirement|Retirement Planner|How savings grow to retirement and how long they l
 salary|Salary Converter|Convert pay between hourly, daily, weekly, monthly and yearly, with overtime and time off|Tools
 coffee|Coffee Ratios|Brew ratios for pour-over, French press, AeroPress, espresso and cold brew: coffee and water amounts|Tools
 gearing|Bike Gearing|Gear inches and speed for every chainring and cog combination, as a colour heat map|Tools
+boredideas|Bored? Ideas|Random things to do — by type, cost and group size — plus a dose of random advice, on colour cards|Network
+colorschemes|Colour Schemes|Generate harmonious palettes from any colour — analogic, complementary, triad, monochrome — with names|Network
