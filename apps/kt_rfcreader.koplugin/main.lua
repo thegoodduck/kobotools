@@ -13,7 +13,7 @@ _G.KT_APPS.rfcreader = function(on_close)
         K.work("Downloading RFC " .. n .. "…", function() return K.fetch("https://www.rfc-editor.org/rfc/rfc" .. n .. ".txt", nil, 600000) end, function(body)
             if not body or #body < 100 then K.info("RFC " .. n .. " not found.") return end
             body = body:gsub("\f", ""):gsub("\r", "")
-            K.viewer("RFC " .. n, body, { mono = true, font_size = 20 })
+            K.viewer("RFC " .. n, body, { mono = true, font_size = 13 })
         end)
     end
     local items = { { text = "⌕ Open RFC by number…", callback = function() K.input("RFC number", "e.g. 2324", function(t) local n = tonumber(t); if n then read(math.floor(n)) end end, "", true) end } }
