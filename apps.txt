@@ -505,3 +505,10 @@ disasters|Disaster Alerts|Live global disaster alerts (earthquakes, cyclones, fl
 lemmy|Lemmy|Read the Fediverse link aggregator: hot, top and new posts from lemmy.world communities|Network
 booktrends|Trending Books|What the world is reading on Open Library today, this week and this month — with colour covers|Network
 skisnow|Ski Snow Report|Snow depth and fresh snow forecast for famous ski resorts worldwide, in colour (Open-Meteo)|Network
+splitbills|Split Bills|Share trip or household costs: log who paid, see balances in colour and the fewest payments to settle up|Productivity
+lending|Lent & Borrowed|Remember money and things you lent or borrowed: who, what, since when, colour by age|Productivity
+macros|Macro Tracker|Log meals by protein, carbs and fat; colour rings show today's calories and macros against goals|Productivity
+jobhunt|Job Hunt|Track job applications through stages — applied, interview, offer — on a colour pipeline|Productivity
+lifewheel|Life Wheel|Rate eight areas of life from 1 to 10 and see your balance as a colourful wheel; track it monthly|Productivity
+timebudget|Time Budget|Plan your 168-hour week: sleep, work, family, exercise… as a colour pie with hours left over|Productivity
+shifts|Shift Calendar|Repeating shift patterns (e.g. 4 on 4 off, days/nights) shown on a colour month calendar|Productivity
