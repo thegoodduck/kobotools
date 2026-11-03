@@ -636,3 +636,5 @@ naturesightings|Nature Sightings|The latest research-grade wildlife and plant si
 nobelprizes|Nobel Prizes|Nobel laureates by year and category with their prize motivations, colour-coded by field|Network
 isolation|Isolation|Move like a king; every square you leave crumbles away. Trap the computer before it traps you. 3 levels|Games
 domineering|Domineering|Place dominoes on the board — you vertical, the computer horizontal. Whoever can't place one loses|Games
+curves|Space-Filling Curves|Hilbert, Peano, dragon, Gosper and Koch curves drawn in rainbow colours; step up the order|Creative
+circuitart|Circuit Art|Generative printed-circuit-board art: traces, vias and chips on green, blue or black boards|Creative
