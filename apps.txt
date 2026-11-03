@@ -551,3 +551,7 @@ turntimer|Turn Timer|Board-game turn timer for up to 6 players: tap to pass the 
 wikitop|Wikipedia Top Reads|The most-read Wikipedia articles yesterday, as a colour chart; tap one to read it|Network
 globaltemp|Global Temperature|Earth's yearly temperature since 1880 compared with the 20th-century average, from NOAA|Network
 keeling|Keeling Curve|Carbon dioxide in the air at Mauna Loa since 1958, month by month, with the seasonal wiggle|Network
+inkblot|Ink Blots|Symmetric ink-blot pictures, Rorschach style, in black or rich colours: what do you see?|Creative
+marbling|Paper Marbling|Suminagashi-style marbled paper: drop rings of ink, then comb or swirl them into patterns|Creative
+topomap|Topo Maps|Invent islands and mountain ranges: generated terrain with colour elevation bands and contour lines|Creative
+galaxy|Galaxy Generator|Spiral galaxies of thousands of coloured stars: choose arms, twist and colour, each one unique|Creative
