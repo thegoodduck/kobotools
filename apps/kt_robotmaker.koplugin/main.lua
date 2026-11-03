@@ -28,8 +28,8 @@ _G.KT_APPS.robotmaker = function(on_close)
         -- arms
         for s = -1, 1, 2 do
             local ax = cx + s * (bodyW / 2 + 10)
-            K.line(bb, ax, bodyY + 40, ax + s * 60, bodyY + 40 + (rnd() < 0.5 and -80 or 90), 16, K.DARK)
             local hx, hy = ax + s * 60, bodyY + 40 + (rnd() < 0.5 and -80 or 90)
+            K.line(bb, ax, bodyY + 40, hx, hy, 16, K.DARK)
             K.circle(bb, hx, hy, 22, accent)
         end
         K.rrect(bb, cx - bodyW / 2, bodyY, bodyW, bodyH, body, 24)
