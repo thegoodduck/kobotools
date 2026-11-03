@@ -492,3 +492,10 @@ bingo|Bingo|75-ball bingo against computer players: daub your card, call BINGO f
 halma|Halma|Race your ten pieces into the opposite corner by stepping and chain-jumping, against the computer|Games
 breakthrough|Breakthrough|A modern abstract race: march your pawns to the far side, capturing diagonally. AI with 3 levels|Games
 konane|Konane|Hawaiian checkers: jump and remove stones; whoever can't move loses. AI opponent, 3 levels|Games
+calconv|Calendar Converter|One date in many calendars: Julian day, Islamic, Hebrew year, Mayan long count, Chinese zodiac, ISO week|Tools
+bakers|Baker's Percentages|Scale bread recipes: flour weight, hydration, salt, yeast and starter in grams|Tools
+molarmass|Molar Mass|Molar mass of any chemical formula (H2O, Ca(OH)2, C6H12O6) with mass percentages|Tools
+photocalc|Photo Calculator|Depth of field, hyperfocal distance, exposure value and the 500 rule for star photos|Tools
+datacalc|Data & Bitrate|Download/transfer time for a file, and video or audio file size from bitrate and length|Tools
+voltdrop|Voltage Drop|Voltage drop and power loss in copper or aluminium wire, with the gauge you need|Tools
+knitgauge|Knitting Gauge|Turn your swatch gauge into cast-on stitches and rows for any size; resize patterns|Tools
