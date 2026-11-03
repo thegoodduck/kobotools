@@ -618,3 +618,5 @@ tripbudget|Trip Budget|Travel spending in any currency, converted to your home c
 teamclock|Team Clock|Local time for everyone on your team or family abroad, with day/night colours and working-hours overlap|Productivity
 gofish|Go Fish|The classic card game against two computer players: ask for ranks, collect books of four|Games
 oldmaid|Old Maid|Pair off your cards and pass them round: don't get stuck with the lonely Queen! Against two computer players|Games
+robotmaker|Robot Maker|Generate friendly robots from random parts — heads, antennas, eyes, arms and badges — in bright colours|Creative
+monstermaker|Monster Maker|Cute random monsters: blobby bodies, lots of eyes, horns, spots and silly names — tap for another|Creative
