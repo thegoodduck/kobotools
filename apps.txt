@@ -316,3 +316,10 @@ itinerary|Trip Itinerary|Plan trips day by day: places, times, bookings and note
 routines|Routines|Morning and evening routine checklists that reset every day, with streaks|Productivity
 moneyjars|Money Jars|Savings goals as colourful jars that fill up as you add money|Productivity
 weeklyreview|Weekly Review|A guided weekly reflection: wins, lessons, priorities — saved week by week|Productivity
+maps|Maps|Colour OpenStreetMap viewer with pan, zoom, place search and a rain-radar overlay|Network
+wikinearby|Wikipedia Nearby|Wikipedia articles about places near you, by distance|Network
+flights|Flights Overhead|Live aircraft near a place from the OpenSky Network: callsign, altitude, speed|Network
+poetrydb|PoetryDB|Thousands of classic poems online: random, by author or by title|Network
+facts|Random Facts|Surprising random facts, today's fact, and cat facts|Network
+translator|Translator|Translate words and sentences between 30+ languages (MyMemory)|Network
+astronauts|People in Space|Who is in space right now, and on which spacecraft|Network
