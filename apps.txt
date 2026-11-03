@@ -460,7 +460,6 @@ sorting|Sorting Visualiser|Watch bubble, insertion, selection, quick and merge s
 pathfind|Pathfinding|Draw walls and watch BFS, A* and greedy search explore a grid to find the shortest path|Tools
 unitcircle|Unit Circle|Explore sine, cosine and tangent: tap an angle on the circle and see the values and waves in colour|Tools
 projectile|Projectile|Plot a throw or launch: range, height and flight time on Earth, the Moon, Mars or Jupiter|Tools
-sunimages|Sun Today|Live images of the Sun from NASA's Solar Dynamics Observatory in ten colourful wavelengths|Network
 satellite|Satellite Earth|Near-live colour satellite views of Earth from NOAA's GOES weather satellites|Network
 photoframe|Photo Frame|A colour photo frame of beautiful free photography (Lorem Picsum / Unsplash photographers)|Network
 openverse|Openverse Images|Search millions of openly licensed photos and artworks and view them in colour|Network
