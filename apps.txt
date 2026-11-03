@@ -589,3 +589,7 @@ picslide|Picture Slide|Sliding-tile puzzle with generated colour pictures; 3×3 
 dominosa|Dominosa|Find where each domino lies in a grid of numbers: every pair appears exactly once. Bigger sets each level|Games
 libraryloans|Library Loans|Track borrowed library books and due dates; colour warns before fines, renew in one tap|Productivity
 parking|Parking Spot|Remember where you parked — level, spot, notes — and when the meter runs out|Productivity
+shortcuts|Keyboard Shortcuts|Offline cheat sheet of everyday shortcuts for Windows, macOS, Linux desktops, browsers and text editing|Tools
+gitcheat|Git Cheat Sheet|Offline git reference: everyday commands, branching, undoing mistakes and remote work|Tools
+constants|Physical Constants|SI prefixes and the key constants of physics and chemistry, with values and units|Tools
+greek|Greek Alphabet|All 24 Greek letters with names, pronunciation and where you meet them in maths and science|Tools
