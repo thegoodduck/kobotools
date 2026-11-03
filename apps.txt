@@ -642,3 +642,7 @@ hrzones|Heart Rate Zones|Your five training zones from age and resting heart rat
 calorieburn|Calories Burned|Calories used by walking, running, cycling, swimming, yoga, gardening and more, by weight and minutes|Tools
 bodyfat|Body Fat Estimate|US Navy tape-measure body fat estimate from height, neck and waist (and hips), with category|Tools
 petage|Pet Age|Your dog's or cat's age in human years, by size for dogs, plus life stage|Tools
+guestlist|Guest List|Plan a party: invite guests, track RSVPs (yes / maybe / no), plus-ones and dietary needs in colour|Productivity
+bracket|Tournament Bracket|Knock-out brackets for 4, 8 or 16 players or teams: tap winners and watch them advance to the final|Productivity
+emergencycard|Emergency Card|Your ICE (in case of emergency) info on one clear screen: contacts, blood type, allergies, medicines|Productivity
+practicelog|Practice Log|Minutes practised per day for an instrument, language or skill: streak, weekly totals and a colour chart|Productivity
