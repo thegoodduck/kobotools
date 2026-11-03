@@ -77,6 +77,7 @@ static Col cat_color(const char *cat)
     if (!strcmp(cat, "Productivity")) return RGB(0x20, 0x50, 0xD0);
     if (!strcmp(cat, "Network")) return RGB(0x80, 0x30, 0xC0);
     if (!strcmp(cat, "Creative")) return RGB(0xE0, 0x70, 0x00);
+    if (!strcmp(cat, "Recent")) return RGB(0xA0, 0x70, 0x00);
     return RGB(0x30, 0x30, 0x30);
 }
 // light tint of an accent colour
@@ -275,8 +276,25 @@ void ui_set_cat(UI *ui, int cat)
     ui->cat = cat;
     ui->page = 0;
     ui->nview = 0;
+    if (!strcmp(ui->cats[cat], "Recent")) {
+        for (int i = 0; i < ui->nrecent; i++) ui->view[ui->nview++] = ui->recent[i];
+        return;
+    }
     for (int i = 0; i < ui->napps; i++)
         if (cat == 0 || !strcmp(ui->apps[i].cat, ui->cats[cat])) ui->view[ui->nview++] = i;
+}
+
+void ui_set_recent(UI *ui, char names[][48], int n)
+{
+    ui->nrecent = 0;
+    for (int k = 0; k < n && ui->nrecent < MAX_RECENT; k++)
+        for (int i = 0; i < ui->napps; i++)
+            if (!strcmp(ui->apps[i].name, names[k])) { ui->recent[ui->nrecent++] = i; break; }
+    if (ui->nrecent == 0 || ui->ncats >= MAX_CATS) return;
+    for (int i = 1; i < ui->ncats; i++) if (!strcmp(ui->cats[i], "Recent")) return;
+    for (int i = ui->ncats; i > 1; i--) memcpy(ui->cats[i], ui->cats[i - 1], 32);
+    snprintf(ui->cats[1], 32, "Recent");
+    ui->ncats++;
 }
 
 // --- layout ------------------------------------------------------------------------------------

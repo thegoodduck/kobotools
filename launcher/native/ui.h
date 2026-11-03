@@ -21,6 +21,7 @@ typedef struct {
 #define CANVAS_BPP 3
 #define MAX_CATS 16
 #define MAX_HITS 64
+#define MAX_RECENT 24
 
 typedef struct {
     App apps[MAX_APPS];
@@ -29,6 +30,8 @@ typedef struct {
     int ncats;
     int cat, page;
     int view[MAX_APPS]; // indices into apps for the current category
+    int recent[MAX_RECENT]; // most recently launched apps (indices into apps), newest first
+    int nrecent;
     int nview;
     Hit hits[MAX_HITS];
     int nhits;
@@ -39,6 +42,8 @@ int ui_fonts(const char *regular, const char *bold);
 // Load "name|Label|desc|Category" lines; skip names for which keep(name) returns 0.
 int ui_load(UI *ui, const char *apps_txt, int (*keep)(const char *name));
 void ui_set_cat(UI *ui, int cat);
+// Recently launched app names (newest first); adds a "Recent" tab after "All" when non-empty.
+void ui_set_recent(UI *ui, char names[][48], int n);
 int ui_pages(const UI *ui);
 void ui_render(UI *ui, Canvas *c);
 const Hit *ui_hit(const UI *ui, int x, int y);

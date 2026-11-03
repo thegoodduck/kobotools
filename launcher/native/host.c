@@ -4,6 +4,7 @@
 #include "ui.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
@@ -24,6 +25,16 @@ int main(int argc, char **argv)
     static UI ui;
     if (ui_fonts(argv[2], argv[3])) { fprintf(stderr, "font load failed\n"); return 1; }
     if (ui_load(&ui, argv[1], NULL) < 0) { fprintf(stderr, "can't read %s\n", argv[1]); return 1; }
+    const char *rp = getenv("KT_RECENT"); // comma-separated app names, for previewing the Recent tab
+    if (rp) {
+        static char names[MAX_RECENT][48];
+        int n = 0;
+        char buf[1024];
+        snprintf(buf, sizeof buf, "%s", rp);
+        for (char *t = strtok(buf, ","); t && n < MAX_RECENT; t = strtok(NULL, ",")) snprintf(names[n++], 48, "%s", t);
+        ui_set_recent(&ui, names, n);
+        ui_set_cat(&ui, 0);
+    }
     Canvas c = { 1072, 1448, malloc(1072 * 1448 * CANVAS_BPP) };
     ui_render(&ui, &c);
     save(&c, argv[4], 0);

@@ -155,6 +155,39 @@ static void load_state(const char *path, UI *ui)
     if (page >= 0 && page < ui_pages(ui)) ui->page = page;
 }
 
+// Recently launched apps live next to apps.txt (on the user partition, survives reboots).
+static char recent_path[512];
+static char recent_names[MAX_RECENT][48];
+static int nrecent_names;
+
+static void load_recent(const char *apps_txt)
+{
+    snprintf(recent_path, sizeof recent_path, "%s", apps_txt);
+    char *slash = strrchr(recent_path, '/');
+    if (slash) snprintf(slash + 1, sizeof recent_path - (slash + 1 - recent_path), "recent.txt");
+    else snprintf(recent_path, sizeof recent_path, "recent.txt");
+    FILE *f = fopen(recent_path, "r");
+    nrecent_names = 0;
+    if (!f) return;
+    char line[64];
+    while (nrecent_names < MAX_RECENT && fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (line[0]) snprintf(recent_names[nrecent_names++], 48, "%.47s", line);
+    }
+    fclose(f);
+}
+
+static void save_recent(const char *name)
+{
+    FILE *f = fopen(recent_path, "w");
+    if (!f) return;
+    fprintf(f, "%s\n", name);
+    int n = 1;
+    for (int i = 0; i < nrecent_names && n < MAX_RECENT; i++)
+        if (strcmp(recent_names[i], name)) { fprintf(f, "%s\n", recent_names[i]); n++; }
+    fclose(f);
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 5) {
@@ -172,6 +205,8 @@ int main(int argc, char **argv)
     static UI ui;
     if (ui_fonts(argv[3], argv[4])) { lg("font load failed: %s %s", argv[3], argv[4]); return 3; }
     if (ui_load(&ui, argv[1], keep) < 0) { lg("can't read %s", argv[1]); return 3; }
+    load_recent(argv[1]);
+    ui_set_recent(&ui, recent_names, nrecent_names);
     load_state(state, &ui);
 
     fbfd = fbink_open();
@@ -260,6 +295,7 @@ int main(int argc, char **argv)
             break;
         } else if (r == UI_LAUNCH) {
             save_state(state, &ui);
+            save_recent(ui.apps[h->arg].name);
             printf("%s\n", ui.apps[h->arg].name);
             ret = 0;
             break;
