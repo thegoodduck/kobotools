@@ -486,3 +486,9 @@ fireworks|Fireworks|Paint a fireworks show: tap the night sky to burst rockets o
 aquarium|Aquarium|Build a colourful fish tank: tap to add fish, plants, shells and bubbles; it's saved|Creative
 facemaker|Face Maker|Build cartoon faces: pick face shape, eyes, mouth, hair, glasses and colours, or randomise|Creative
 bauhaus|Bauhaus Posters|Generative geometric posters in the Bauhaus style: circles, quarter-arcs, bars and bold colour|Creative
+darts|Darts 501|Throw at a full-colour dartboard: race the computer from 501 down to a double. Three skill levels|Games
+bowling|Bowling|Ten-pin bowling: pick your line and hook, roll, and score ten frames with strikes and spares|Games
+bingo|Bingo|75-ball bingo against computer players: daub your card, call BINGO first. Patterns get harder each level|Games
+halma|Halma|Race your ten pieces into the opposite corner by stepping and chain-jumping, against the computer|Games
+breakthrough|Breakthrough|A modern abstract race: march your pawns to the far side, capturing diagonally. AI with 3 levels|Games
+konane|Konane|Hawaiian checkers: jump and remove stones; whoever can't move loses. AI opponent, 3 levels|Games
