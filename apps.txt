@@ -375,3 +375,10 @@ killersudoku|Killer Sudoku|Sudoku with no starting digits: dashed cages show sum
 shikaku|Shikaku|Divide the grid into rectangles: each holds one number equal to its area. Levels|Games
 minotaur|Minotaur Maze|Escape the maze: the Minotaur takes two steps toward you for each of yours. Levels|Games
 spotdiff|Spot the Difference|Find the 5 differences between two colourful generated pictures. Endless levels|Games
+contrast|Contrast Checker|WCAG contrast ratio between text and background colours, with a live colour preview|Tools
+paintcalc|Paint & Tiles|How much paint, wallpaper or how many tiles a room needs|Tools
+ppi|Screen PPI|Pixel density, dot pitch and size for any screen; this Kobo is 300 ppi|Tools
+aspect|Aspect Ratio|Resize width/height keeping the aspect ratio; common ratios explained|Tools
+grades|Grade Calculator|Weighted average of marks, what you need on the final exam, and letter grade|Tools
+speeddist|Speed Distance Time|Solve speed, distance or time from the other two, in km/h, mph, knots|Tools
+markdown|Markdown Viewer|Read and write Markdown notes rendered with headings, lists and colour|Tools
