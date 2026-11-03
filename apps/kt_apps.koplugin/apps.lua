@@ -382,4 +382,9 @@ return {
     { name = "grades", label = "Grade Calculator", desc = "Weighted average of marks, what you need on the final exam, and letter grade", cat = "Tools" },
     { name = "speeddist", label = "Speed Distance Time", desc = "Solve speed, distance or time from the other two, in km/h, mph, knots", cat = "Tools" },
     { name = "markdown", label = "Markdown Viewer", desc = "Read and write Markdown notes rendered with headings, lists and colour", cat = "Tools" },
+    { name = "ludo", label = "Ludo", desc = "The classic race board game in colour for 2-4 players or computers", cat = "Games" },
+    { name = "liarsdice", label = "Liar's Dice", desc = "Bluff and bid on hidden dice against two computer players", cat = "Games" },
+    { name = "roulette", label = "Roulette", desc = "European roulette with a colour wheel, chips and red/black, odd/even, dozens and number bets", cat = "Games" },
+    { name = "scorpion", label = "Scorpion", desc = "Solitaire: build each suit from King down to Ace, moving any face-up card with what's on it", cat = "Games" },
+    { name = "accordion", label = "Accordion", desc = "Squeeze 52 cards into one pile: move a card onto its neighbour or three to the left when suit or rank match", cat = "Games" },
 }
