@@ -467,3 +467,11 @@ openverse|Openverse Images|Search millions of openly licensed photos and artwork
 exoplanets|Exoplanets|Explore 5,000+ planets around other stars: colour chart by discovery method, nearest, Earth-like|Network
 asteroids|Asteroid Flybys|Asteroids passing close to Earth in the next 60 days, by distance and size (NASA JPL)|Network
 papers|Research Papers|Search 150 million scholarly articles (Crossref) and open them by DOI in Lite Web|Network
+savings52|52-Week Savings|The 52-week money challenge: tap each week as you save; colour grid, totals and progress|Productivity
+starchart|Star Chart|A colourful weekly reward chart for kids: tap to give stars, set a goal and see the totals|Productivity
+writing|Writing Tracker|Daily word counts toward a writing goal (50,000 in November!), with a par line and streaks|Productivity
+gantt|Gantt Chart|Plan a project as colour bars on a timeline: tasks, dates, progress and today's line|Productivity
+pantry|Pantry|Track food and expiry dates; colour shows what to use first (red expired, orange soon)|Productivity
+warranties|Warranties|Remember what's still under warranty: purchase date, length, store and receipts note|Productivity
+freelance|Freelance Hours|Log hours per client, see monthly earnings as colour bars, and produce an invoice summary|Productivity
+gifts|Gift Planner|Plan presents per person with budgets: ideas, bought, wrapped, given — colour-coded|Productivity
