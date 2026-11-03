@@ -305,11 +305,11 @@ _G.KT_APPS.fractal = function(on_close)
     local pal = ffi.new("uint32_t[?]", 260)
 
     local cx, cy, vw = -0.5, 0.0, START_W
-    local maxit_idx, colour = 1, false
+    local maxit_idx, colour = 1, true
     if st then
         maxit_idx = st:readSetting("maxit_idx") or 1
         if maxit_idx < 1 or maxit_idx > #MAXIT_PRESETS then maxit_idx = 1 end
-        colour = st:readSetting("colour") and true or false
+        colour = st:readSetting("colour") ~= false -- colour by default on the Kaleido screen
     end
     local maxit = MAXIT_PRESETS[maxit_idx]
     local gen = 0

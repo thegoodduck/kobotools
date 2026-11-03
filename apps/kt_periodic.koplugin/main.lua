@@ -331,17 +331,22 @@ local DATA = {
 
 -- category: fill colour, text colour (white on dark fills), label
 local CATS = {
-    al = { name = "Alkali metal", fill = Blitbuffer.COLOR_GRAY_3, white = true },
-    ae = { name = "Alkaline earth metal", fill = Blitbuffer.COLOR_GRAY_3, white = true },
-    tm = { name = "Transition metal", fill = Blitbuffer.COLOR_GRAY_9, white = false },
-    pm = { name = "Post-transition metal", fill = Blitbuffer.COLOR_GRAY_B, white = false },
-    mm = { name = "Metalloid", fill = Blitbuffer.COLOR_GRAY_D, white = false },
-    nm = { name = "Nonmetal", fill = Blitbuffer.COLOR_WHITE, white = false },
-    hl = { name = "Halogen", fill = Blitbuffer.COLOR_GRAY_E, white = false },
-    ng = { name = "Noble gas", fill = Blitbuffer.COLOR_GRAY_E, white = false },
-    ln = { name = "Lanthanide", fill = Blitbuffer.COLOR_GRAY_5, white = true },
-    ac = { name = "Actinide", fill = Blitbuffer.COLOR_GRAY_5, white = true },
+    al = { name = "Alkali metal", fill = Blitbuffer.COLOR_GRAY_3, white = false, rgb = { 250, 120, 120 } },
+    ae = { name = "Alkaline earth metal", fill = Blitbuffer.COLOR_GRAY_3, white = false, rgb = { 250, 190, 110 } },
+    tm = { name = "Transition metal", fill = Blitbuffer.COLOR_GRAY_9, white = false, rgb = { 250, 205, 205 } },
+    pm = { name = "Post-transition metal", fill = Blitbuffer.COLOR_GRAY_B, white = false, rgb = { 190, 215, 190 } },
+    mm = { name = "Metalloid", fill = Blitbuffer.COLOR_GRAY_D, white = false, rgb = { 140, 210, 200 } },
+    nm = { name = "Nonmetal", fill = Blitbuffer.COLOR_WHITE, white = false, rgb = { 200, 240, 140 } },
+    hl = { name = "Halogen", fill = Blitbuffer.COLOR_GRAY_E, white = false, rgb = { 250, 240, 110 } },
+    ng = { name = "Noble gas", fill = Blitbuffer.COLOR_GRAY_E, white = false, rgb = { 160, 200, 250 } },
+    ln = { name = "Lanthanide", fill = Blitbuffer.COLOR_GRAY_5, white = false, rgb = { 250, 170, 230 } },
+    ac = { name = "Actinide", fill = Blitbuffer.COLOR_GRAY_5, white = false, rgb = { 215, 170, 250 } },
 }
+-- paint a category swatch in colour when the screen buffer supports RGB
+local function catRect(bb, x, y, w, h, c)
+    if c.rgb and bb.paintRectRGB32 then bb:paintRectRGB32(x, y, w, h, Blitbuffer.ColorRGB32(c.rgb[1], c.rgb[2], c.rgb[3], 0xFF))
+    else bb:paintRect(x, y, w, h, c.fill) end
+end
 
 -- Periodic table position: returns period, grid column (1..18), grid row
 -- (1..7 main table, 8 = lanthanides, 9 = actinides).
@@ -432,7 +437,7 @@ _G.KT_APPS.periodic = function(on_close)
             local e = EL[z]
             local cx, cy = x + (e.col - 1) * CW, y + rowY(e.row)
             local c = CATS[e.cat]
-            bb:paintRect(cx + 2, cy + 2, CW - 4, CH - 4, c.fill)
+            catRect(bb, cx + 2, cy + 2, CW - 4, CH - 4, c)
             bb:paintBorder(cx + 2, cy + 2, CW - 4, CH - 4, 2, Blitbuffer.COLOR_GRAY_5)
             K.text(tostring(z), 15, c.white, false):paintTo(bb, cx + 6, cy + 4)
             local px = (#e.sym <= 2) and 34 or 26
@@ -456,7 +461,7 @@ _G.KT_APPS.periodic = function(on_close)
             local lx = x + col * colW
             local ry = ly + row * math.floor(50 * L.u)
             local c = CATS[it[2]]
-            bb:paintRect(lx + 4, ry + 4, sw, sw, c.fill)
+            catRect(bb, lx + 4, ry + 4, sw, sw, c)
             bb:paintBorder(lx + 4, ry + 4, sw, sw, 2, Blitbuffer.COLOR_BLACK)
             local tw = K.text(it[1], 22, false, false)
             local s = tw:getSize()
