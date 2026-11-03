@@ -9,7 +9,8 @@ _G.KT_APPS.fireworks = function(on_close)
     local kind = 1
     local function paint(bb, x, y, w, h)
         for py = 0, h - 1, 8 do local t = py / h; K.fill(bb, x, y + py, w, 8, K.rgb(math.floor(5 + 20 * t), math.floor(5 + 15 * t), math.floor(30 + 40 * t))) end
-        for _, b in ipairs(bursts) do
+        for _, b0 in ipairs(bursts) do
+            local b = { x = x + b0.x, y = y + b0.y, r = b0.r, c = b0.c, k = b0.k, seed = b0.seed }
             local c1, c2 = K.SEQ[b.c], K.SEQ[(b.c % #K.SEQ) + 1]
             math.randomseed(b.seed)
             K.line(bb, b.x, y + h, b.x + (math.random() - 0.5) * 40, b.y + 30, 2, K.rgb(120, 100, 80))
