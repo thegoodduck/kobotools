@@ -323,3 +323,8 @@ poetrydb|PoetryDB|Thousands of classic poems online: random, by author or by tit
 facts|Random Facts|Surprising random facts, today's fact, and cat facts|Network
 translator|Translator|Translate words and sentences between 30+ languages (MyMemory)|Network
 astronauts|People in Space|Who is in space right now, and on which spacecraft|Network
+flipbook|Flipbook|Draw animation frames with onion-skin and play them back at 1 frame per second|Creative
+photofun|Photo Fun|Open a picture from the Kobo and apply colour effects: posterise, sepia, pop-art, invert|Creative
+wordcloud|Word Cloud|Turn any text into a colourful word cloud sized by word frequency|Creative
+poemgen|Poem Generator|Random little poems from templates: nature, love, city and nonsense verse|Creative
+gradient|Gradient Maker|Create colour gradients (linear, radial, diagonal) and save them as wallpapers|Creative
