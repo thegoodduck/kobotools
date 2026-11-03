@@ -614,3 +614,5 @@ jotto|Jotto|Find the secret 5-letter word: each guess tells you how many letters
 wordwheel|Word Wheel|Make as many words as you can from eight letters on a wheel, always using the centre letter. Find the 8-letter word!|Games
 spacenews|Space News|Latest spaceflight and astronomy news from many outlets (Spaceflight News API); read in Lite Web|Network
 musiccharts|Music Charts|Today's top albums and tracks with colour cover art (Deezer), plus artist discographies (MusicBrainz)|Network
+tripbudget|Trip Budget|Travel spending in any currency, converted to your home currency, per day and by category in colour|Productivity
+teamclock|Team Clock|Local time for everyone on your team or family abroad, with day/night colours and working-hours overlap|Productivity
