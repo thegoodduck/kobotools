@@ -628,3 +628,7 @@ concrete|Concrete & Gravel|Volume for slabs, footings and post holes; bags of co
 lightsrows|Lights Row|Turn every lamp on: tapping a lamp flips it and its neighbours in a line. Longer rows each level|Games
 numbercrunch|Number Crunch|Reach the target number from a start using +, −, × and ÷ buttons in as few steps as possible. Levels|Games
 quiltblocks|Quilt Blocks|Classic patchwork blocks — log cabin, flying geese, pinwheel, Ohio star — arranged into a colour quilt|Creative
+yeargrid|Year in Pixels|One coloured square per day for the whole year: rate each day's mood or a habit and watch the year fill in|Productivity
+sleepdebt|Sleep Debt|Log hours slept each night; see your sleep debt against your need over the last two weeks|Productivity
+ratioscale|Ratio Scaler|Scale any ratio or recipe quantity: a : b = c : ?, aspect sizes, map scales and mixing ratios|Tools
+fractionbars|Fraction Bars|See fractions as coloured bars: compare, add and find equivalents — great for learning|Tools
