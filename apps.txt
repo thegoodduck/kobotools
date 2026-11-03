@@ -638,3 +638,7 @@ isolation|Isolation|Move like a king; every square you leave crumbles away. Trap
 domineering|Domineering|Place dominoes on the board — you vertical, the computer horizontal. Whoever can't place one loses|Games
 curves|Space-Filling Curves|Hilbert, Peano, dragon, Gosper and Koch curves drawn in rainbow colours; step up the order|Creative
 circuitart|Circuit Art|Generative printed-circuit-board art: traces, vias and chips on green, blue or black boards|Creative
+hrzones|Heart Rate Zones|Your five training zones from age and resting heart rate (Karvonen), as a colour chart|Tools
+calorieburn|Calories Burned|Calories used by walking, running, cycling, swimming, yoga, gardening and more, by weight and minutes|Tools
+bodyfat|Body Fat Estimate|US Navy tape-measure body fat estimate from height, neck and waist (and hips), with category|Tools
+petage|Pet Age|Your dog's or cat's age in human years, by size for dogs, plus life stage|Tools
