@@ -759,6 +759,33 @@ function K.copy(t)
     return c
 end
 function K.seed() math.randomseed(os.time() + math.floor(os.clock() * 1000)) end
+-- English word list (SCOWL, see WORDS_LICENSE.txt): lowercase a-z, 3-8 letters.
+-- K.words() -> { set = {word=true}, list = {...}, byLen = {[n] = {...}} }, loaded once.
+local KIT_DIR = (debug.getinfo(1, "S").source or ""):match("^@(.*/)") or "./"
+local BLOCK = { fuck = 1, shit = 1, cunt = 1, piss = 1, cock = 1, dick = 1, twat = 1, wank = 1, slut = 1, whore = 1, bitch = 1, bastard = 1, nigger = 1, nigga = 1, fag = 1, faggot = 1, dyke = 1, kike = 1, spic = 1, chink = 1, gook = 1, retard = 1, rape = 1, raped = 1, rapist = 1, tits = 1, titty = 1, porn = 1, anal = 1, anus = 1, penis = 1, vagina = 1, crap = 1, damn = 1, homo = 1, coon = 1, wop = 1, jap = 1, nazi = 1, nazis = 1, shitty = 1, fucker = 1, fucked = 1, fucks = 1, pussy = 1, boob = 1, boobs = 1, horny = 1, sexy = 1, semen = 1, sperm = 1, orgasm = 1, dildo = 1, bong = 1 }
+function K.words()
+    if K._words then return K._words end
+    local set, list, byLen = {}, {}, {}
+    local f = io.open(KIT_DIR .. "words_en.txt", "r")
+    if f then
+        for w in f:lines() do
+            set[w] = true
+            list[#list + 1] = w
+            local n = #w
+            byLen[n] = byLen[n] or {}
+            byLen[n][#byLen[n] + 1] = w
+        end
+        f:close()
+    end
+    K._words = { set = set, list = list, byLen = byLen }
+    return K._words
+end
+-- true if a word is fine to use as a puzzle answer (not offensive)
+function K.niceWord(w)
+    if BLOCK[w] then return false end
+    for b in pairs(BLOCK) do if #b >= 4 and w:find(b, 1, true) then return false end end
+    return true
+end
 function K.clamp(v, a, b) return math.max(a, math.min(b, v)) end
 -- schedule repeating fn every secs while alive() is true
 function K.every(secs, fn, alive)
