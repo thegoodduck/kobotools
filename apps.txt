@@ -587,3 +587,5 @@ interference|Wave Interference|Ripples from two or three sources overlap into br
 attractors|Strange Attractors|Chaotic Clifford and De Jong attractors: millions of iterations become delicate colour veils|Creative
 picslide|Picture Slide|Sliding-tile puzzle with generated colour pictures; 3×3 up to 6×6 as you level up|Games
 dominosa|Dominosa|Find where each domino lies in a grid of numbers: every pair appears exactly once. Bigger sets each level|Games
+libraryloans|Library Loans|Track borrowed library books and due dates; colour warns before fines, renew in one tap|Productivity
+parking|Parking Spot|Remember where you parked — level, spot, notes — and when the meter runs out|Productivity
