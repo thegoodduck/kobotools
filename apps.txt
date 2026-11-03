@@ -627,3 +627,4 @@ stairs|Stair Calculator|Plan a staircase: number of steps, riser height, tread d
 concrete|Concrete & Gravel|Volume for slabs, footings and post holes; bags of concrete, gravel tonnes and cost|Tools
 lightsrows|Lights Row|Turn every lamp on: tapping a lamp flips it and its neighbours in a line. Longer rows each level|Games
 numbercrunch|Number Crunch|Reach the target number from a start using +, −, × and ÷ buttons in as few steps as possible. Levels|Games
+quiltblocks|Quilt Blocks|Classic patchwork blocks — log cabin, flying geese, pinwheel, Ohio star — arranged into a colour quilt|Creative
