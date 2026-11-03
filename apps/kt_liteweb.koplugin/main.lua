@@ -513,8 +513,14 @@ _G.KT_APPS.liteweb = function(on_close, start_url)
             "Page styles: " .. (opts.styles and "on" or "off"),
             "Simplify page (FrogFind)", "Fill a search form…", "Go to page…",
             "Search engine: " .. opts.engine, "Reload", "Clear history", "Save page for offline", "Saved pages",
+            "Links on this page…", "Find in page…",
         }
-        K.choose("Lite Web", opt, function(i)
+        -- show the most-used entries first; map the display order back to the handler numbers
+        local order = { 1, 19, 20, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 }
+        local shown = {}
+        for k, idx in ipairs(order) do shown[k] = opt[idx] end
+        K.choose("Lite Web", shown, function(di)
+            local i = order[di]
             if i == 1 then K.input("Search", "words or address", function(t) loadUrl(t) end)
             elseif i == 2 then
                 if not cur.url then K.info("Start page can't be bookmarked") return end
@@ -550,6 +556,34 @@ _G.KT_APPS.liteweb = function(on_close, start_url)
                 while #saved > 40 do table.remove(saved, 1) end
                 st:saveSetting("saved", saved); st:flush()
                 K.info("Saved for offline reading (text only)", 2)
+            elseif i == 19 then
+                -- every link as a big tappable list: much easier than hitting tiny links on e-ink
+                if not cur.body then K.info("No page loaded") return end
+                local items, lm, seen = {}, nil, {}
+                for href, label in cur.body:gmatch('<a[^>]-href="([^"]+)"[^>]*>(.-)</a>') do
+                    label = K.strip(label):gsub("%s+", " "):gsub("^%s+", "")
+                    if href:find("^https?://") and not seen[href] and label ~= "" then
+                        seen[href] = true
+                        items[#items + 1] = { text = label:sub(1, 90), mandatory = (href:match("^https?://([^/]+)") or ""):sub(1, 24), callback = function() K.close(lm); loadUrl(href) end }
+                    end
+                end
+                if #items == 0 then K.info("No links on this page") return end
+                lm = K.menu{ title = #items .. " links", items = items }
+            elseif i == 20 then
+                if not cur.body then K.info("No page loaded") return end
+                K.input("Find in page", "", function(q)
+                    if q == "" then return end
+                    local text = K.strip(cur.body):gsub("%s+", " ")
+                    local lower, ql = text:lower(), q:lower()
+                    local hits, pos = {}, 1
+                    while #hits < 30 do
+                        local a = lower:find(ql, pos, true)
+                        if not a then break end
+                        hits[#hits + 1] = "…" .. text:sub(math.max(1, a - 80), a - 1) .. "[" .. text:sub(a, a + #q - 1) .. "]" .. text:sub(a + #q, a + #q + 80) .. "…"
+                        pos = a + #q
+                    end
+                    K.viewer(#hits .. " matches for \"" .. q .. "\"", #hits > 0 and table.concat(hits, "\n\n") or "Not found on this page.", { font_size = 24 })
+                end)
             elseif i == 18 then
                 local saved = st:readSetting("saved") or {}
                 local items, sm = {}, nil
