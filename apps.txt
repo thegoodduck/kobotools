@@ -364,3 +364,9 @@ formula1|Formula 1|Latest race results, driver and constructor standings and the
 nwsalerts|US Weather Alerts|Active National Weather Service warnings and watches by state|Network
 bikeshare|Bike Share|Live bikes and free docks at nearby bike-share stations worldwide (CityBikes)|Network
 statuspage|Service Status|Is it down? Live status of GitHub, Cloudflare, Discord, Reddit, Dropbox and more|Network
+storybuilder|Story Builder|Write branching choose-your-own-adventure stories, then play them|Creative
+poetryforms|Poetry Forms|Guide to poetic forms: sonnet, villanelle, ghazal, sestina and more, with rhyme schemes|Creative
+syllables|Syllable Counter|Count syllables per line of a poem or lyric; spot metre at a glance|Creative
+colornames|Colour Names|Browse 140 named web colours as swatches and find the nearest name for any colour|Creative
+snowflake|Paper Snowflakes|Cut shapes into a folded paper wedge and unfold a unique 6-fold snowflake|Creative
+comic|Comic Strip|Make a three-panel comic: pick scenes, characters and type speech bubbles|Creative
