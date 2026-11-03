@@ -328,3 +328,8 @@ photofun|Photo Fun|Open a picture from the Kobo and apply colour effects: poster
 wordcloud|Word Cloud|Turn any text into a colourful word cloud sized by word frequency|Creative
 poemgen|Poem Generator|Random little poems from templates: nature, love, city and nonsense verse|Creative
 gradient|Gradient Maker|Create colour gradients (linear, radial, diagonal) and save them as wallpapers|Creative
+minigolf|Mini Golf|Turn-based mini golf: tap to aim and set power, ball path is traced. Endless holes|Games
+cannon|Cannon Duel|Turn-based artillery vs the computer: set angle and power, mind the wind|Games
+lander|Lunar Lander|Turn-based moon landing: choose thrust each second, land softly on the pad. Levels|Games
+qubic|Qubic|3-D tic-tac-toe on a 4x4x4 cube: four in a line through any layer or diagonal. vs CPU|Games
+ginrummy|Gin Rummy|Classic two-player Gin Rummy against the computer: melds, deadwood, knock and gin|Games
