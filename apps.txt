@@ -620,3 +620,8 @@ gofish|Go Fish|The classic card game against two computer players: ask for ranks
 oldmaid|Old Maid|Pair off your cards and pass them round: don't get stuck with the lonely Queen! Against two computer players|Games
 robotmaker|Robot Maker|Generate friendly robots from random parts — heads, antennas, eyes, arms and badges — in bright colours|Creative
 monstermaker|Monster Maker|Cute random monsters: blobby bodies, lots of eyes, horns, spots and silly names — tap for another|Creative
+solartilt|Solar Panel Tilt|Best panel angle for your latitude by season, sun height at noon, and a rough yearly energy estimate|Tools
+altitude|Altitude & Pressure|Convert between altitude and air pressure; boiling point of water and oxygen level at height|Tools
+horizon|Distance to Horizon|How far can you see from a height? And can you spot a lighthouse or mountain beyond the curve?|Tools
+stairs|Stair Calculator|Plan a staircase: number of steps, riser height, tread depth and stringer length from the total rise|Tools
+concrete|Concrete & Gravel|Volume for slabs, footings and post holes; bags of concrete, gravel tonnes and cost|Tools
