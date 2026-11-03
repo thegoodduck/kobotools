@@ -357,3 +357,10 @@ mindmap|Mind Map|Radial colour mind maps: a central topic with branches and sub-
 timeline|Project Timeline|Gantt-style timeline: tasks as colour bars across weeks, with progress|Productivity
 addingmachine|Adding Machine|Calculator with a paper tape: running totals you can review, edit and save|Productivity
 cashcounter|Cash Counter|Count banknotes and coins by denomination for a quick till or savings total|Productivity
+lyrics|Lyrics Finder|Look up song lyrics by artist and title (lyrics.ovh) and keep favourites|Network
+tvguide|TV Guide|Tonight's TV schedule by country and show search with summaries (TVmaze)|Network
+football|Football Scores|Recent results and upcoming fixtures for top football leagues (TheSportsDB)|Network
+formula1|Formula 1|Latest race results, driver and constructor standings and the season calendar|Network
+nwsalerts|US Weather Alerts|Active National Weather Service warnings and watches by state|Network
+bikeshare|Bike Share|Live bikes and free docks at nearby bike-share stations worldwide (CityBikes)|Network
+statuspage|Service Status|Is it down? Live status of GitHub, Cloudflare, Discord, Reddit, Dropbox and more|Network
