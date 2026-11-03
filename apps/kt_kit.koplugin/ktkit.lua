@@ -349,17 +349,28 @@ function K.layout(nrows)
 end
 
 -- coloured header band with title and an Exit ✕ box on the right
+-- perceived brightness 0..255 of a colour (RGB32 or grey cdata)
+function K.lum(c)
+    local ok, v = pcall(function() return 0.3 * c.r + 0.59 * c.g + 0.11 * c.b end)
+    if ok and v then return v end
+    ok, v = pcall(function() return c.a end)
+    return ok and tonumber(v) or 0
+end
 function K.header(L, title, color, on_exit, extra)
     return K.board(L.W, L.header, function(_, bb, x, y)
-        fill(bb, x, y, L.W, L.header, color or K.C.blue)
-        K.drawText(bb, title, math.floor(56 * L.u), x + L.header, y, L.W - 2 * L.header, L.header, WHITE, true)
+        local bg = color or K.C.blue
+        local light = K.lum(bg) > 175
+        local fg = light and BLACK or WHITE
+        local mark = light and BLACK or bg
+        fill(bb, x, y, L.W, L.header, bg)
+        K.drawText(bb, title, math.floor(56 * L.u), x + L.header, y, L.W - 2 * L.header, L.header, fg, true)
         local s = math.floor(L.header * 0.72)
         local bx, by = x + L.W - L.header + math.floor((L.header - s) / 2), y + math.floor((L.header - s) / 2)
         K.rrect(bb, bx, by, s, s, WHITE, math.floor(s / 5))
-        K.drawText(bb, "✕", math.floor(52 * L.u), bx, by, s, s, color or K.C.blue, true)
+        K.drawText(bb, "✕", math.floor(52 * L.u), bx, by, s, s, mark, true)
         if extra then
             K.rrect(bb, x + math.floor((L.header - s) / 2), by, s, s, WHITE, math.floor(s / 5))
-            K.drawText(bb, extra.text, math.floor(48 * L.u), x + math.floor((L.header - s) / 2), by, s, s, color or K.C.blue, true)
+            K.drawText(bb, extra.text, math.floor(48 * L.u), x + math.floor((L.header - s) / 2), by, s, s, mark, true)
         end
     end, function(_, tx)
         if tx > L.W - L.header * 1.2 then on_exit()
