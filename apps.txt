@@ -616,3 +616,5 @@ spacenews|Space News|Latest spaceflight and astronomy news from many outlets (Sp
 musiccharts|Music Charts|Today's top albums and tracks with colour cover art (Deezer), plus artist discographies (MusicBrainz)|Network
 tripbudget|Trip Budget|Travel spending in any currency, converted to your home currency, per day and by category in colour|Productivity
 teamclock|Team Clock|Local time for everyone on your team or family abroad, with day/night colours and working-hours overlap|Productivity
+gofish|Go Fish|The classic card game against two computer players: ask for ranks, collect books of four|Games
+oldmaid|Old Maid|Pair off your cards and pass them round: don't get stuck with the lonely Queen! Against two computer players|Games
