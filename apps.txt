@@ -594,3 +594,5 @@ gitcheat|Git Cheat Sheet|Offline git reference: everyday commands, branching, un
 constants|Physical Constants|SI prefixes and the key constants of physics and chemistry, with values and units|Tools
 greek|Greek Alphabet|All 24 Greek letters with names, pronunciation and where you meet them in maths and science|Tools
 wikifamily|Wiki Sister Sites|Wikivoyage travel guides, Wikibooks, Wikiquote, Wikisource texts and Wiktionary — search and read in Lite Web|Network
+postermaker|Poster Maker|Bold motivational or event posters: your headline over generated colour backgrounds and shapes|Creative
+artcalendar|Art Calendar|A wall-calendar page for any month: generated artwork on top, colour-coded weekends and today|Creative
