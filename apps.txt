@@ -646,3 +646,6 @@ guestlist|Guest List|Plan a party: invite guests, track RSVPs (yes / maybe / no)
 bracket|Tournament Bracket|Knock-out brackets for 4, 8 or 16 players or teams: tap winners and watch them advance to the final|Productivity
 emergencycard|Emergency Card|Your ICE (in case of emergency) info on one clear screen: contacts, blood type, allergies, medicines|Productivity
 practicelog|Practice Log|Minutes practised per day for an instrument, language or skill: streak, weekly totals and a colour chart|Productivity
+lettersround|Letters Round|Pick vowels and consonants to make nine letters, then find the longest word — the computer shows its best|Games
+higherlower|Higher or Lower|Guess whether the next card is higher or lower; build a streak and cash out before it breaks|Games
+shipcaptain|Ship, Captain & Crew|Dice game: roll for a 6 (ship), 5 (captain) and 4 (crew) in order, then score your cargo. 3 rolls|Games
