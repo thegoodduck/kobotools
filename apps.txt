@@ -649,3 +649,4 @@ practicelog|Practice Log|Minutes practised per day for an instrument, language o
 lettersround|Letters Round|Pick vowels and consonants to make nine letters, then find the longest word — the computer shows its best|Games
 higherlower|Higher or Lower|Guess whether the next card is higher or lower; build a streak and cash out before it breaks|Games
 shipcaptain|Ship, Captain & Crew|Dice game: roll for a 6 (ship), 5 (captain) and 4 (crew) in order, then score your cargo. 3 rolls|Games
+nhl|NHL Hockey|Latest NHL scores and the standings by division, with points drawn as colour bars|Network
