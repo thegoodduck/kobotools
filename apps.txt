@@ -528,3 +528,10 @@ greetcard|Greeting Cards|Make a colourful card for birthdays, thanks, holidays o
 zengarden|Zen Garden|Place rocks in raked sand and watch the ripples form around them. Calm, slow, saved automatically|Creative
 treegen|Fractal Trees|Grow recursive trees through the seasons: blossom, summer green, autumn gold, winter snow|Creative
 tessellations|Tessellations|Colourful tilings of the plane: triangles, hexagons, rhombille cubes, Cairo pentagons and more|Creative
+spinwheel|Spin the Wheel|A colourful decision wheel: add names or choices, spin, and it picks one at random|Tools
+timestable|Times Tables|A colour multiplication grid to 12×12: tap any square for the fact; quiz mode with streaks|Tools
+typescale|Type Scale|Preview a modular typographic scale (major third, golden ratio…) with real sizes in pt and px|Tools
+beaufort|Beaufort Scale|Wind force 0–12 explained: speeds in km/h, mph and knots, sea state and land signs, in colour|Tools
+firstaid|First Aid Guide|Offline quick reference for common emergencies: CPR, choking, bleeding, burns, stroke signs|Tools
+semaphore|Flag Semaphore|See any word spelled in flag semaphore: drawn signaller with red and yellow flags for each letter|Tools
+telltime|Tell the Time|Read the analogue clock and pick the right time. Levels: hours, half hours, quarters, 5 minutes, minutes|Games
