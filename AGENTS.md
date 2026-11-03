@@ -30,6 +30,19 @@ back to `kt-home`, and Exit there restarts Nickel. KOReader on device: v2026.07.
 4. Add one line to `apps.txt`: `<name>|<Menu Label>|<one-line description>|<category>`
    (category: Games, Tools, Productivity, Network, Creative). Do not edit other agents' lines.
 
+## Shared colour kit (`apps/kt_kit.koplugin/ktkit.lua`)
+New apps build on it: `local K = require("ktkit")` inside the app function. Read its section
+headers for the API: `K.game` (header band + board + button rows), `K.menu`, `K.records` (CRUD
+list), `K.calcApp` (inputs → results), `K.reference`, `K.feedApp`, `K.drawpad` (freehand canvas),
+`K.fetch`/`K.getJSON`/`K.work`, `K.location`, `K.web(url)` (opens Lite Web), charts, `K.C` palette.
+Its `main.lua` also colour-themes title bars and plain buttons whenever `KT_APP` is set.
+Colour gotchas:
+- KOReader's `bb:paintRect`/`paintCircle`/`TextWidget` turn RGB into grey; draw colour with
+  `K.fill`, `K.circle`, `K.rrect`, `K.drawText` (or `K.ColorText`).
+- Colours are cdata with an `__eq` metamethod: test them with `type(c) == "nil"` /
+  `type(c) ~= "boolean"`, since `c == nil` or `c ~= false` raises an error.
+- Emoji (U+1F000+) render as boxes in KOReader fonts; use BMP symbols (★ ♥ ☀ ✓ ▶).
+
 ## E-ink UI rules
 - Full-screen app: a `FrameContainer`/`CenterContainer` sized `Screen:getSize()`, shown with
   `UIManager:show(widget)`; refresh with `UIManager:setDirty(widget, "ui")` (partial) and use
