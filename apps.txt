@@ -596,3 +596,6 @@ greek|Greek Alphabet|All 24 Greek letters with names, pronunciation and where yo
 wikifamily|Wiki Sister Sites|Wikivoyage travel guides, Wikibooks, Wikiquote, Wikisource texts and Wiktionary — search and read in Lite Web|Network
 postermaker|Poster Maker|Bold motivational or event posters: your headline over generated colour backgrounds and shapes|Creative
 artcalendar|Art Calendar|A wall-calendar page for any month: generated artwork on top, colour-coded weekends and today|Creative
+towers|Tower Defence|Turn-based tower defence: place towers beside the path, start a wave and see who gets through. 10 waves|Games
+stroop|Stroop Test|Colour words printed in the wrong ink: tap the INK colour, not the word. Fast, fun, harder each level|Games
+digitspan|Digit Span|How many digits can you hold in mind? Memorise the number, then type it back. Grows with each success|Games
