@@ -632,3 +632,5 @@ yeargrid|Year in Pixels|One coloured square per day for the whole year: rate eac
 sleepdebt|Sleep Debt|Log hours slept each night; see your sleep debt against your need over the last two weeks|Productivity
 ratioscale|Ratio Scaler|Scale any ratio or recipe quantity: a : b = c : ?, aspect sizes, map scales and mixing ratios|Tools
 fractionbars|Fraction Bars|See fractions as coloured bars: compare, add and find equivalents — great for learning|Tools
+naturesightings|Nature Sightings|The latest research-grade wildlife and plant sightings worldwide from iNaturalist, as colour photos|Network
+nobelprizes|Nobel Prizes|Nobel laureates by year and category with their prize motivations, colour-coded by field|Network
