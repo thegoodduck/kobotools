@@ -523,3 +523,8 @@ kuromasu|Kuromasu|Place black cells so each number sees exactly that many cells 
 memorygrid|Memory Grid|Memorise the lit squares before they vanish, then tap them all. More squares every level|Games
 oddshade|Odd Shade Out|Spot the one tile that's a slightly different colour. Shades get closer and grids bigger every level|Games
 huepuzzle|Hue Puzzle|Restore a beautiful colour gradient by swapping tiles; dotted tiles are fixed. Bigger grids each level|Games
+bookcover|Book Cover Maker|Design a book cover from your title and author: generated layouts, shapes and colour schemes|Creative
+greetcard|Greeting Cards|Make a colourful card for birthdays, thanks, holidays or love: borders, motifs and your message|Creative
+zengarden|Zen Garden|Place rocks in raked sand and watch the ripples form around them. Calm, slow, saved automatically|Creative
+treegen|Fractal Trees|Grow recursive trees through the seasons: blossom, summer green, autumn gold, winter snow|Creative
+tessellations|Tessellations|Colourful tilings of the plane: triangles, hexagons, rhombille cubes, Cairo pentagons and more|Creative
