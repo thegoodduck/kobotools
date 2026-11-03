@@ -573,3 +573,6 @@ ridgelines|Ridgelines|Stacked mountain-like ridgelines from random signals, the 
 spots|Spot Paintings|Grids of perfectly random coloured spots, gallery style: no colour repeats in a row or column|Creative
 hebcal|Jewish Calendar|Upcoming Jewish holidays, Rosh Chodesh, fast days and the Hebrew date, colour-coded (Hebcal)|Network
 chessdaily|Chess Daily Puzzle|Today's chess puzzle from Chess.com drawn on a colour board: find the best move, then reveal|Network
+farm|Little Farm|Plant, water and harvest crops day by day; sell at market, buy more fields and beat your best season|Games
+fishing|Fishing|Cast your line at different depths and times of day; catch 20 kinds of colourful fish for your logbook|Games
+pocketpet|Pocket Pet|A little creature that lives in your Kobo: feed it, play, clean and let it sleep. It grows over real days|Games
