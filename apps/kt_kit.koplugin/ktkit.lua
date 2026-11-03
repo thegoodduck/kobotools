@@ -922,8 +922,8 @@ function K.bars(bb, x, y, w, h, vals, colors, fmt)
     K.fill(bb, x, y + h - lab, w, 2, K.BLACK)
 end
 -- line chart of numbers (pts = list of numbers), with min/max labels
-function K.lineChart(bb, x, y, w, h, pts, color, fmt)
-    K.box(bb, x, y, w, h, K.WHITE, K.GRAY, 2)
+function K.lineChart(bb, x, y, w, h, pts, color, fmt, nobg)
+    if nobg then K.border(bb, x, y, w, h, 2, K.GRAY) else K.box(bb, x, y, w, h, K.WHITE, K.GRAY, 2) end
     if #pts < 1 then K.drawText(bb, "No data yet", 32, x, y, w, h, K.GRAY) return end
     local mn, mx = math.huge, -math.huge
     for _, v in ipairs(pts) do mn = math.min(mn, v); mx = math.max(mx, v) end

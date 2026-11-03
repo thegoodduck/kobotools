@@ -398,3 +398,4 @@ babylog|Baby Log|Track feeds, sleeps and nappies with times and daily totals|Pro
 garden|Garden Planner|When to sow, plant out and harvest each crop, as a colour month calendar|Productivity
 quotebook|Quote Book|Save memorable quotes from your reading with book, author and page; browse at random|Productivity
 readchallenge|Reading Challenge|Yearly book goal with a colour shelf of finished books and pace tracking|Productivity
+weathercharts|Weather Charts|Colour forecast: drawn weather icons, 48-hour temperature curve, rain bars and 7 days|Network
