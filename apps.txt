@@ -650,3 +650,5 @@ lettersround|Letters Round|Pick vowels and consonants to make nine letters, then
 higherlower|Higher or Lower|Guess whether the next card is higher or lower; build a streak and cash out before it breaks|Games
 shipcaptain|Ship, Captain & Crew|Dice game: roll for a 6 (ship), 5 (captain) and 4 (crew) in order, then score your cargo. 3 rolls|Games
 nhl|NHL Hockey|Latest NHL scores and the standings by division, with points drawn as colour bars|Network
+neonsign|Neon Signs|Type a word and see it as a glowing neon sign on a brick wall, in pink, blue, green or warm white|Creative
+japanesepatterns|Japanese Patterns|Traditional wagara patterns — seigaiha waves, asanoha hemp leaf, shippo circles, ichimatsu checks — in colour|Creative
