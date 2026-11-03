@@ -636,7 +636,8 @@ function K.work(text, fn, done)
         local msg = InfoMessage:new{ text = text or "Loading…" }
         UIManager:show(msg)
         UIManager:forceRePaint()
-        local ok, a, b = pcall(fn)
+        local res = (function(...) return { n = select("#", ...), ... } end)(pcall(fn))
+        local ok, a = res[1], res[2]
         UIManager:close(msg)
         UIManager:forceRePaint()
         if not ok then
@@ -645,7 +646,7 @@ function K.work(text, fn, done)
             return
         end
         if done then
-            local ok2, err = pcall(done, a, b)
+            local ok2, err = pcall(done, unpack(res, 2, math.max(2, res.n)))
             if not ok2 then logger.err("ktkit done:", err); K.info("Error: " .. tostring(err), 5) end
         end
     end

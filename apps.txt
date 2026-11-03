@@ -433,3 +433,10 @@ bloodpressure|Blood Pressure|Log readings with colour categories (normal to cris
 phrasebook|Phrasebook|Essential travel phrases in Spanish, French, German, Italian and Portuguese, with pronunciation|Productivity
 fiveyear|Five-Year Journal|One line a day; see what you wrote on this date in previous years, in colour by year|Productivity
 dayssince|Days Since|Colourful counters for the last time you did something: watered plants, called home, changed filters|Productivity
+climatestripes|Climate Stripes|Warming stripes for your own town: yearly temperatures since 1940 as colour bands (Open-Meteo)|Network
+gridmix|UK Grid Mix|Where Great Britain's electricity comes from right now, with carbon intensity through the day|Network
+petpics|Dogs & Cats|Endless photos of dogs by breed and random cats, in full colour|Network
+prayertimes|Prayer Times|Daily Islamic prayer times for your location with the next prayer highlighted (Aladhan)|Network
+elevation|Elevation Profile|Terrain height between any two places drawn as a colour profile, plus the height of any town|Network
+breweries|Breweries|Find breweries, brewpubs and taprooms in any city worldwide (Open Brewery DB)|Network
+postcodes|Postcodes|Look up places by postal or ZIP code in 60 countries, or find a town's codes (Zippopotam)|Network
