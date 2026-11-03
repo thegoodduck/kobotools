@@ -582,3 +582,6 @@ coffee|Coffee Ratios|Brew ratios for pour-over, French press, AeroPress, espress
 gearing|Bike Gearing|Gear inches and speed for every chainring and cog combination, as a colour heat map|Tools
 boredideas|Bored? Ideas|Random things to do — by type, cost and group size — plus a dose of random advice, on colour cards|Network
 colorschemes|Colour Schemes|Generate harmonious palettes from any colour — analogic, complementary, triad, monochrome — with names|Network
+plasma|Plasma Clouds|Diamond-square fractal clouds in psychedelic or natural palettes; every one is different|Creative
+interference|Wave Interference|Ripples from two or three sources overlap into bright and dark bands; tap to move a source|Creative
+attractors|Strange Attractors|Chaotic Clifford and De Jong attractors: millions of iterations become delicate colour veils|Creative
