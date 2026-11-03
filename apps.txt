@@ -349,3 +349,11 @@ battery|Battery History|Log and chart your Kobo's battery level each time you ch
 unicode|Unicode Browser|Browse symbols, arrows, maths, box drawing and alphabets; see codepoints and UTF-8|Tools
 ulam|Ulam Spiral|Prime numbers on a number spiral reveal surprising diagonal patterns, in colour|Creative
 lissajous|Lissajous|Draw Lissajous and rose curves with adjustable ratios, layered in colour|Creative
+today|Today|Dashboard of your day: birthdays, bills, plants, routines, exams and plans from your other apps|Productivity
+quittracker|Quit Tracker|Days since you quit a habit, money saved and milestones, for several habits|Productivity
+chaincal|Chain Calendar|Don't break the chain: mark each day you did your habit and grow a colour streak|Productivity
+meetingplanner|Meeting Planner|Compare working hours across cities to find a good meeting time (enter UTC offsets)|Productivity
+mindmap|Mind Map|Radial colour mind maps: a central topic with branches and sub-ideas|Productivity
+timeline|Project Timeline|Gantt-style timeline: tasks as colour bars across weeks, with progress|Productivity
+addingmachine|Adding Machine|Calculator with a paper tape: running totals you can review, edit and save|Productivity
+cashcounter|Cash Counter|Count banknotes and coins by denomination for a quick till or savings total|Productivity
