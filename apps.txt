@@ -370,3 +370,8 @@ syllables|Syllable Counter|Count syllables per line of a poem or lyric; spot met
 colornames|Colour Names|Browse 140 named web colours as swatches and find the nearest name for any colour|Creative
 snowflake|Paper Snowflakes|Cut shapes into a folded paper wedge and unfold a unique 6-fold snowflake|Creative
 comic|Comic Strip|Make a three-panel comic: pick scenes, characters and type speech bubbles|Creative
+blockdrop|Block Drop|Turn-based falling blocks: every move drops the piece a step. Clear lines, levels speed up|Games
+killersudoku|Killer Sudoku|Sudoku with no starting digits: dashed cages show sums. Generated, three sizes|Games
+shikaku|Shikaku|Divide the grid into rectangles: each holds one number equal to its area. Levels|Games
+minotaur|Minotaur Maze|Escape the maze: the Minotaur takes two steps toward you for each of yours. Levels|Games
+spotdiff|Spot the Difference|Find the 5 differences between two colourful generated pictures. Endless levels|Games
