@@ -543,3 +543,8 @@ rfcreader|RFC Reader|Read internet standards (RFCs) as plain text: HTTP, TCP, em
 calculation|Calculation|Patience of arithmetic: build four foundations by ones, twos, threes and fours up to King|Games
 castle|Beleaguered Castle|Open solitaire: every card is face up; move cards between rows to build the four foundations|Games
 clocksol|Clock Patience|The classic luck patience: cards dealt round a clock face; turn them up and see if the Kings come last|Games
+recipecost|Recipe Cost|What does a dish really cost? Ingredients by pack price and amount used, per serving|Productivity
+moveplanner|Move Planner|Moving house? A week-by-week checklist counting down to moving day, with colour progress|Productivity
+babynames|Baby Names|Shortlist names together: each partner rates them, and the list ranks your shared favourites|Productivity
+speakingtime|Speaking Time|Track who's talking in a meeting: tap a person when they start; colour bars show the share of airtime|Productivity
+turntimer|Turn Timer|Board-game turn timer for up to 6 players: tap to pass the turn; each player's total time in colour|Productivity
