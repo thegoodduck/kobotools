@@ -570,10 +570,11 @@ _G.KT_APPS.kenken = function(on_close)
             local r, c = math.floor((i - 1) / n), (i - 1) % n
             local cx, cy = x0 + c * cellsz, y0 + r * cellsz
             local isbad = bad[i]
+            local KK = package.loaded["ktkit"]
             if isbad then
-                bb:paintRect(cx, cy, cellsz, cellsz, GRAY_9)
+                if KK then KK.fill(bb, cx, cy, cellsz, cellsz, KK.C.lred) else bb:paintRect(cx, cy, cellsz, cellsz, GRAY_9) end
             elseif i == sel then
-                bb:paintRect(cx, cy, cellsz, cellsz, GRAY_D)
+                if KK then KK.fill(bb, cx, cy, cellsz, cellsz, KK.C.lyellow) else bb:paintRect(cx, cy, cellsz, cellsz, GRAY_D) end
             end
             if val[i] > 0 then
                 K.drawText(bb, tostring(val[i]), fs, cx, cy + math.floor(cellsz * 0.10), cellsz, cellsz, isbad, true)

@@ -271,8 +271,9 @@ function Pipes:drawGame(bb)
     else
         status = "Moves " .. self.moves .. "    Linked " .. cnt .. "/" .. (n * n) .. (best and ("    Best " .. best) or "")
     end
-    K.text(bb, "PIPES", self.W / 2, 62, 56, { bold = true })
-    bb:paintRect(40, 105, self.W - 80, 4, K.BLACK)
+    local KK = package.loaded["ktkit"]
+    if KK then KK.fill(bb, 0, 0, self.W, 118, KK.C.teal); K.text(bb, "PIPES", self.W / 2, 58, 56, { bold = true, color = K.WHITE })
+    else K.text(bb, "PIPES", self.W / 2, 62, 56, { bold = true }); bb:paintRect(40, 105, self.W - 80, 4, K.BLACK) end
     K.text(bb, status, self.W / 2, 148, 40, {})
     local cell = math.floor(960 / n)
     local size = cell * n
@@ -290,11 +291,12 @@ function Pipes:drawGame(bb)
         local cx, cy = x + hc, y + hc
         bb:paintBorder(x + 1, y + 1, cell - 2, cell - 2, 2, Blitbuffer.COLOR_GRAY_D, 0)
         local h = math.floor(th / 2)
-        if m >= 8 then bb:paintRect(x, cy - h, hc, th, col) end
-        if m % 8 >= 4 then bb:paintRect(cx - h, cy, th, cell - hc, col) end
-        if m % 4 >= 2 then bb:paintRect(cx, cy - h, cell - hc, th, col) end
-        if m % 2 >= 1 then bb:paintRect(cx - h, y, th, hc, col) end
-        bb:paintRect(cx - h, cy - h, th, th, col)
+        local R = KK and function(a, b2, c2, d) KK.fill(bb, a, b2, c2, d, on and KK.C.blue or KK.LIGHT) end or function(a, b2, c2, d) bb:paintRect(a, b2, c2, d, col) end
+        if m >= 8 then R(x, cy - h, hc, th) end
+        if m % 8 >= 4 then R(cx - h, cy, th, cell - hc) end
+        if m % 4 >= 2 then R(cx, cy - h, cell - hc, th) end
+        if m % 2 >= 1 then R(cx - h, y, th, hc) end
+        R(cx - h, cy - h, th, th)
         -- dead-end cap
         local bitsn = (m % 2) + (math.floor(m / 2) % 2) + (math.floor(m / 4) % 2) + (math.floor(m / 8) % 2)
         if bitsn == 1 then

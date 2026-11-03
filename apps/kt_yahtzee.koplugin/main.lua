@@ -409,7 +409,8 @@ _G.KT_APPS.yahtzee = function(on_close)
         local v = vals[i]
         local isHeld = held[i]
         local radius = math.floor(18 * L.u)
-        bb:paintRoundedRect(x, y, DIE, DIE, isHeld and BLACK or WHITE, radius)
+        local KK = package.loaded["ktkit"]
+        if KK then KK.rrect(bb, x, y, DIE, DIE, isHeld and KK.C.red or WHITE, radius) else bb:paintRoundedRect(x, y, DIE, DIE, isHeld and BLACK or WHITE, radius) end
         bb:paintBorder(x, y, DIE, DIE, math.floor(5 * L.u), BLACK, radius)
         if v == 0 then
             K.drawText(bb, "?", 60, x, y, DIE, DIE, false, true)
@@ -419,7 +420,8 @@ _G.KT_APPS.yahtzee = function(on_close)
         local pr = math.floor(DIE * 0.085)
         for _, p in ipairs(PIPS[v]) do
             local r, c = math.floor((p - 1) / 3), (p - 1) % 3
-            bb:paintCircle(x + math.floor(DIE * PIP_X[c + 1]), y + math.floor(DIE * PIP_X[r + 1]), pr, fg)
+            if KK then KK.circle(bb, x + math.floor(DIE * PIP_X[c + 1]), y + math.floor(DIE * PIP_X[r + 1]), pr, isHeld and WHITE or KK.C.navy)
+            else bb:paintCircle(x + math.floor(DIE * PIP_X[c + 1]), y + math.floor(DIE * PIP_X[r + 1]), pr, fg) end
         end
     end
 

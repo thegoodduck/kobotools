@@ -294,7 +294,9 @@ _G.KT_APPS.life = function(on_close)
         for r = 0, ROWS - 1 do
             for c = 0, COLS - 1 do
                 local cx, cy = x + OX + c * CS, y + r * CS
-                bb:paintRect(cx + 1, cy + 1, CS - 2, CS - 2, G[idx(c, r)] == 1 and BLACK or WHITE)
+                local KK = package.loaded["ktkit"]
+                if KK and G[idx(c, r)] == 1 then KK.fill(bb, cx + 1, cy + 1, CS - 2, CS - 2, KK.SEQ[(c + r) % 6 + 1])
+                else bb:paintRect(cx + 1, cy + 1, CS - 2, CS - 2, G[idx(c, r)] == 1 and BLACK or WHITE) end
             end
         end
     end

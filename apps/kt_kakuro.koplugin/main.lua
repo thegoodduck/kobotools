@@ -631,13 +631,15 @@ _G.KT_APPS.kakuro = function(on_close)
             local i = r * M + c + 1
             local cx, cy = x0 + c * cellsz, y0 + r * cellsz
             if white[i] == 1 then
-                if bad[i] then bb:paintRect(cx, cy, cellsz, cellsz, GRAY_9)
-                elseif i == sel then bb:paintRect(cx, cy, cellsz, cellsz, GRAY_D) end
+                local KK = package.loaded["ktkit"]
+                if bad[i] then if KK then KK.fill(bb, cx, cy, cellsz, cellsz, KK.C.lred) else bb:paintRect(cx, cy, cellsz, cellsz, GRAY_9) end
+                elseif i == sel then if KK then KK.fill(bb, cx, cy, cellsz, cellsz, KK.C.lyellow) else bb:paintRect(cx, cy, cellsz, cellsz, GRAY_D) end end
                 if val[i] > 0 then
                     K.drawText(bb, tostring(val[i]), fs, cx, cy, cellsz, cellsz, bad[i] and true or false, true)
                 end
             else
-                bb:paintRect(cx, cy, cellsz, cellsz, BLACK)
+                local KK = package.loaded["ktkit"]
+                if KK then KK.fill(bb, cx, cy, cellsz, cellsz, KK.C.navy) else bb:paintRect(cx, cy, cellsz, cellsz, BLACK) end
                 local a, d = clueH[i], clueV[i]
                 if a or d then
                     K.line(bb, cx, cy, cx + cellsz, cy + cellsz, 2, WHITE)

@@ -536,7 +536,8 @@ _G.KT_APPS.mancala = function(on_close)
                 local mine = (not over) and (i > lo and i <= lo + 6) and n > 0
                     and not (mode == "ai" and turn == 2)
                 bb:paintCircle(cx, cy, R, BLACK, R)
-                bb:paintCircle(cx, cy, R - 4, mine and WHITE or GRAY_E, R - 4)
+                local KK = package.loaded["ktkit"]
+                if KK then KK.circle(bb, cx, cy, R - 4, mine and KK.C.lyellow or KK.C.wood) else bb:paintCircle(cx, cy, R - 4, mine and WHITE or GRAY_E, R - 4) end
                 if i == last then
                     bb:paintCircle(cx, cy, R - 8, BLACK, 4)
                 end

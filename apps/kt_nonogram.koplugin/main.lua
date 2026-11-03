@@ -376,7 +376,9 @@ function NG:drawPlay(bb)
     for y = 1, n do for x = 1, n do
         local v = self:cell(x, y)
         local cx, cy = gx + (x - 1) * cell, gy + (y - 1) * cell
-        if v == 1 then bb:paintRect(cx + 5, cy + 5, cell - 9, cell - 9, K.BLACK)
+        local KK = package.loaded["ktkit"]
+        if v == 1 and KK then KK.fill(bb, cx + 5, cy + 5, cell - 9, cell - 9, KK.C.navy)
+        elseif v == 1 then bb:paintRect(cx + 5, cy + 5, cell - 9, cell - 9, K.BLACK)
         elseif v == 2 then
             local m = math.floor(cell * 0.28)
             K.line(bb, cx + m, cy + m, cx + cell - m, cy + cell - m, 5, K.G1)

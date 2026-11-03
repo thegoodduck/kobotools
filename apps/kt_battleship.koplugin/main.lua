@@ -444,7 +444,8 @@ _G.KT_APPS.battleship = function(on_close)
 
     local function drawMark(bb, cx, cy, cell, v, on_ship)
         if v == 1 then
-            bb:paintCircle(cx, cy, math.floor(cell * 0.12), Blitbuffer.COLOR_GRAY_5)
+            local KK = package.loaded["ktkit"]
+            if KK then KK.circle(bb, cx, cy, math.floor(cell * 0.12), KK.C.blue) else bb:paintCircle(cx, cy, math.floor(cell * 0.12), Blitbuffer.COLOR_GRAY_5) end
         elseif v == 2 then
             local d = math.floor(cell * 0.28)
             local t = math.max(4, math.floor(cell * 0.12))
@@ -464,7 +465,9 @@ _G.KT_APPS.battleship = function(on_close)
                 for _, i in ipairs(sh.cells) do sunk_en[i] = true end
             elseif over then
                 for _, i in ipairs(sh.cells) do
-                    bb:paintRect(gx + (colOf(i) - 1) * tc + 5, gy + (rowOf(i) - 1) * tc + 5, tc - 9, tc - 9, Blitbuffer.COLOR_GRAY_D)
+                    local KK = package.loaded["ktkit"]
+                    if KK then KK.fill(bb, gx + (colOf(i) - 1) * tc + 5, gy + (rowOf(i) - 1) * tc + 5, tc - 9, tc - 9, KK.C.lorange)
+                    else bb:paintRect(gx + (colOf(i) - 1) * tc + 5, gy + (rowOf(i) - 1) * tc + 5, tc - 9, tc - 9, Blitbuffer.COLOR_GRAY_D) end
                 end
             end
         end
@@ -489,7 +492,9 @@ _G.KT_APPS.battleship = function(on_close)
             local sunk = isSunk(sh, me_shots)
             for _, i in ipairs(sh.cells) do
                 local px, py = ox + (colOf(i) - 1) * sc, oy + (rowOf(i) - 1) * sc
-                bb:paintRect(px + 2, py + 2, sc - 3, sc - 3, sunk and BLACK or Blitbuffer.COLOR_GRAY_9)
+                local KK = package.loaded["ktkit"]
+                if KK then KK.fill(bb, px + 2, py + 2, sc - 3, sc - 3, sunk and KK.C.red or KK.C.navy)
+                else bb:paintRect(px + 2, py + 2, sc - 3, sc - 3, sunk and BLACK or Blitbuffer.COLOR_GRAY_9) end
             end
         end
         for i = 1, N * N do
