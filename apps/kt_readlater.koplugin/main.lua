@@ -13,12 +13,15 @@ _G.KT_APPS.readlater = function(on_close)
     local InfoMessage = require("ui/widget/infomessage")
 
     local function isDir(p) return lfs.attributes(p, "mode") == "directory" end
-    local dir
-    if isDir("/mnt/onboard") then
-        dir = "/mnt/onboard/ReadLater"
-        if not isDir(dir) then lfs.mkdir(dir) end
-    else
-        dir = KT.dataDir("readlater")
+    -- Articles live in the hidden app-data folder so Nickel doesn't import the .html files into
+    -- the Kobo library. Articles saved by older versions in /mnt/onboard/ReadLater are moved over.
+    local dir = KT.dataDir("readlater")
+    local old = "/mnt/onboard/ReadLater"
+    if isDir(old) then
+        for f in lfs.dir(old) do
+            if f ~= "." and f ~= ".." then os.rename(old .. "/" .. f, dir .. "/" .. f) end
+        end
+        lfs.rmdir(old)
     end
 
     local page = 1
