@@ -548,3 +548,6 @@ moveplanner|Move Planner|Moving house? A week-by-week checklist counting down to
 babynames|Baby Names|Shortlist names together: each partner rates them, and the list ranks your shared favourites|Productivity
 speakingtime|Speaking Time|Track who's talking in a meeting: tap a person when they start; colour bars show the share of airtime|Productivity
 turntimer|Turn Timer|Board-game turn timer for up to 6 players: tap to pass the turn; each player's total time in colour|Productivity
+wikitop|Wikipedia Top Reads|The most-read Wikipedia articles yesterday, as a colour chart; tap one to read it|Network
+globaltemp|Global Temperature|Earth's yearly temperature since 1880 compared with the 20th-century average, from NOAA|Network
+keeling|Keeling Curve|Carbon dioxide in the air at Mauna Loa since 1958, month by month, with the seasonal wiggle|Network
