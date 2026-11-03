@@ -512,3 +512,9 @@ jobhunt|Job Hunt|Track job applications through stages — applied, interview, o
 lifewheel|Life Wheel|Rate eight areas of life from 1 to 10 and see your balance as a colourful wheel; track it monthly|Productivity
 timebudget|Time Budget|Plan your 168-hour week: sleep, work, family, exercise… as a colour pie with hours left over|Productivity
 shifts|Shift Calendar|Repeating shift patterns (e.g. 4 on 4 off, days/nights) shown on a colour month calendar|Productivity
+rangoli|Rangoli|Draw symmetric rangoli designs on a dot grid: every line is mirrored eight ways, then fill with colour|Creative
+spinart|Spin Art|Drop paint on a spinning card: each tap flings a colour spiral outwards, like the fairground classic|Creative
+pointillism|Pointillism|Generated scenes painted Seurat-style in thousands of coloured dots; choose the dot size|Creative
+guilloche|Guilloche|Intricate banknote-style rosettes from overlapping parametric curves, in up to three colours|Creative
+spritegen|Sprite Generator|Endless symmetric pixel-art creatures and spaceships, generated in colourful sheets|Creative
+kilim|Kilim Rugs|Generative woven-rug patterns: mirrored diamond and hook motifs in rich, warm colours|Creative
