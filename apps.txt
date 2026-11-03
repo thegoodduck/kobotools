@@ -600,3 +600,6 @@ stroop|Stroop Test|Colour words printed in the wrong ink: tap the INK colour, no
 digitspan|Digit Span|How many digits can you hold in mind? Memorise the number, then type it back. Grows with each success|Games
 quakemap|Earthquake Map|This week's earthquakes on a colour world map: circle size and colour by magnitude (USGS)|Network
 worldweather|World Weather Map|Current temperatures in 40 world cities on a colour map, from Open-Meteo, warm red to icy blue|Network
+pricebook|Price Book|Track what everyday items cost at each store over time; charts show the trend and the cheapest shop|Productivity
+meters|Meter Readings|Log electricity, gas and water meter readings; see daily use and costs as colour charts|Productivity
+liftlog|Lift Log|Strength training log: sets of weight × reps per exercise, estimated one-rep max and progress charts|Productivity
