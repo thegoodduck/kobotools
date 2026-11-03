@@ -634,3 +634,5 @@ ratioscale|Ratio Scaler|Scale any ratio or recipe quantity: a : b = c : ?, aspec
 fractionbars|Fraction Bars|See fractions as coloured bars: compare, add and find equivalents — great for learning|Tools
 naturesightings|Nature Sightings|The latest research-grade wildlife and plant sightings worldwide from iNaturalist, as colour photos|Network
 nobelprizes|Nobel Prizes|Nobel laureates by year and category with their prize motivations, colour-coded by field|Network
+isolation|Isolation|Move like a king; every square you leave crumbles away. Trap the computer before it traps you. 3 levels|Games
+domineering|Domineering|Place dominoes on the board — you vertical, the computer horizontal. Whoever can't place one loses|Games
