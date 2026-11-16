@@ -27,10 +27,12 @@ Chromium, shown as a screenshot full screen; taps/swipes are mapped back to mous
 
 ## chromium.sh
 Needs fd 3 (DevTools commands in) and fd 4 (responses out) from the parent. Sets `HOME`, `TMPDIR`, cache and profile under
-`/tmp/kt-chromium` (tmpfs; no `/dev/shm` needed -> `--disable-dev-shm-usage`), `LD_LIBRARY_PATH` to the bundle only,
+`/tmp/kt-chromium` (tmpfs; no `/dev/shm` needed -> `--disable-dev-shm-usage`), `LD_LIBRARY_PATH` to the bundle only
+and **only for the Chromium process** (exported for the whole script, the Kobo's busybox `sed`/`grep`/`cat` load the bundle's
+glibc 2.41 and die with "GLIBC_2.35 not found": empty fonts.conf, blanked resolv.conf),
 `FONTCONFIG_FILE` (generated from `fonts.conf.in`), no dbus. stdout/stderr go to `/tmp/kt-chromium/chromium.log`.
 DNS: if `/etc/resolv.conf` has no `nameserver` (or `CHROMIUM_DNS=always`) `1.1.1.1`/`8.8.8.8` are prepended and the original
-restored on exit (`CHROMIUM_DNS=never` disables). Env knobs: `CHROMIUM_MULTI=1`, `CHROMIUM_JS_HEAP` (MB, default 160),
+restored on exit (`CHROMIUM_DNS=never` disables). Env knobs: `CHROMIUM_MULTI=1`, `CHROMIUM_JS_HEAP` (MB, default 160), `CHROMIUM_OOM_ADJ` (default 1000; kt_youtube uses 500 so its workers die first),
 `CHROMIUM_EXTRA_FLAGS`, `CHROMIUM_DIR/TMP/BIN/RUNNER/RESOLV` (testing).
 
 Key flags: `--single-process --no-zygote --no-sandbox` (one process ~ least RAM; sandbox needs user namespaces the 4.9 kernel lacks),

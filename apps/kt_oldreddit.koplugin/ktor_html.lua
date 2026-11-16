@@ -168,6 +168,11 @@ local function parsePost(tag, body)
     if th then p.thumb = (th:find("^//") and "https:" or "") .. U(th) end
     p.likes = voteState(body)
     if p.url and p.url:find("^/") then p.url = "https://old.reddit.com" .. p.url end
+    local kind = tag:match("data%-kind=['\"](%w+)")
+    local u = p.url or ""
+    if p.gallery then p.media = "gallery"
+    elseif kind == "video" or (p.domain or ""):find("v%.redd%.it") then p.media = "video"
+    elseif u:find("i%.redd%.it/") or u:find("i%.imgur%.com/.+%.%a+$") or u:lower():find("%.jpe?g$") or u:lower():find("%.png$") then p.media = "image" end
     return p
 end
 
@@ -219,6 +224,31 @@ local function collectImages(seg, out, seen)
     end
 end
 
+-- best signed preview URL for one image id: the widest one up to 1200 px (screen-sized, light on
+-- memory), else the smallest larger one. Covers preview.redd.it and external-preview.redd.it.
+local function bestPreview(seg, id)
+    if not id or id == "" then return nil end
+    local esc = id:gsub("[%p]", "%%%0")
+    local function pick(allow_crop)
+        local best, bw, over, ow
+        for _, host in ipairs({ "preview", "external%-preview" }) do
+            for u in seg:gmatch("https://" .. host .. "%.redd%.it/" .. esc .. "%.%a+%?[^\"%s<>']+") do
+                u = U(u)
+                if allow_crop or not u:find("crop=", 1, true) then
+                    local w = tonumber(u:match("[?&]width=(%d+)") or "") or 0
+                    if w <= 1200 then
+                        if not bw or w > bw then best, bw = u, w end
+                    elseif not ow or w < ow then over, ow = u, w end
+                end
+            end
+        end
+        if best and bw >= 400 then return best end
+        return over or best
+    end
+    return pick(false) or pick(true)
+end
+P.bestPreview = bestPreview
+
 -- ------------------------------------------------------------------ comments
 function P.thread(html)
     local res = { comments = {}, session = P.session(html) }
@@ -235,16 +265,26 @@ function P.thread(html)
                 p.selftext = P.text(inner, p.links)
             end
         end
+        -- media comes only from the post itself, never from the comments below it
+        local post_area = html:sub(1, (html:find('<div class="commentarea"', 1, true) or #html) - 1)
         p.images = {}
         local seen = {}
-        if p.url and (p.url:find("i%.redd%.it/") or p.url:find("i%.imgur%.com/.+%.%a+$")) then
-            seen[p.url:match("^[^?]+")] = true
-            p.images[1] = p.url
+        local function add(u) if u and not seen[u:match("^[^?]+")] then seen[u:match("^[^?]+")] = true; p.images[#p.images + 1] = u end end
+        if p.media == "gallery" then
+            for id in (post_area:match('data%-media%-ids="([^"]+)"') or ""):gmatch("[%w_%-]+") do add(bestPreview(post_area, id)) end
+        elseif p.media == "image" then
+            local id = (p.url or ""):match("i%.redd%.it/([%w_%-]+)%.")
+            add(bestPreview(post_area, id) or p.url)
+        elseif p.media == "video" then
+            p.video = { hls = post_area:match('data%-hls%-url="([^"]+)"'), mp4 = post_area:match('data%-seek%-preview%-url="([^"]+)"') }
+            if p.video.hls then p.video.hls = U(p.video.hls) end
+            local tid = (p.thumb or ""):match("redd%.it/([%w_%-]+)%.")
+            p.poster = bestPreview(post_area, tid) or p.thumb
         end
-        collectImages(lt.inner, p.images, seen)
-        -- galleries / previews are rendered in the media preview block of the comments page
-        local mp = html:find('class="media%-preview', 1)
-        if mp then collectImages(html:sub(mp, mp + 60000), p.images, seen) end
+        -- pictures inside the post's own text (self posts)
+        local before = #p.images
+        if p.is_self then collectImages(lt.inner, p.images, seen) end
+        if #p.images == 0 and before == 0 and p.media and p.thumb then p.images[1] = p.poster or p.thumb end
         res.post = p
     end
     -- walk all comment / morechildren things with a div-depth stack

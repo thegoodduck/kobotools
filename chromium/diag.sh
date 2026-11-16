@@ -177,9 +177,11 @@ fi
 
 # 6. chromium --version ------------------------------------------------------------------------------------
 if [ -e "$BIN" ]; then
-    export LD_LIBRARY_PATH="$D/lib:$D/lib/pulseaudio"; unset LD_PRELOAD
+    unset LD_PRELOAD
     S0=$(cs)
-    run_to 60 "$ST/kt-diag.o3" $RUN "$BIN" --version
+    # LD_LIBRARY_PATH only for Chromium (via env): exported, the Kobo's busybox (sleep, head, tr...) would
+    # load the bundle's newer glibc and fail.
+    run_to 60 "$ST/kt-diag.o3" env LD_LIBRARY_PATH="$D/lib:$D/lib/pulseaudio" $RUN "$BIN" --version
     V="$(head -n 1 "$ST/kt-diag.o3")"
     log "chromium --version (rc $RC, $(fmt $(($(cs) - S0))) s): $(head -n 5 "$ST/kt-diag.o3" | tr '\n' '|')"
     if [ "$RC" = 0 ] && [ -n "$V" ]; then res OK "$V ($(fmt $(($(cs) - S0))) s)"

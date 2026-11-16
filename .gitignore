@@ -7,3 +7,4 @@ chromium/fetch/
 chromium/dist/
 launcher/native/out/
 third_party/
+__pycache__/

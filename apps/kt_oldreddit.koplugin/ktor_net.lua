@@ -80,6 +80,17 @@ local function cookieHeader()
     return table.concat(parts, "; ")
 end
 
+-- failed requests go to KOReader's log (crash.log) so they can be read over the link; never the
+-- cookies or query strings (preview URLs carry signatures)
+function N.log(what, url, code, body)
+    local note = ""
+    if type(body) == "string" then
+        if body:find("blocked by network security", 1, true) then note = " (bot filter page)"
+        elseif body:find("<title>", 1, true) then note = " (" .. (body:match("<title>([^<]*)") or ""):sub(1, 60) .. ")" end
+    end
+    require("logger").warn("kt_oldreddit", what, (tostring(url):gsub("%?.*$", "")), tostring(code) .. note)
+end
+
 -- ---------------------------------------------------------------- HTTP
 -- returns body, code, headers, final_url   or nil, err
 function N.http(method, url, body, extra, max_bytes)
@@ -142,9 +153,18 @@ function N.page(path)
     end
     local url = path:find("^https?://") and path or (N.BASE .. path)
     local html, code = N.http("GET", url)
-    if not html then return nil, code == "login" and NEED_LOGIN or code end
-    if code == 403 or code == 429 then
-        return nil, "Reddit refused the request (HTTP " .. code .. ")." .. (N.hasCookie() and "" or "\n" .. NEED_LOGIN)
+    -- Reddit's bot protection sometimes refuses a request that comes right after others: retry once
+    if html and (code == 403 or code == 429 or code == 503) then
+        N.log("page", url, code, html)
+        local socket = require("socket")
+        socket.sleep(code == 429 and 4 or 2)
+        html, code = N.http("GET", url)
+    end
+    if not html then N.log("page", url, code); return nil, code == "login" and NEED_LOGIN or code end
+    if code == 403 or code == 429 or code == 503 then
+        N.log("page", url, code, html)
+        local why = html:find("blocked by network security", 1, true) and " — Reddit's bot filter blocked it; wait a minute and try again" or ""
+        return nil, "Reddit refused the request (HTTP " .. code .. ")" .. why .. "." .. (N.hasCookie() and "" or "\n" .. NEED_LOGIN)
     end
     if code ~= 200 then return nil, "HTTP " .. tostring(code) end
     local P = require("ktor_html")
@@ -208,8 +228,8 @@ function N.save_(name, on) return N.post(on and "/api/save" or "/api/unsave", { 
 -- image bytes (any host; reddit cookies are not sent to i.redd.it/preview.redd.it)
 function N.image(url)
     local s, code = N.http("GET", url, nil, nil, 12 * 1024 * 1024)
-    if not s then return nil, code end
-    if code ~= 200 then return nil, "HTTP " .. tostring(code) end
+    if not s then N.log("image", url, code); return nil, code end
+    if code ~= 200 then N.log("image", url, code, s); return nil, "HTTP " .. tostring(code) end
     return s
 end
 

@@ -75,26 +75,214 @@ _G.KT_APPS.oldreddit = function(on_close)
         UIManager:show(dlg); dlg:onShowKeyboard()
     end
 
-    local function showImages(urls)
-        if not urls or #urls == 0 then return info("No pictures in this post.", 2) end
-        local function open(i)
-            load("Loading picture " .. i .. "/" .. #urls .. "…", function() return N.image(urls[i]) end, function(bytes)
-                local path = "/tmp/kt-oldreddit-img"
-                local f = io.open(path, "wb")
-                if not f then return info("Can't write /tmp") end
-                f:write(bytes); f:close()
-                local ok, err = pcall(function()
-                    local iv = require("ui/widget/imageviewer"):new{
-                        file = path, fullscreen = true, with_title_bar = true,
-                        title_text = (#urls > 1) and ("Picture " .. i .. " of " .. #urls .. "  (close → next)") or "Picture",
-                        close_callback = function() if i < #urls then UIManager:nextTick(function() open(i + 1) end) end end,
-                    }
-                    UIManager:show(iv)
-                end)
-                if not ok then info("Can't show this picture:\n" .. tostring(err), 5) end
-            end)
+    -- ------------------------------------------------------------ media
+    -- Images are decoded in memory and scaled to fit (never handed to ImageWidget as a file: it
+    -- picks the decoder from the file extension and errors at paint time without one).
+    local RenderImage = require("ui/renderimage")
+    local ImageViewer = require("ui/widget/imageviewer")
+    local function fitBB(bb, maxw, maxh, upscale)
+        local w, h = bb:getWidth(), bb:getHeight()
+        local sc = math.min(maxw / w, maxh / h)
+        if sc >= 1 and not upscale then return bb end
+        local nw, nh = math.max(1, math.floor(w * sc)), math.max(1, math.floor(h * sc))
+        if nw == w and nh == h then return bb end
+        return RenderImage:scaleBlitBuffer(bb, nw, nh, true)
+    end
+    local function decode(bytes, maxw, maxh, upscale)
+        if not bytes or #bytes == 0 then return nil, "empty picture" end
+        local ok, bb = pcall(RenderImage.renderImageData, RenderImage, bytes, #bytes, false)
+        if not ok or not bb then return nil, "can't decode this picture" end
+        local ok2, fit = pcall(fitBB, bb, maxw, maxh, upscale)
+        if not ok2 or not fit then return nil, "can't scale this picture" end
+        return fit
+    end
+    local bytes_cache, cache_size = {}, 0
+    local function fetchBytes(url)
+        if bytes_cache[url] then return bytes_cache[url] end
+        local b, err = N.image(url)
+        if not b then return nil, err end
+        if cache_size + #b > 12 * 1024 * 1024 then bytes_cache, cache_size = {}, 0 end
+        bytes_cache[url], cache_size = b, cache_size + #b
+        return b
+    end
+    local function blank(text)
+        local bb = Blitbuffer.new(W, math.floor(H / 3), Blitbuffer.TYPE_BBRGB32)
+        bb:fill(Blitbuffer.COLOR_WHITE)
+        pcall(K.drawText, bb, text, 36, 0, 0, W, math.floor(H / 3), K.DARK, true)
+        return bb
+    end
+    -- picture URL for a link, or nil (GIPHY pages -> their small still frame)
+    local function pictureURL(u)
+        u = u or ""
+        local gid = u:match("^https?://giphy%.com/gifs/[^?#]-([%w]+)$") or u:match("^https?://giphy%.com/gifs/([%w]+)")
+        if gid then return "https://media.giphy.com/media/" .. gid .. "/giphy_s.gif" end
+        local l = u:lower()
+        local path = l:match("^[^?#]+") or ""
+        if (l:find("^https?://[%w%-]*%.?redd%.it/") and not l:find("v%.redd%.it")) or l:find("^https?://i%.imgur%.com/")
+            or l:find("giphy%.com/media/") or path:find("%.jpe?g$") or path:find("%.png$") or path:find("%.gif$") or path:find("%.webp$") then
+            return u
         end
-        open(1)
+    end
+    local function isPicture(u) return pictureURL(u) ~= nil end
+    -- full-screen picture viewer; a gallery is one viewer: tap the right/left side for next/previous
+    local function showMedia(urls, title)
+        if not urls or #urls == 0 then return info("No pictures in this post.", 2) end
+        load(#urls > 1 and ("Loading gallery (" .. #urls .. ")…") or "Loading picture…", function()
+            local b, err = fetchBytes(urls[1])
+            if not b then return nil, "Picture: " .. tostring(err) end
+            return decode(b, W, H)
+        end, function(first)
+            local image = first
+            if #urls > 1 then
+                image = { first }
+                for i = 2, #urls do
+                    image[i] = function()
+                        local b, err = fetchBytes(urls[i])
+                        local bb = b and decode(b, W, H)
+                        return bb or blank("Picture " .. i .. " failed: " .. tostring(err or "can't decode"))
+                    end
+                end
+                image.image_disposable = true
+            end
+            UIManager:show(ImageViewer:new{
+                image = image, image_disposable = true, fullscreen = true, with_title_bar = true,
+                title_text = (title or "Picture") .. (#urls > 1 and ("  ·  " .. #urls .. " pictures · tap right side for next") or ""),
+            })
+        end)
+    end
+    -- ------------------------------------------------------------ video (frames from the PC)
+    -- The Kobo can't decode Reddit's video; the PC bridge (tools/cc-bridge.py, same address/token
+    -- as the Claude Code app) turns it into JPEG frames with ffmpeg. No sound.
+    local function bridgeCfg()
+        local cc = LuaSettings:open(KT.dataDir("ccremote") .. "/settings.lua"):readSetting("bridge")
+        if cc and (cc.host or "") ~= "" and (cc.token or "") ~= "" then return cc end
+    end
+    local function bridgePost(cc, path, body)
+        local http, ltn12, socketutil = require("socket.http"), require("ltn12"), require("socketutil")
+        local json = require("rapidjson")
+        local data = json.encode(body)
+        local sink = {}
+        socketutil:set_timeout(5, 20)
+        local ok, r, code = pcall(http.request, { url = string.format("http://%s:%d%s", cc.host, tonumber(cc.port) or 8765, path),
+            method = "POST", source = ltn12.source.string(data), sink = ltn12.sink.table(sink),
+            headers = { Authorization = "Bearer " .. cc.token, ["Content-Type"] = "application/json", ["Content-Length"] = tostring(#data) } })
+        socketutil:reset_timeout()
+        if not ok or r == nil then return nil, "can't reach the PC (is cc-bridge running?)" end
+        local okj, res = pcall(json.decode, table.concat(sink))
+        if code ~= 200 then return nil, (okj and type(res) == "table" and res.error) or ("PC answered HTTP " .. tostring(code)) end
+        return okj and res or nil, "bad answer from the PC"
+    end
+    local function playVideo(url, title)
+        local cc = bridgeCfg()
+        if not cc then return info("Videos are converted by your PC: set up the Claude Code app's bridge first (address + token).", 5) end
+        load("Preparing video on the PC…", function() return bridgePost(cc, "/api/video/start", { url = url, fps = 3, width = W }) end, function(job)
+            local v = InputContainer:new{ dimen = Geom:new{ x = 0, y = 0, w = W, h = H } }
+            v.key_events = { Close = { { "Back" } } }
+            local cur, n, playing, alive, colour = nil, 1, true, true, true
+            local status = "Preparing video…"
+            local fps = job.fps or 3
+            local base = string.format("http://%s:%d/api/video/frame?id=%s&n=", cc.host, tonumber(cc.port) or 8765, job.id)
+            local auth = { Authorization = "Bearer " .. cc.token }
+            local tb = TitleBar:new{ width = W, fullscreen = true, title = (title or "Video"):sub(1, 60), subtitle = "no sound · frames from your PC",
+                close_callback = function() v:close() end }
+            local buttons, area_h, board, tick
+            local function setPP() pcall(K.setBtn, buttons:getButtonById("pp"), playing and "‖ Pause" or "▶ Play") end
+            local function toggle()
+                if not playing and status == "end" then n = 1; status = "" end
+                playing = not playing
+                setPP()
+                UIManager:setDirty(v, "ui")
+                if playing then UIManager:scheduleIn(0.05, tick) end
+            end
+            buttons = ButtonTable:new{ width = W - Screen:scaleBySize(8), sep_width = 0, buttons = {{
+                { text = "‖ Pause", id = "pp", callback = toggle },
+                { text = "⟲ Restart", callback = function() n = 1; status = ""; if not playing then toggle() end end },
+                { text = "Colour ✓", id = "col", callback = function()
+                    colour = not colour
+                    pcall(K.setBtn, buttons:getButtonById("col"), colour and "Colour ✓" or "Fast (B/W)")
+                    UIManager:setDirty(v, "full")
+                end },
+                { text = "✕ Close", callback = function() v:close() end },
+            }} }
+            area_h = H - tb:getHeight() - buttons:getSize().h
+            board = K.board(W, area_h, function(_, bb, x, y)
+                K.fill(bb, x, y, W, area_h, K.BLACK)
+                if cur then
+                    local iw, ih = cur:getWidth(), cur:getHeight()
+                    bb:blitFrom(cur, x + math.floor((W - iw) / 2), y + math.floor((area_h - ih) / 2), 0, 0, iw, ih)
+                end
+                if status ~= "" and status ~= "end" then K.drawText(bb, status, 34, x, y + area_h - 90, W, 80, K.WHITE, true) end
+                if status == "end" then K.drawText(bb, "▶ tap to replay", 40, x, y + area_h - 100, W, 90, K.WHITE, true) end
+            end, function() toggle() end)
+            v[1] = FrameContainer:new{ width = W, height = H, padding = 0, margin = 0, bordersize = 0,
+                background = Blitbuffer.COLOR_BLACK, VerticalGroup:new{ align = "center", tb, board, buttons } }
+            function v:close()
+                alive = false
+                if cur then pcall(cur.free, cur); cur = nil end
+                UIManager:close(self, "full")
+            end
+            function v:onClose() self:close() return true end
+            local socket = require("socket")
+            local waits = 0
+            tick = function()
+                if not alive or not playing then return end
+                local t0 = socket.gettime()
+                local data, err = K.fetch(base .. n, auth)
+                if data then
+                    waits = 0
+                    local bb = decode(data, W, area_h)
+                    if bb then
+                        if cur then pcall(cur.free, cur) end
+                        cur, status = bb, ""
+                        n = n + 1
+                        UIManager:setDirty(v, colour and "ui" or "fast", board.dimen)
+                    end
+                elseif err == "HTTP 202" then
+                    waits = waits + 1
+                    if not cur then status = "Preparing video on the PC…" ; UIManager:setDirty(v, "ui", board.dimen) end
+                    if waits > 120 then status = "The PC is too slow to prepare this video."; playing = false; setPP(); UIManager:setDirty(v, "ui") return end
+                elseif err == "HTTP 410" then
+                    if n == 1 then status = "This video couldn't be converted." else status = "end" end
+                    playing = false
+                    setPP()
+                    UIManager:setDirty(v, "ui")
+                    return
+                else
+                    status = "Lost the PC: " .. tostring(err)
+                    playing = false
+                    setPP()
+                    UIManager:setDirty(v, "ui")
+                    return
+                end
+                local spent = socket.gettime() - t0
+                UIManager:scheduleIn(math.max(0.05, (data and 1 / fps or 0.5) - spent), tick)
+            end
+            UIManager:show(v, "full")
+            UIManager:scheduleIn(0.3, tick)
+        end)
+    end
+
+    -- media of one post: the thread page knows the big gallery / preview URLs
+    local function openMedia(p)
+        load("Loading post…", function()
+            local html, err = N.page(p.permalink:gsub("^https?://[^/]+", "") .. "?limit=1")
+            if not html then
+                -- the feed already knows a picture for most posts: show that instead of an error
+                if p.thumb then return { post = { images = { p.thumb }, media = p.media } } end
+                return nil, "Post page: " .. tostring(err)
+            end
+            return P.thread(html)
+        end, function(T)
+            local tp = T.post or {}
+            if (tp.media == "video" or p.media == "video") and tp.video and (tp.video.hls or tp.video.mp4) and bridgeCfg() then
+                return playVideo(tp.video.hls or tp.video.mp4, p.title)
+            end
+            local urls = tp.images or {}
+            if #urls == 0 and p.thumb then urls = { p.thumb } end
+            local t = p.title or ""
+            if tp.media == "video" or p.media == "video" then t = "▶ video (poster) · " .. t end
+            showMedia(urls, t:sub(1, 70))
+        end)
     end
 
     -- a full-screen text page with a button table (thread, inbox, account help)
@@ -136,7 +324,8 @@ _G.KT_APPS.oldreddit = function(on_close)
             p.sub or "?", p.author or "?", ago(p.time), num(p.score), num(p.comments),
             p.likes == 1 and " · ▲ you" or (p.likes == -1 and " · ▼ you" or ""))
         if p.url and not p.is_self then out[#out + 1] = "→ " .. p.url end
-        if p.images and #p.images > 0 then out[#out + 1] = "▣ " .. #p.images .. " picture(s): tap Pictures" end
+        if p.media == "video" then out[#out + 1] = "▶ Video post: tap ▶ Media to play it (no sound; your PC converts it)"
+        elseif p.images and #p.images > 0 then out[#out + 1] = "▣ " .. #p.images .. " picture" .. (#p.images > 1 and "s" or "") .. ": tap Media" end
         if p.selftext and p.selftext ~= "" then out[#out + 1] = "\n" .. p.selftext end
         if p.links and #p.links > 0 then
             out[#out + 1] = ""
@@ -151,8 +340,11 @@ _G.KT_APPS.oldreddit = function(on_close)
                 out[#out + 1] = bar .. "#" .. n .. " ⊕ " .. (c.more or "load more comments")
             else
                 local mark = c.likes == 1 and " ▲" or (c.likes == -1 and " ▼" or "")
+                local npic = 0
+                for _, l in ipairs(c.links or {}) do if isPicture(l) then npic = npic + 1 end end
                 out[#out + 1] = "\n" .. bar .. "#" .. n .. "  " .. c.author .. (c.op and " (OP)" or "") ..
-                    " · " .. (c.score and (c.score .. " pts") or "•") .. " · " .. ago(c.time) .. mark
+                    " · " .. (c.score and (c.score .. " pts") or "•") .. " · " .. ago(c.time) .. mark ..
+                    (npic > 0 and ("  ▣ picture: #… " .. n) or "")
                 local body = c.body or "[collapsed]"
                 for line in (body .. "\n"):gmatch("([^\n]*)\n") do out[#out + 1] = bar .. line end
             end
@@ -207,6 +399,11 @@ _G.KT_APPS.oldreddit = function(on_close)
                     b("Reply", function() replyTo(c.name, c.author) end),
                     b("Open this sub-thread", function() openThread(c.permalink, sort) end),
                 }
+                local pics = {}
+                for _, l in ipairs(c.links or {}) do if isPicture(l) then pics[#pics + 1] = pictureURL(l) end end
+                if #pics > 0 then
+                    table.insert(list, 1, b("▣ Show picture" .. (#pics > 1 and ("s (" .. #pics .. ")") or ""), function() showMedia(pics, c.author) end))
+                end
                 for i, l in ipairs(c.links or {}) do
                     if i > 6 then break end
                     list[#list + 1] = b("Link [" .. i .. "] " .. l:sub(1, 40), function() K.web(l) end)
@@ -271,7 +468,11 @@ _G.KT_APPS.oldreddit = function(on_close)
                             { text = "#…", callback = function() pickComment(commentMenu) end },
                         },
                         {
-                            { text = "Pictures", enabled = p.images and #p.images > 0, callback = function() showImages(p.images) end },
+                            { text = (p.media == "video" and "▶ Media" or "▣ Media") .. ((p.images and #p.images > 1) and (" " .. #p.images) or ""),
+                              enabled = (p.images and #p.images > 0) or p.video ~= nil, callback = function()
+                                  if p.video and (p.video.hls or p.video.mp4) and bridgeCfg() then return playVideo(p.video.hls or p.video.mp4, p.title) end
+                                  showMedia(p.images, (p.title or ""):sub(1, 70))
+                              end },
                             { text = "▲ Top", callback = function() v:top() end },
                             { text = "⟳", callback = function() UIManager:close(page); openThread(permalink, sort) end },
                             { text = "More…", callback = postMenu },
@@ -373,7 +574,7 @@ _G.KT_APPS.oldreddit = function(on_close)
     end
 
     -- ------------------------------------------------------------ feed
-    local menu
+    local menu, makeFeedView
     local SORTS = { "hot", "new", "top", "rising", "controversial" }
     local function feedPath(after, count)
         local base = feed.sub and ("/r/" .. feed.sub .. "/") or "/"
@@ -386,25 +587,46 @@ _G.KT_APPS.oldreddit = function(on_close)
     local function feedTitle()
         return (feed.sub and ("r/" .. feed.sub) or "Front page") .. " · " .. feed.sort
     end
-    local function postItem(p)
-        local meta = (feed.sub and "" or ("r/" .. (p.sub or "?") .. " · ")) .. ago(p.time) ..
-            ((p.domain and not p.is_self and not p.domain:find("reddit")) and (" · " .. p.domain) or "")
-        return {
-            text = (p.stickied and "▶ " or "") .. (p.nsfw and "[nsfw] " or "") .. p.title .. "  — " .. meta,
-            mandatory = num(p.score) .. " · " .. num(p.comments) .. "c",
-            callback = function() openThread(p.permalink) end,
-            hold_callback = function()
-                local dlg
-                local function b(t, f) return {{ text = t, callback = function() UIManager:close(dlg); f() end }} end
-                dlg = ButtonDialog:new{ title = p.title:sub(1, 80), buttons = {
-                    b("▲ Upvote", function() load("Voting…", function() return N.vote(p.name, 1) end, function() info("▲", 1) end) end),
-                    b("▼ Downvote", function() load("Voting…", function() return N.vote(p.name, -1) end, function() info("▼", 1) end) end),
-                    b("Open link in Lite Web", function() K.web(p.url) end),
-                    b("r/" .. (p.sub or "?"), function() feed.sub = p.sub; showFeed() end),
-                } }
-                UIManager:show(dlg)
-            end,
+    local function postActions(p)
+        local dlg
+        local function b(t, f) return {{ text = t, callback = function() UIManager:close(dlg); f() end }} end
+        local list = {
+            b("Open comments", function() openThread(p.permalink) end),
+            b("▲ Upvote", function() load("Voting…", function() return N.vote(p.name, 1) end, function() info("▲", 1) end) end),
+            b("▼ Downvote", function() load("Voting…", function() return N.vote(p.name, -1) end, function() info("▼", 1) end) end),
+            b("r/" .. (p.sub or "?"), function() feed.sub = p.sub; showFeed() end),
         }
+        if p.media then table.insert(list, 2, b(p.media == "video" and "▶ Video poster" or "▣ Show pictures", function() openMedia(p) end)) end
+        if p.url and not p.is_self then list[#list + 1] = b("Open link in Lite Web", function() K.web(p.url) end) end
+        dlg = ButtonDialog:new{ title = p.title:sub(1, 80), buttons = list }
+        UIManager:show(dlg)
+    end
+
+    -- ------------------------------------------------------------ card feed (thumbnails)
+    local CARDS = 5
+    local view       -- the feed widget (nil when closed)
+    local thumbs = {} -- url -> BlitBuffer (or false when it failed)
+    local function freeThumbs()
+        for _, bb in pairs(thumbs) do if bb and bb.free then pcall(bb.free, bb) end end
+        thumbs = {}
+    end
+    local function wrapLines(text, px, w, maxl, bold)
+        local lines, line = {}, ""
+        for wd in tostring(text):gmatch("%S+") do
+            local try = line == "" and wd or (line .. " " .. wd)
+            if K.textWidth(try, px, bold) > w and line ~= "" then
+                lines[#lines + 1] = line
+                line = wd
+                if #lines == maxl then break end
+            else line = try end
+        end
+        if #lines < maxl and line ~= "" then lines[#lines + 1] = line
+        elseif #lines == maxl then
+            local last = lines[maxl]
+            while #last > 1 and K.textWidth(last .. "…", px, bold) > w do last = last:sub(1, -2) end
+            lines[maxl] = last .. "…"
+        end
+        return lines
     end
     local function mainMenu()
         local dlg
@@ -450,6 +672,141 @@ _G.KT_APPS.oldreddit = function(on_close)
         UIManager:show(dlg)
     end
 
+    function makeFeedView(title, L, count)
+        local v = InputContainer:new{ dimen = Geom:new{ x = 0, y = 0, w = W, h = H } }
+        v.key_events = { Close = { { "Back" } } }
+        local posts, page, after, total = {}, 1, nil, 0
+        local tb, board, buttons
+        local pages = function() return math.max(1, math.ceil(#posts / CARDS)) end
+        local bh -- board height
+        local function cardGeom(i, bw)
+            local ch = math.floor(bh / CARDS)
+            local y = (i - 1) * ch
+            local tw = math.floor(bw * 0.27)
+            return y, ch, tw
+        end
+        local function paint(bb, x, y, bw)
+            K.fill(bb, x, y, bw, bh, K.WHITE)
+            for i = 1, CARDS do
+                local p = posts[(page - 1) * CARDS + i]
+                if not p then break end
+                local cy, ch, tw = cardGeom(i, bw)
+                cy = y + cy
+                local pad = 10
+                -- thumbnail box
+                local bx, by, bw2, bh2 = x + pad, cy + pad, tw, ch - 2 * pad
+                local t = p.thumb and thumbs[p.thumb]
+                if t then
+                    K.fill(bb, bx, by, bw2, bh2, K.GRAY_E)
+                    local iw, ih = t:getWidth(), t:getHeight()
+                    bb:blitFrom(t, bx + math.floor((bw2 - iw) / 2), by + math.floor((bh2 - ih) / 2), 0, 0, iw, ih)
+                else
+                    K.rrect(bb, bx, by, bw2, bh2, K.GRAY_E, 10)
+                    local glyph = p.is_self and "¶" or (p.media and "▣" or "↗")
+                    K.drawText(bb, glyph, 54, bx, by, bw2, bh2, K.GRAY, true)
+                end
+                if p.media then
+                    local badge = p.media == "video" and "▶" or (p.media == "gallery" and "▣▣" or "▣")
+                    local s = 46
+                    K.rrect(bb, bx + 6, by + bh2 - s - 6, s + (p.media == "gallery" and 22 or 0), s, K.BLACK, 8)
+                    K.drawText(bb, badge, 26, bx + 6, by + bh2 - s - 6, s + (p.media == "gallery" and 22 or 0), s, K.WHITE, true)
+                end
+                -- text
+                local tx = bx + bw2 + 16
+                local twid = x + bw - tx - pad
+                local fpx = math.floor(ch * 0.135)
+                local lines = wrapLines((p.stickied and "★ " or "") .. (p.nsfw and "[nsfw] " or "") .. p.title, fpx, twid, 3, true)
+                local ly = by
+                for _, ln in ipairs(lines) do K.drawTextL(bb, ln, fpx, tx, ly, K.BLACK, true); ly = ly + math.floor(fpx * 1.28) end
+                local meta = (feed.sub and "" or ("r/" .. (p.sub or "?") .. " · ")) .. ago(p.time) ..
+                    ((p.domain and not p.is_self and not p.domain:find("reddit") and not p.domain:find("redd%.it")) and (" · " .. p.domain) or "")
+                local mpx = math.floor(fpx * 0.82)
+                K.drawTextL(bb, meta, mpx, tx, by + bh2 - math.floor(mpx * 2.6), K.DARK)
+                K.drawTextL(bb, string.format("%s %s   ◆ %s comments", p.likes == 1 and "▲" or (p.likes == -1 and "▼" or "△"), num(p.score), num(p.comments)),
+                    mpx, tx, by + bh2 - math.floor(mpx * 1.3), K.C.orange, true)
+                if i < CARDS then K.fill(bb, x + pad, cy + ch - 1, bw - 2 * pad, 2, K.LIGHT) end
+            end
+            if #posts == 0 then K.drawText(bb, "(nothing here)", 34, x, y, bw, bh, K.DARK) end
+        end
+        local function hitPost(px, py, bw)
+            local ch = math.floor(bh / CARDS)
+            local i = math.floor(py / ch) + 1
+            local p = posts[(page - 1) * CARDS + i]
+            if not p then return end
+            local _, _, tw = cardGeom(i, bw)
+            return p, px < tw + 20
+        end
+        local function fetchThumbs()
+            -- visible page only; small (~140 px) previews, so this is quick
+            local todo = {}
+            for i = 1, CARDS do
+                local p = posts[(page - 1) * CARDS + i]
+                if p and p.thumb and thumbs[p.thumb] == nil then todo[#todo + 1] = p.thumb end
+            end
+            if #todo == 0 or not view then return end
+            local _, ch, tw = cardGeom(1, W)
+            for _, u in ipairs(todo) do
+                local b = N.image(u)
+                local bb = b and decode(b, tw, ch - 20, true)
+                thumbs[u] = bb or false
+            end
+            if view then UIManager:setDirty(v, "ui") end
+        end
+        local function refresh(full)
+            K.setBtn(buttons:getButtonById("pg"), string.format("%d / %d%s", page, pages(), after and "+" or ""))
+            UIManager:setDirty(v, full and "full" or "ui")
+            UIManager:scheduleIn(0.3, fetchThumbs)
+        end
+        local function go(d)
+            local np = page + d
+            if np < 1 then return end
+            if np > pages() then
+                if after then showFeed(after, total) end
+                return
+            end
+            page = np
+            refresh()
+        end
+        tb = TitleBar:new{ width = W, fullscreen = true, title = title, left_icon = "appbar.menu",
+            left_icon_tap_callback = function() mainMenu() end, close_callback = function() v:close() end }
+        buttons = ButtonTable:new{ width = W - Screen:scaleBySize(8), sep_width = 0, buttons = {{
+            { text = "‹ Prev", callback = function() go(-1) end },
+            { text = "1 / 1", id = "pg", callback = function() mainMenu() end },
+            { text = "Next ›", callback = function() go(1) end },
+        }} }
+        bh = H - tb:getHeight() - buttons:getSize().h
+        board = K.board(W, bh, function(_, bb, x, y) paint(bb, x, y, W) end,
+            function(_, px, py)
+                local p, onThumb = hitPost(px, py, W)
+                if not p then return end
+                if onThumb and p.media then openMedia(p) else openThread(p.permalink) end
+            end,
+            function(_, px, py) local p = hitPost(px, py, W) if p then postActions(p) end end)
+        v[1] = FrameContainer:new{ width = W, height = H, padding = 0, margin = 0, bordersize = 0,
+            background = Blitbuffer.COLOR_WHITE, VerticalGroup:new{ align = "center", tb, board, buttons } }
+        v.ges_events = { Swipe = { require("ui/gesturerange"):new{ ges = "swipe", range = v.dimen } } }
+        function v:onSwipe(_, ges)
+            if ges.direction == "west" then go(1) elseif ges.direction == "east" then go(-1) end
+            return true
+        end
+        function v:setListing(t, Lst, cnt)
+            tb:setTitle(t)
+            posts, after, total, page = Lst.posts, Lst.after, cnt + #Lst.posts, 1
+            refresh(true)
+        end
+        function v:close()
+            UIManager:close(self, "full")
+            view = nil
+            freeThumbs()
+            _G.KT_OR_GOTO = nil
+            on_close()
+        end
+        function v:onClose() self:close() return true end
+        UIManager:show(v, "full")
+        v:setListing(title, L, count)
+        return v
+    end
+
     function showFeed(after, count)
         st:saveSetting("feed", feed); st:flush()
         load("Loading " .. feedTitle() .. "…", function()
@@ -460,19 +817,10 @@ _G.KT_APPS.oldreddit = function(on_close)
             if N.user and #s > 0 then subs = s; st:saveSetting("subs", subs) end
             return L
         end, function(L)
-            local items = {}
-            for _, p in ipairs(L.posts) do items[#items + 1] = postItem(p) end
-            if #items == 0 then items[1] = { text = "(nothing here)" } end
-            if L.after then
-                local c = (count or 0) + #L.posts
-                items[#items + 1] = { text = "Next page ›", callback = function() showFeed(L.after, c) end }
-            end
             local title = feedTitle() .. (N.mail and "  ✉" or "")
-            if menu then K.refill(menu, title, items)
+            if view then view:setListing(title, L, count or 0)
             else
-                menu = K.menu{ title = title, items = items, per_page = 7, multiline = true, max_lines = 4,
-                    left_icon = "appbar.menu", on_left = function() mainMenu() end,
-                    on_close = function() menu = nil; _G.KT_OR_GOTO = nil; on_close() end }
+                view = makeFeedView(title, L, count or 0)
             end
         end)
     end

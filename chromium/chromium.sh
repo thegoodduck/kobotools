@@ -6,6 +6,7 @@
 #   multi-process instead of --single-process), CHROMIUM_DNS=auto|always|never, CHROMIUM_BIN (binary path override), CHROMIUM_RUNNER (command
 #   prefix, e.g. "qemu-arm -L /fake/root" for testing), CHROMIUM_JS_HEAP (MB, default 160),
 #   CHROMIUM_EXTRA_FLAGS, CHROMIUM_NO_PIPE=1 (omit --remote-debugging-pipe: used by diag.sh for --screenshot runs).
+unset LD_LIBRARY_PATH   # the shell's own tools use the system libs; Chromium gets CR_LIBS (below)
 D="${CHROMIUM_DIR:-}"
 [ -n "$D" ] || D="$(cd "$(dirname "$0")" && pwd)"
 T="${CHROMIUM_TMP:-/tmp/kt-chromium}"
@@ -19,7 +20,10 @@ chmod 700 "$T"
 export HOME="$T/home" TMPDIR="$T/tmp" XDG_CONFIG_HOME="$T/home/.config" XDG_CACHE_HOME="$T/cache" \
        XDG_RUNTIME_DIR="$T/tmp" LANG=C.UTF-8 LC_ALL=C.UTF-8
 unset LD_PRELOAD
-export LD_LIBRARY_PATH="$D/lib:$D/lib/pulseaudio"   # only our libs: never mix with KOReader's
+# Only Chromium gets the bundle's libs (set on its command line below). Exporting LD_LIBRARY_PATH here
+# would make the Kobo's own busybox (dirname, sed, grep, cat...) load the bundle's glibc 2.41 and fail with
+# "GLIBC_2.35 not found": fonts.conf came out empty and resolv.conf was rewritten/blanked.
+CR_LIBS="$D/lib:$D/lib/pulseaudio"   # only our libs: never mix with KOReader's
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$T/tmp/no-dbus"   # avoid slow dbus autolaunch attempts
 export FONTCONFIG_FILE="$T/fonts.conf" FONTCONFIG_PATH="$T"
 SELF="$(cd "$(dirname "$0")" && pwd)"
@@ -56,7 +60,9 @@ if [ -z "$CHROMIUM_RUNNER" ] && [ -e "$D/lib/ld-linux-armhf.so.3" ] && [ ! -e /m
     echo "!! the ELF interpreter is patched to /mnt/onboard/.adds/chromium/lib/ld-linux-armhf.so.3 (bundle must live there)"
 fi
 # Make Chromium (not KOReader / Nickel) the OOM killer's first victim; inherited by every child.
-echo 1000 > /proc/self/oom_score_adj 2>/dev/null || echo 15 > /proc/self/oom_adj 2>/dev/null
+# CHROMIUM_OOM_ADJ lets an app rank its own helper processes below (killed first) Chromium.
+OOM_ADJ="${CHROMIUM_OOM_ADJ:-1000}"
+echo "$OOM_ADJ" > /proc/self/oom_score_adj 2>/dev/null || echo 15 > /proc/self/oom_adj 2>/dev/null
 PIPE="--remote-debugging-pipe"; [ -n "$CHROMIUM_NO_PIPE" ] && PIPE=""
 set -- $PROC \
     --no-sandbox --disable-setuid-sandbox \
@@ -78,10 +84,12 @@ set -- $PROC \
 if [ -n "$RESOLV_BAK" ]; then
     # keep the shell alive so the original resolv.conf can be restored after chromium exits / is killed
     trap 'kill -TERM "$CPID" 2>/dev/null; wait "$CPID" 2>/dev/null; dns_restore; exit 0' TERM INT HUP
-    $CHROMIUM_RUNNER "$BIN" "$@" &
+    LD_LIBRARY_PATH="$CR_LIBS" $CHROMIUM_RUNNER "$BIN" "$@" &
     CPID=$!
     wait "$CPID"; RC=$?
+    echo "== chromium exited: rc=$RC (128+N = killed by signal N; 137 = SIGKILL, usually out of memory)"
     dns_restore
     exit $RC
 fi
+export LD_LIBRARY_PATH="$CR_LIBS"   # nothing but Chromium runs after this point
 exec $CHROMIUM_RUNNER "$BIN" "$@"

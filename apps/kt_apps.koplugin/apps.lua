@@ -681,4 +681,5 @@ return {
     { name = "cribbage", label = "Cribbage", desc = "Fifteen-two, pegging to 31, the crib: classic game to 121 vs the computer", cat = "Games" },
     { name = "durak", label = "Durak", desc = "Russian attack-and-defend card game with trumps vs the computer", cat = "Games" },
     { name = "ghost", label = "Ghost", desc = "Add letters without finishing a word; five lost rounds spells GHOST. AI or 2 players", cat = "Games" },
+    { name = "update", label = "Updates", desc = "Install new and changed apps over Wi-Fi from your PC, no USB needed", cat = "Tools" },
 }

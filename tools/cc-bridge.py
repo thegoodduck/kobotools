@@ -16,6 +16,7 @@ it. Use it on a home network only. Stdlib only, no dependencies.
 """
 import argparse
 import glob
+import hashlib
 import hmac
 import json
 import os
@@ -270,7 +271,10 @@ def new_session(cwd, prompt="", mode="default", resume=False):
     if resume:
         cmd += ["--continue"]
     if prompt:
-        cmd += [prompt]
+        # never let the first message be read as a claude option (e.g. a permission bypass)
+        if prompt.lstrip().startswith("-"):
+            raise ValueError("the first message can't start with '-'")
+        cmd += ["--", prompt]
     name = "kobo-%s-%d" % (re.sub(r"[^A-Za-z0-9_-]", "", os.path.basename(cwd))[:20] or "cc", int(time.time()) % 100000)
     # 80 columns: readable on the Kobo without horizontal wrapping
     subprocess.run(["tmux", "-L", OWN_SOCKET, "new-session", "-d", "-s", name, "-x", "80", "-y", "60",
@@ -287,6 +291,156 @@ def kill_session(pid_str):
     if os.path.basename(sock) != OWN_SOCKET:
         raise ValueError("only sessions started from the Kobo can be closed here")
     tmux(sock, "kill-pane", "-t", pane)
+
+
+# ------------------------------------------------------------------ OTA updates for the Kobo
+# Read-only: publishes this checkout's app plugins and launcher list. Device paths are relative to
+# the KOReader dir ("plugins/...") or the launcher dir ("kobotools/apps.txt").
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_ota_hash = {}  # full path -> (mtime_ns, size, sha1)
+
+
+def ota_files():
+    apps = os.path.join(REPO, "apps")
+    out = {}
+    for d in sorted(os.listdir(apps)):
+        root = os.path.join(apps, d)
+        if not re.fullmatch(r"kt_[a-z0-9]+\.koplugin", d) or os.path.islink(root) or not os.path.isdir(root):
+            continue
+        for dp, dns, fns in os.walk(root):
+            dns[:] = [x for x in dns if not x.startswith(".") and x != "__pycache__" and not os.path.islink(os.path.join(dp, x))]
+            for fn in fns:
+                full = os.path.join(dp, fn)
+                if fn.startswith(".") or fn.endswith(".pyc") or os.path.islink(full):
+                    continue
+                rel = os.path.relpath(full, apps).replace(os.sep, "/")
+                if re.fullmatch(r"kt_[a-z0-9]+\.koplugin(/[A-Za-z0-9_.+-]+)+", rel):
+                    out["plugins/" + rel] = full
+    out["kobotools/apps.txt"] = os.path.join(REPO, "apps.txt")
+    return out
+
+
+def ota_manifest():
+    files = {}
+    for dev, full in ota_files().items():
+        st = os.stat(full)
+        c = _ota_hash.get(full)
+        if not c or c[0] != st.st_mtime_ns or c[1] != st.st_size:
+            with open(full, "rb") as f:
+                c = (st.st_mtime_ns, st.st_size, hashlib.sha1(f.read()).hexdigest())
+            _ota_hash[full] = c
+        files[dev] = {"sha1": c[2], "size": c[1]}
+    ver = hashlib.sha1(json.dumps(files, sort_keys=True).encode()).hexdigest()[:12]
+    return {"version": ver, "files": files}
+
+
+# ------------------------------------------------------------------ link: PC -> Kobo requests
+# The kt_link plugin on the Kobo polls for queued jobs and posts the answers. Jobs can only be queued
+# from this PC (127.0.0.1); the Kobo side only performs read-only operations.
+import threading
+_link = {"jobs": [], "results": {}, "seen": 0.0, "info": {}, "next": 1}
+_link_cv = threading.Condition()
+
+
+def link_enqueue(op, args):
+    if op not in ("info", "ls", "read", "shot"):
+        raise ValueError("unknown op")
+    with _link_cv:
+        jid = _link["next"]
+        _link["next"] += 1
+        _link["jobs"].append({"id": jid, "op": op, "args": args or {}})
+        _link_cv.notify_all()
+    return jid
+
+
+def link_poll(info, wait=20.0):
+    # long poll: the Kobo waits here (up to `wait` s) until a job is queued
+    with _link_cv:
+        _link["seen"] = time.time()
+        if info:
+            _link["info"] = info
+        end = time.time() + wait
+        while not _link["jobs"] and time.time() < end:
+            _link_cv.wait(end - time.time())
+        jobs, _link["jobs"] = _link["jobs"], []
+        return jobs
+
+
+def link_result(res):
+    with _link_cv:
+        _link["results"][int(res.get("id", 0))] = res
+        _link_cv.notify_all()
+
+
+def link_wait(jid, timeout):
+    with _link_cv:
+        end = time.time() + timeout
+        while jid not in _link["results"] and time.time() < end:
+            _link_cv.wait(end - time.time())
+        return _link["results"].pop(jid, None)
+
+
+# ------------------------------------------------------------------ video: frames for the Kobo
+# The Kobo can't decode Reddit's H.264 video itself; ffmpeg here turns a v.redd.it stream into
+# screen-sized JPEG frames that Old Reddit shows in sequence (no sound). Only v.redd.it URLs.
+VIDEO_DIR = "/tmp/kobo-video"
+_videos = {}  # id -> {"proc", "dir", "t", "fps"}
+_video_lock = threading.Lock()
+VIDEO_URL = re.compile(r"^https://v\.redd\.it/[A-Za-z0-9]+/[A-Za-z0-9_.]+\.(m3u8|mpd|mp4)(\?[A-Za-z0-9%=&_.,-]*)?$")
+
+
+def video_gc():
+    now = time.time()
+    for vid, v in list(_videos.items()):
+        if now - v["t"] > 1800:
+            if v["proc"].poll() is None:
+                v["proc"].kill()
+            shutil.rmtree(v["dir"], ignore_errors=True)
+            del _videos[vid]
+
+
+def video_start(url, fps, width):
+    if not VIDEO_URL.match(url or ""):
+        raise ValueError("only v.redd.it video URLs")
+    fps = max(1, min(int(fps or 3), 8))
+    width = max(320, min(int(width or 1072), 1448))
+    with _video_lock:
+        video_gc()
+        if len([v for v in _videos.values() if v["proc"].poll() is None]) >= 2:
+            raise ValueError("two videos are already being prepared; wait a moment")
+        vid = secrets.token_hex(6)
+        d = os.path.join(VIDEO_DIR, vid)
+        os.makedirs(d, exist_ok=True)
+        proc = subprocess.Popen(
+            ["ffmpeg", "-nostdin", "-loglevel", "error", "-protocol_whitelist", "https,tls,tcp,crypto,http",
+             "-i", url, "-t", "600", "-an", "-vf", "fps=%d,scale='min(%d,iw)':-2" % (fps, width),
+             "-q:v", "5", os.path.join(d, "%05d.jpg")],
+            stdout=subprocess.DEVNULL, stderr=open(os.path.join(d, "ffmpeg.log"), "w"))
+        _videos[vid] = {"proc": proc, "dir": d, "t": time.time(), "fps": fps}
+    return {"id": vid, "fps": fps}
+
+
+def video_frame(vid, n):
+    v = _videos.get(vid or "")
+    if not v:
+        return 404, None, {"error": "no such video"}
+    v["t"] = time.time()
+    path = os.path.join(v["dir"], "%05d.jpg" % int(n))
+    nxt = os.path.join(v["dir"], "%05d.jpg" % (int(n) + 1))
+    done = v["proc"].poll() is not None
+    # a frame is complete once the next one exists or ffmpeg has finished
+    if os.path.exists(path) and (done or os.path.exists(nxt)):
+        with open(path, "rb") as f:
+            return 200, f.read(), None
+    if done:
+        count = len([x for x in os.listdir(v["dir"]) if x.endswith(".jpg")])
+        err = ""
+        try:
+            err = open(os.path.join(v["dir"], "ffmpeg.log")).read()[-300:]
+        except OSError:
+            pass
+        return 410, None, {"done": True, "count": count, "error": err if count == 0 else ""}
+    return 202, None, {"wait": True}
 
 
 # ------------------------------------------------------------------ HTTP
@@ -306,14 +460,22 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _reply_raw(self, data, sha):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("X-SHA1", sha)
+        self.end_headers()
+        self.wfile.write(data)
+
     def _authed(self, q):
         tok = self.headers.get("Authorization", "")
         tok = tok[7:] if tok.startswith("Bearer ") else (q.get("t", [""])[0])
         return hmac.compare_digest(tok.encode(), self.conf["token"].encode())
 
-    def _body(self):
+    def _body(self, limit=100000):
         n = int(self.headers.get("Content-Length") or 0)
-        if n > 100000:
+        if n > limit:
             raise ValueError("too large")
         raw = self.rfile.read(n) if n else b"{}"
         return json.loads(raw.decode("utf-8") or "{}")
@@ -333,6 +495,41 @@ class Handler(BaseHTTPRequestHandler):
                 return self._reply(200, capture(q.get("id", [""])[0], q.get("lines", ["300"])[0]))
             if method == "GET" and u.path == "/api/projects":
                 return self._reply(200, {"projects": projects()})
+            # --- link (Kobo side)
+            if method == "POST" and u.path == "/api/link/poll":
+                b = self._body()
+                return self._reply(200, {"jobs": link_poll(b.get("info"), min(float(b.get("wait", 20)), 25))})
+            if method == "POST" and u.path == "/api/link/result":
+                link_result(self._body(limit=12 * 1024 * 1024))
+                return self._reply(200, {"ok": True})
+            # --- link (PC side, local only)
+            if u.path.startswith("/api/link/") and self.client_address[0] not in ("127.0.0.1", "::1"):
+                return self._reply(403, {"error": "local only"})
+            if method == "GET" and u.path == "/api/link/status":
+                return self._reply(200, {"seen_ago": round(time.time() - _link["seen"], 1) if _link["seen"] else None,
+                                         "info": _link["info"]})
+            if method == "POST" and u.path == "/api/link/ask":
+                b = self._body()
+                jid = link_enqueue(b.get("op"), b.get("args"))
+                res = link_wait(jid, min(float(b.get("timeout", 40)), 120))
+                return self._reply(200, res or {"id": jid, "ok": False, "error": "the Kobo didn't answer (is a Claude App open and Wi-Fi on?)"})
+            if method == "POST" and u.path == "/api/video/start":
+                b = self._body()
+                return self._reply(200, video_start(b.get("url"), b.get("fps"), b.get("width")))
+            if method == "GET" and u.path == "/api/video/frame":
+                code, data, obj = video_frame(q.get("id", [""])[0], int(q.get("n", ["1"])[0] or 1))
+                if data is not None:
+                    return self._reply_raw(data, "")
+                return self._reply(code, obj)
+            if method == "GET" and u.path == "/api/ota/manifest":
+                return self._reply(200, ota_manifest())
+            if method == "GET" and u.path == "/api/ota/file":
+                full = ota_files().get(q.get("path", [""])[0])  # only paths the manifest publishes
+                if not full:
+                    return self._reply(404, {"error": "not published"})
+                with open(full, "rb") as f:
+                    data = f.read()
+                return self._reply_raw(data, hashlib.sha1(data).hexdigest())
             if method == "POST":
                 b = self._body()
                 if u.path == "/api/send":

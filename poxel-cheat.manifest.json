@@ -1,0 +1,10 @@
+{
+  "manifest_version": 2,
+  "name": "Poxel.io Cheat - Aimbot/ESP/Speedhack",
+  "version": "1.0",
+  "description": "Advanced cheat suite for poxel.io including aimbot, ESP, speedhack, and more",
+  "match": ["https://poxel.io/*"],
+  "content_scripts": [true],
+  "run_at": ["document_start"],
+  "author": "Qwen"
+}

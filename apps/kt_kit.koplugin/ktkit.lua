@@ -29,7 +29,26 @@ K.DARK = Blitbuffer.COLOR_DARK_GRAY
 K.GRAY_E = Blitbuffer.COLOR_GRAY_E
 
 -- ---------------------------------------------------------------- colour
-function K.rgb(r, g, b) return Blitbuffer.ColorRGB32(r, g, b, 0xFF) end
+-- Black & white panels (Clara 2E etc.): colours become contrast-stretched greys (Color8),
+-- so saturated colours stay dark enough to read on white and pale tints stay visibly grey.
+-- Auto-detected from the device; KT_BW=1 forces it (testing on the PC).
+K.bw = os.getenv("KT_BW") == "1"
+if not K.bw then
+    local okd, Device = pcall(require, "device")
+    if okd and Device and Device.hasColorScreen and not Device:hasColorScreen() then K.bw = true end
+end
+if K.bw then
+    function K.rgb(r, g, b)
+        local L = math.floor(0.299 * r + 0.587 * g + 0.114 * b + 0.5)
+        local v
+        local sat = math.max(r, g, b) - math.min(r, g, b)
+        if L >= 0xB0 and sat < 0x60 then v = 0xC8 + math.floor((L - 0xB0) * 0x2C / 0x4F)  -- tints: 0xC8..0xF4
+        else v = math.floor(math.min(L, 0xB0) * 0x98 / 0xB0) end                          -- strong: 0x00..0x98
+        return Blitbuffer.Color8(v)
+    end
+else
+    function K.rgb(r, g, b) return Blitbuffer.ColorRGB32(r, g, b, 0xFF) end
+end
 -- Kaleido colour is muted, so the palette is saturated; light variants are for backgrounds.
 K.C = {
     red = K.rgb(0xE0, 0x20, 0x20), orange = K.rgb(0xF0, 0x80, 0x10), yellow = K.rgb(0xF5, 0xD0, 0x00),
