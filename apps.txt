@@ -652,3 +652,32 @@ shipcaptain|Ship, Captain & Crew|Dice game: roll for a 6 (ship), 5 (captain) and
 nhl|NHL Hockey|Latest NHL scores and the standings by division, with points drawn as colour bars|Network
 neonsign|Neon Signs|Type a word and see it as a glowing neon sign on a brick wall, in pink, blue, green or warm white|Creative
 japanesepatterns|Japanese Patterns|Traditional wagara patterns — seigaiha waves, asanoha hemp leaf, shippo circles, ichimatsu checks — in colour|Creative
+youtube|YouTube|Videos and Shorts in colour with fast e-ink refresh, subscriptions, search and Google sign-in|Network
+snoo|Reddit Client|Full-colour Reddit: subreddits, pictures, threaded comments; sign in to vote, save and reply|Network
+oldreddit|Old Reddit|old.reddit.com with your own login: front page, subreddits, threaded comments, votes, replies, inbox|Network
+ccremote|Claude Code|Remote control of the Claude Code sessions on your PC: live screen, type, approve, new sessions|Tools
+amazons|Amazons|Queens that shoot burning arrows: wall off the board, last to move wins. AI or 2 players|Games
+loa|Lines of Action|Move as far as there are pieces on the line; first to join all pieces wins. AI or 2 players|Games
+jungle|Jungle|Chinese animal chess: rats eat elephants, lions leap rivers, reach the den. AI or 2 players|Games
+darkchess|Dark Chess|Banqi: all pieces face down, flip and fight, cannons jump. AI or 2 players|Games
+ur|Royal Game of Ur|The 4,500-year-old race game: coin dice, rosettes, knock-backs. AI or 2 players|Games
+racetrack|Racetrack|Graph-paper vector racing on a new track every game. AI or 2 players|Games
+papersoccer|Paper Soccer|Draw the ball's path, bounce off old lines, score. AI or 2 players|Games
+fanorona|Fanorona|Madagascar's capture game: approach or withdraw, in long chains. AI or 2 players|Games
+surakarta|Surakarta|Capture by racing round the corner loops. AI or 2 players|Games
+alquerque|Alquerque|The medieval ancestor of draughts on a web of lines. AI or 2 players|Games
+neutron|Neutron|Share one neutral piece: slide it home, then block. AI or 2 players|Games
+dodgem|Dodgem|Race your cars off the board, but never block your rival in. AI or 2 players|Games
+clobber|Clobber|Every move smashes an enemy stone; last move wins. AI or 2 players|Games
+connect6|Connect6|Two stones a turn, six in a row wins. AI or 2 players|Games
+capturefive|Capture Five|Five in a row, or snip off five enemy pairs. AI or 2 players|Games
+orderchaos|Order & Chaos|One wants five in a row, one wants none; both play X and O. AI or 2 players|Games
+notakto|Notakto|All-X tic-tac-toe on several boards; kill the last one and lose. AI or 2 players|Games
+sim|Sim|Colour lines between six dots; your own triangle loses. AI or 2 players|Games
+gale|Gale|Bridge-building connection game: every bridge blocks one of theirs. AI or 2 players|Games
+gamey|Game of Y|Connect all three sides of the triangle; no draws. AI or 2 players|Games
+chomp|Chomp|Bite the chocolate bar, avoid the poisoned square. AI or 2 players|Games
+pentoduel|Pentomino Duel|Place the 12 pentominoes in turn; last piece that fits wins. AI or 2 players|Games
+cribbage|Cribbage|Fifteen-two, pegging to 31, the crib: classic game to 121 vs the computer|Games
+durak|Durak|Russian attack-and-defend card game with trumps vs the computer|Games
+ghost|Ghost|Add letters without finishing a word; five lost rounds spells GHOST. AI or 2 players|Games
