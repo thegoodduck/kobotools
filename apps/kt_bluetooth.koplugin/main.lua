@@ -280,13 +280,23 @@ _G.KT_APPS.bluetooth = function(on_close)
         os.execute(cmd)
         state.msg = "♫ Playing a 3 s test tone…"
         redraw()
-        UIManager:scheduleIn(5, function()
+        -- opening the A2DP stream takes a few seconds: wait for gst-launch to finish (up to 20 s)
+        local tries = 0
+        local function check()
+            tries = tries + 1
             local r = readf(SNDLOG) or ""
-            log("test sound result", r:gsub("\n", " | "))
             local rc = tonumber(r:match("rc=(%d+)"))
-            state.msg = (rc == 0) and "✓ Test tone sent. Did you hear it?" or ("✗ Test tone failed: " .. (r:gsub("rc=%d+", ""):gsub("%s+", " "):sub(1, 70)))
+            if not rc and tries < 10 then UIManager:scheduleIn(2, check); return end
+            log("test sound result", (r:gsub("\n", " | ")))
+            if rc == 0 then state.msg = "✓ Test tone played. Did you hear it?"
+            elseif not rc then state.msg = "✗ Test tone: no answer after 20 s"
+            else
+                local err = r:match("ERROR[^\n]*") or r:gsub("rc=%d+", ""):gsub("%s+", " ")
+                state.msg = "✗ Test tone failed: " .. err:sub(1, 70)
+            end
             redraw()
-        end)
+        end
+        UIManager:scheduleIn(3, check)
     end
 
     local function tap(tx, ty)

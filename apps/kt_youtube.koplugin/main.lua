@@ -1411,6 +1411,12 @@ function App.openSettings()
                 App.session.opts.codec = c
                 if App.session:isUp() then App.session:stop(function() App.session:start() end) end
             end },
+            { icon = "♫", icon_bg = K.C.purple, text = "Sound: " .. (s:get("sound", "auto") == "off" and "off"
+                    or (App.sound_dev and ("on (" .. App.sound_dev .. ")") or "Bluetooth headphones (none connected)")),
+              sub = "Plays through Bluetooth headphones connected in the Bluetooth app. Tap to re-check / switch", fn = function()
+                K.choose("Sound", { "Bluetooth headphones (auto) — re-check now", "Off" }, function(i)
+                    s:set("sound", i == 1 and "auto" or "off"); s:flush()
+                    App.restartForSound(); App.refreshTop() end) end },
             { icon = "CC", icon_bg = BLACK, text = "Captions: " .. (s:get("cc", true) and "on" or "off"), sub = "The Clara Colour has no speaker: captions recommended", fn = function()
                 s:set("cc", not s:get("cc", true)); s:flush() end },
             { icon = "⏭", icon_bg = K.C.green, text = "Autoplay next: " .. (s:get("autoplay", true) and "on" or "off"), sub = "Plays the next video of the list when one ends", fn = function()
@@ -2215,7 +2221,36 @@ function App.exit()
         if App.on_close then App.on_close() end
     end
     App.session:stop(finish)
+    pcall(function() require("ktyt_audio").stop() end)
     UIManager:scheduleIn(3, finish)
+end
+
+-- Sound through Bluetooth headphones: decided when the player (Chromium) starts, since Chromium's audio
+-- output is fixed at launch. Returns true if sound is on.
+function App.setupSound()
+    local AU = require("ktyt_audio")
+    AU.stop()
+    App.sound_dev, App.sound_why = nil, nil
+    if App.store:get("sound", "auto") ~= "off" then
+        local ok, dev, why = pcall(AU.connectedAudio)
+        if ok then App.sound_dev, App.sound_why = dev, why end
+    else
+        App.sound_why = "turned off in Settings"
+    end
+    if App.sound_dev and AU.start() then return true end
+    App.sound_dev = nil
+    return false
+end
+
+-- re-check headphones and restart the player with/without sound
+function App.restartForSound()
+    local S = App.session
+    local function go()
+        S.opts.audio = App.setupSound()
+        S:start()
+        K.info(S.opts.audio and ("♫ Sound on: " .. App.sound_dev) or ("Sound off: " .. tostring(App.sound_why)), 3)
+    end
+    if S:isUp() then S:stop(go) else go() end
 end
 
 function App.open(on_close)
@@ -2232,7 +2267,8 @@ function App.open(on_close)
     E.dither_algo = App.store:get("dither2", "auto")
     local force_mode = os.getenv("KT_YOUTUBE_MODE") -- testing
     if force_mode and E.BY_KEY[force_mode] then App.store:set("mode", force_mode) end
-    App.session = PL.new{ W = Screen:getWidth(), H = Screen:getHeight(), codec = App.store:get("codec", "h264"),
+    local audio = App.setupSound()
+    App.session = PL.new{ W = Screen:getWidth(), H = Screen:getHeight(), codec = App.store:get("codec", "h264"), audio = audio,
         crash_log = K.dataDir("youtube") .. "/crash-log.txt" }
     App.restarts = {}
     App.session:on("tick", function(st) if App.player and App.player.visible then App.player:onStatus(st) end end)

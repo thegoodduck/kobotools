@@ -256,6 +256,8 @@ html,body{margin:0;padding:0;background:#000;overflow:hidden}
 <feFuncB id="kb" type="gamma" amplitude="1" exponent="1" offset="0"/></feComponentTransfer></filter></svg>
 <script>
 var kt = {P:null, ready:0, apiReady:0, st:-2, err:0, cc:1, pending:null, title:'', author:''};
+kt.sound=0;
+kt.applySound = function(p){ try { if (kt.sound) { p.unMute(); p.setVolume(100); } else p.mute(); } catch(x) {} };
 kt.layout = function(c){
   var w = document.getElementById('wrap');
   w.style.width = c.cw + 'px'; w.style.height = c.ch + 'px';
@@ -273,11 +275,11 @@ kt.layout = function(c){
 };
 kt.make = function(id, start){
   kt.P = new YT.Player('p', {width:'100%', height:'100%', videoId:id || '',
-    playerVars:{autoplay:1, mute:1, controls:0, playsinline:1, rel:0, iv_load_policy:3, fs:0,
+    playerVars:{autoplay:1, mute:kt.sound ? 0 : 1, controls:0, playsinline:1, rel:0, iv_load_policy:3, fs:0,
       disablekb:1, cc_load_policy:kt.cc, cc_lang_pref:'en', start:Math.floor(start||0), enablejsapi:1,
       origin:location.origin},
     events:{
-      onReady:function(e){kt.ready=1; try{e.target.mute();}catch(x){}
+      onReady:function(e){kt.ready=1; kt.applySound(e.target);
         if(kt.pending){var q=kt.pending; kt.pending=null; kt.load(q[0], q[1]);} },
       onStateChange:function(e){kt.st=e.data; if(e.data==1) kt.err=0;},
       onError:function(e){kt.err=e.data;}
@@ -289,7 +291,7 @@ kt.load = function(id, start){
   if (!kt.P) { kt.make(id, start); return 'created'; }
   if (!kt.ready) { kt.pending = [id, start]; return 'queued'; }
   kt.P.loadVideoById({videoId:id, startSeconds:start||0});
-  try { kt.P.mute(); } catch(x) {}
+  kt.applySound(kt.P);
   return 'loaded';
 };
 kt.cmd = function(c, a){
@@ -427,6 +429,24 @@ function S:start()
         CHROMIUM_EXTRA_FLAGS = "--autoplay-policy=no-user-gesture-required --disable-background-media-suspend "
             .. "--disable-renderer-backgrounding --disable-background-timer-throttling --disable-backgrounding-occluded-windows",
     }
+    if self.opts.audio then
+        -- sound via Bluetooth (ktyt_audio): an unmuted copy of the launcher, ALSA -> FIFO -> GStreamer
+        local AU = require("ktyt_audio")
+        local dir = launcher:match("^(.*)/[^/]*$") or "."
+        local src = launcher
+        if launcher:match("desktop%.sh$") then -- PC test launcher: run chromium.sh the way desktop.sh does
+            src = dir .. "/chromium.sh"
+            env.CHROMIUM_DIR, env.CHROMIUM_DNS = dir .. "/fetch/amd64", "never"
+        else
+            env.CHROMIUM_DIR = dir
+        end
+        local l = AU.launcher(src)
+        if l then
+            launcher = l
+            env.ALSA_CONFIG_PATH = AU.CONF
+            logger.info("kt_youtube: Chromium with sound ->", AU.FIFO)
+        end
+    end
     local ok, err = self.cdp:start(launcher, env)
     if not ok then
         self.state = "failed"; self.stage = "cannot start Chromium: " .. tostring(err)
@@ -593,7 +613,7 @@ end
 
 function S:serve(p)
     local url = p.request and p.request.url or ""
-    local body, ctype = PAGE, "text/html; charset=utf-8"
+    local body, ctype = PAGE:gsub("kt%.sound=0;", "kt.sound=" .. (self.opts.audio and 1 or 0) .. ";"), "text/html; charset=utf-8"
     if not url:find("player%.html") then body, ctype = "", "text/plain" end
     local mime = require("mime")
     self.cdp:send("Fetch.fulfillRequest", {
