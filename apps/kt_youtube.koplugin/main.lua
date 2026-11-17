@@ -1415,9 +1415,13 @@ function App.openSettings()
                 s:set("cc", not s:get("cc", true)); s:flush() end },
             { icon = "⏭", icon_bg = K.C.green, text = "Autoplay next: " .. (s:get("autoplay", true) and "on" or "off"), sub = "Plays the next video of the list when one ends", fn = function()
                 s:set("autoplay", not s:get("autoplay", true)); s:flush() end },
-            { icon = "◉", icon_bg = BLACK, text = "Colour reset (flash): " .. (s:get("flash_every", 120) > 0 and ("every " .. s:get("flash_every", 120) .. " frames") or "never"),
-              sub = "Stops colours drifting the longer a video plays; one short flash of the video", fn = function()
-                K.choose("Colour reset flash", { "Every 60 frames (~25 s)", "Every 120 frames (~50 s)", "Every 300 frames (~2 min)", "Never" }, function(i)
+            { icon = "▦", icon_bg = K.C.teal, text = "Dithering: " .. (s:get("dither", "ordered") == "ordered" and "Ordered (stable)" or "Diffusion (finer)"),
+              sub = "Ordered: still areas don't shimmer, less ghosting. Diffusion: finer detail, dots crawl", fn = function()
+                local d = s:get("dither", "ordered") == "ordered" and "diffusion" or "ordered"
+                s:set("dither", d); s:flush(); E.dither_algo = d; App.refreshTop() end },
+            { icon = "◉", icon_bg = BLACK, text = "Colour reset (flash): " .. (s:get("flash_every", 120) > 0 and ("after " .. s:get("flash_every", 120) .. " frames of motion") or "never"),
+              sub = "Stops colours drifting; counts only the parts of the picture that moved", fn = function()
+                K.choose("Colour reset flash", { "After 60 frames of motion", "After 120 frames of motion", "After 300 frames of motion", "Never" }, function(i)
                     s:set("flash_every", ({ 60, 120, 300, 0 })[i]); s:flush(); App.refreshTop() end) end },
             { icon = "✦", icon_bg = K.C.orange, text = "Ghost cleanup: every " .. s:get("hq_every", 40) .. " frames", sub = "A sharp non-flashing frame in the fast modes (0 = never)", fn = function()
                 K.choose("Ghost cleanup", { "Every 20 frames", "Every 40 frames", "Every 80 frames", "Never" }, function(i)
@@ -1641,9 +1645,16 @@ function PlayerView:init()
     self.hits = {}
     self.visible = false
     self.engine = E.new()
+    self.decoder = E.newDecoder()
     self.since_hq = 0
 end
 function PlayerView:getSize() return Geom:new{ w = self.W, h = self.H } end
+
+-- forget the last shown frame (decoder-owned buffers are recycled, not freed)
+function PlayerView:dropFrame()
+    if self.frame_bb and not self.decoder:owns(self.frame_bb) then self.frame_bb:free() end
+    self.frame_bb = nil
+end
 
 function PlayerView:mode() return E.BY_KEY[App.store:get("mode", "hybrid")] or E.MODES[1] end
 
@@ -1663,7 +1674,7 @@ function PlayerView:open(it, list, idx)
     self.paused_hq = false
     self.error_shown = nil
     self.liked = nil
-    if self.frame_bb then self.frame_bb:free(); self.frame_bb = nil end
+    self:dropFrame()
     self.geo = self:geometry()
     self.engine:resetStats()
     self.since_hq = 0
@@ -1700,7 +1711,8 @@ function PlayerView:close()
     S:stopScreencast()
     self.visible = false
     UIManager:close(self)
-    if self.frame_bb then self.frame_bb:free(); self.frame_bb = nil end
+    self:dropFrame()
+    self.decoder:free() -- give the frame buffers back while browsing (Chromium needs the RAM)
     App.browser:refresh("full")
 end
 
@@ -1718,9 +1730,20 @@ function PlayerView:frameTick()
     local st = self.status or {}
     if f and self.engine:ready(mode) then
         S.frame = nil
+        -- ack first: Chromium captures + encodes the next frame while we decode and drive the panel
+        -- (acking after presenting serialised the two and cost a whole capture time per frame)
+        S:ackFrame(f)
         local data = require("mime").unb64(f.data)
         local x, y, w, h = self:videoRect()
-        local ok, img = pcall(require("ffi/jpeg").openDocumentFromMem, data, not mode.grey)
+        local t_dec = E.now()
+        local ok, img = pcall(self.decoder.decode, self.decoder, data, not mode.grey, self.frame_bb)
+        if ok and img then
+            -- timing stats (logged every 60 frames; shown in the player's status line)
+            local st2 = self.perf or { n = 0, dec = 0, pres = 0 }
+            self.perf = st2
+            st2.dec = st2.dec + (E.now() - t_dec)
+            st2.t_pres = E.now()
+        end
         if ok and img then
             local iw, ih = img:getWidth(), img:getHeight()
             local ox, oy = x + math.max(0, math.floor((w - iw) / 2)), y + math.max(0, math.floor((h - ih) / 2))
@@ -1733,20 +1756,29 @@ function PlayerView:frameTick()
             local prev = self.frame_bb
             if prev and (prev:getType() ~= img:getType()) then prev = nil end
             self.engine:present(img, prev, ox, oy, x, y, w, h, mode, { hq = hq })
+            local pf = self.perf
+            pf.pres = pf.pres + (E.now() - pf.t_pres)
+            pf.n = pf.n + 1
+            if pf.n >= 60 then
+                logger.info(string.format("kt_youtube perf: %s %dx%d decode %.1f ms, present %.1f ms, %.2f fps",
+                    mode.key, iw, ih, pf.dec / pf.n * 1000, pf.pres / pf.n * 1000, self.engine:fps()))
+                self.perf = nil
+            end
             -- Kaleido drift: non-flashing updates leave residual charge, so colours skew more and more
             -- as frames pass. A periodic flashing colour refresh (GCC16) resets the panel.
+            -- counted in "whole frames' worth of change": a talking head that only moves a few tiles
+            -- flashes far less often than a fast pan, which needs it sooner
             local flash_every = App.store:get("flash_every", 120)
-            self.since_flash = (self.since_flash or 0) + 1
+            self.since_flash = (self.since_flash or 0) + (self.engine.changed or 1)
             if self.flash_now or (flash_every > 0 and self.since_flash >= flash_every) then
                 self:flashReset(mode)
             end
-            if self.frame_bb then self.frame_bb:free() end
+            if self.frame_bb and not self.decoder:owns(self.frame_bb) then self.frame_bb:free() end
             self.frame_bb = img
             self.frame_off = { ox, oy }
             self.paused_hq = false
             self.last_frame_t = os.time()
         end
-        S:ackFrame(f)
     elseif st.s == 2 and not self.paused_hq and self.frame_bb and self.last_frame_t and os.time() - self.last_frame_t >= 1 then
         -- paused: redraw the still frame in full quality once
         self.paused_hq = true
@@ -2067,7 +2099,7 @@ function PlayerView:toggleFull()
     if self.item.short then return end
     self.full = not self.full
     self.geo = self:geometry()
-    if self.frame_bb then self.frame_bb:free(); self.frame_bb = nil end
+    self:dropFrame()
     App.session:applyGeometry(self.geo)
     App.session:startScreencast(self:mode().jpeg, true)
     self.first_frame = true
@@ -2173,6 +2205,7 @@ function App.open(on_close)
     App.closing = false
     App.feed_items, App.feed_loading = nil, false
     App.store = A.Store.open(K.dataDir("youtube"))
+    E.dither_algo = App.store:get("dither", "ordered")
     local force_mode = os.getenv("KT_YOUTUBE_MODE") -- testing
     if force_mode and E.BY_KEY[force_mode] then App.store:set("mode", force_mode) end
     App.session = PL.new{ W = Screen:getWidth(), H = Screen:getHeight(), codec = App.store:get("codec", "h264"),
@@ -2190,7 +2223,7 @@ function App.open(on_close)
         local P = App.player
         if not (P and P.visible) or App.closing then return end
         -- drop the frozen last frame so the reason / "restarting" message shows
-        if P.frame_bb then P.frame_bb:free(); P.frame_bb = nil end
+        P:dropFrame()
         if P.item and P.status and P.status.t and not P.item.short then
             App.store:setResume(P.item.id, P.status.t, P.status.d)
         end

@@ -39,11 +39,27 @@ local W = { DU = 1, GC16 = 2, GL16 = 3, GLR16 = 4, A2 = 6, GCC16 = 10, GLRC16 = 
 E.W = W
 local F_DITHER = 0x1
 local CFA_G2 = 0x600
+-- dither_mode: 0x100/0x200/0x300 = Y8 -> Y4/Y2/Y1; low byte = algorithm (0 quantise, 1 ordered/Bayer,
+-- 2 error diffusion). Done by the MDP hardware block, free for the CPU.
+-- Motion uses ORDERED by default: error diffusion makes dots crawl over areas that didn't change, and every
+-- flipped pixel adds ghosting; an ordered pattern is fixed to the screen, so a static area stays identical
+-- from frame to frame (also lets the tile diff skip it). Settings > Dithering switches back to diffusion.
 local DITHER_Y1 = 0x302 -- HWTCON_FLAG_USE_DITHERING_Y8_Y1_S
 local DITHER_Y4 = 0x102 -- HWTCON_FLAG_USE_DITHERING_Y8_Y4_S
+E.dither_algo = "ordered" -- "ordered" | "diffusion" (set by the app from its settings)
+local function ditherFor(dmode)
+    if not dmode then return nil end
+    if E.dither_algo == "ordered" then return bit.bor(bit.band(dmode, 0xFF00), 0x01) end
+    return bit.bor(bit.band(dmode, 0xFF00), 0x02)
+end
+E.ditherFor = ditherFor
 
-local COLOR_CSS = "saturate(1.45) contrast(1.06)"
-local FAST_CSS = "saturate(1.8) contrast(1.15)"
+-- The CFA_EINK_G2 flag we send with colour updates already boosts saturation by ~50% in the driver;
+-- stacking a big CSS boost on top clips colours and kills contrast (KOReader #11756: >75% total
+-- "murders content"). Keep the CSS boost moderate; the fast (dithered DU) modes get a little more,
+-- since dithering to 8 primaries washes colour out.
+local COLOR_CSS = "saturate(1.15) contrast(1.06)"
+local FAST_CSS = "saturate(1.4) contrast(1.12)"
 local GREY_CSS = "grayscale(1) contrast(1.35) brightness(1.05)"
 
 -- interval: whole = min seconds between frames; bands = seconds for one full sweep of all bands;
@@ -127,6 +143,7 @@ function Engine:rawSubmit(x, y, w, h, wfm, full, cfa, dmode)
         if pw <= 1 or ph <= 1 then return nil end
         local color = E.hasColor()
         if (wfm == W.GLRC16 or wfm == W.GCC16) and not color then wfm = (wfm == W.GCC16) and W.GC16 or W.GLR16 end
+        dmode = ditherFor(dmode)
         local flags = 0
         if dmode then flags = F_DITHER end
         if cfa and color then flags = bit.bor(flags, fb.CFA_PROCESSING_FLAG or CFA_G2) end
@@ -165,6 +182,110 @@ function Engine:waitIdle()
     local t0 = now()
     for k, m in pairs(self.markers) do self:waitMarker(m); self.markers[k] = nil end
     return now() - t0
+end
+
+---------------------------------------------------------------------------------------------------
+-- fast frame decoder
+--   * one TurboJPEG handle for the whole session (ffi/jpeg creates + destroys one per image)
+--   * TJPARAM_FASTDCT + TJPARAM_FASTUPSAMPLE: the integer IDCT and nearest chroma upsampling are the
+--     cheapest paths on the A53 NEON code; the difference is invisible after e-ink dithering
+--   * colour frames decode straight into a 32-bit buffer in the framebuffer's own byte order
+--     (BGRX on Kobo's 32bpp BGR framebuffer), so presenting a region is a plain row copy instead of a
+--     per-pixel RGB24 -> RGB32 conversion; grey frames decode to 8-bit luma (no chroma work at all)
+--   * frame buffers are recycled (two per size: current + previous) instead of malloc/free per frame
+---------------------------------------------------------------------------------------------------
+local BB = require("ffi/blitbuffer")
+local tj, tjInit
+do
+    local ok = pcall(function()
+        require("ffi/jpeg") -- cdefs (ffi/turbojpeg_h)
+        tj = ffi.loadlib("turbojpeg", "0.5.0", "turbojpeg", "0.4.0", "turbojpeg", "0.3.0", "turbojpeg")
+        tjInit = (pcall(function() return tj.tj3Init ~= nil end) and tj.tj3Init)
+            or function(t) return tj.tj3InitVersion(t, tj.TURBOJPEG_VERSION_NUMBER) end
+    end)
+    if not ok then tj = nil end
+end
+
+local Dec = {}
+Dec.__index = Dec
+function E.newDecoder()
+    return setmetatable({ pool = {} }, Dec)
+end
+
+function Dec:handle()
+    if self.h == nil and tj then
+        local h = tjInit(tj.TJINIT_DECOMPRESS)
+        if h ~= nil then
+            pcall(function()
+                tj.tj3Set(h, tj.TJPARAM_FASTDCT, 1)
+                tj.tj3Set(h, tj.TJPARAM_FASTUPSAMPLE, 1)
+            end)
+            self.h = h
+        else
+            self.h = false
+        end
+    end
+    return self.h or nil
+end
+
+-- a recycled buffer of this size/type that isn't `keep` (the previous frame, still needed for diffs)
+function Dec:buffer(w, h, bbtype, keep)
+    local key = w .. "x" .. h .. ":" .. bbtype
+    local list = self.pool[key]
+    if not list then
+        -- size changed: free everything else that isn't the kept frame
+        for k, l in pairs(self.pool) do
+            for _, b in ipairs(l) do if b ~= keep then b:free() end end
+            self.pool[k] = nil
+        end
+        list = {}
+        self.pool[key] = list
+    end
+    for _, b in ipairs(list) do
+        if b ~= keep then return b end
+    end
+    local b = BB.new(w, h, bbtype)
+    list[#list + 1] = b
+    return b
+end
+
+-- Is `b` owned by the pool? (then callers must not free it)
+function Dec:owns(b)
+    for _, l in pairs(self.pool) do for _, x in ipairs(l) do if x == b then return true end end end
+    return false
+end
+
+-- data: JPEG bytes. Returns a BlitBuffer (owned by the decoder; valid until the frame after next).
+function Dec:decode(data, color, keep)
+    local h = self:handle()
+    if not h then
+        return require("ffi/jpeg").openDocumentFromMem(data, color), false
+    end
+    local src = ffi.cast("unsigned char*", data)
+    if tj.tj3DecompressHeader(h, src, #data) < 0 then error("JPEG header") end
+    local w = tj.tj3Get(h, tj.TJPARAM_JPEGWIDTH)
+    local ht = tj.tj3Get(h, tj.TJPARAM_JPEGHEIGHT)
+    local bb, fmt
+    if color then
+        bb = self:buffer(w, ht, BB.TYPE_BBRGB32, keep)
+        fmt = Screen.isBGRFrameBuffer and Screen:isBGRFrameBuffer() and tj.TJPF_BGRX or tj.TJPF_RGBX
+    else
+        bb = self:buffer(w, ht, BB.TYPE_BB8, keep)
+        fmt = tj.TJPF_GRAY
+    end
+    if tj.tj3Decompress8(h, src, #data, ffi.cast("unsigned char*", bb.data), bb.stride, fmt) < 0 then
+        error("JPEG decode")
+    end
+    return bb, true
+end
+
+function Dec:free()
+    for k, l in pairs(self.pool) do
+        for _, b in ipairs(l) do b:free() end
+        self.pool[k] = nil
+    end
+    if self.h then tj.tj3Destroy(self.h) end
+    self.h = nil
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -268,12 +389,17 @@ function Engine:present(img, prev, ox, oy, x, y, w, h, mode, opts)
     self:layout(x, y, w, h, mode)
     local t = now()
     local hqw = (mode.color and E.hasColor()) and W.GLRC16 or W.GLR16
+    -- fraction of the video rectangle driven with the fast waveform this time (ghosting accumulates
+    -- with it; the app schedules its cleanup flash from the running total, like Modos Glider's auto-clear)
+    self.changed = 0
     if opts.hq then
+        -- a clean frame: nothing accumulates
         self:waitIdle()
         Screen.bb:blitFrom(img, ox, oy, 0, 0, math.min(img:getWidth(), x + w - ox), math.min(img:getHeight(), y + h - oy))
         self.markers.all = self:rawSubmit(x, y, w, h, hqw, true, mode.color, nil)
         for _, r in ipairs(self.regions) do r.still, r.need_hq = 0, false end
     elseif mode.strat == "whole" then
+        self.changed = 1
         self:waitMarker(self.markers[1]); self.markers[1] = nil
         self:waitMarker(self.markers.all); self.markers.all = nil
         blitRegion(img, ox, oy, self.regions[1])
@@ -286,6 +412,7 @@ function Engine:present(img, prev, ox, oy, x, y, w, h, mode, opts)
         self:waitMarker(self.markers[i]); self.markers[i] = nil
         blitRegion(img, ox, oy, r)
         self.markers[i] = self:rawSubmit(r.x, r.y, r.w, r.h, mode.wfm, mode.full, mode.cfa, mode.dither)
+        self.changed = 1 / #self.regions
     else -- tiles
         self:waitMarker(self.markers.all); self.markers.all = nil
         local thresh = mode.thresh or 10
@@ -298,6 +425,7 @@ function Engine:present(img, prev, ox, oy, x, y, w, h, mode, opts)
                 self.markers[i] = self:rawSubmit(r.x, r.y, r.w, r.h, mode.wfm, mode.full, mode.cfa, mode.dither)
                 r.still, r.need_hq = 0, mode.still ~= nil
                 sent = sent + 1
+                if w > 0 and h > 0 then self.changed = self.changed + (r.w * r.h) / (w * h) end
             else
                 r.still = r.still + 1
                 if r.need_hq and r.still >= 2 then
