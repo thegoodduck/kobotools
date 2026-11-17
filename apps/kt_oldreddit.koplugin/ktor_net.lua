@@ -74,6 +74,8 @@ local function storeSetCookie(sc)
     end
 end
 local function cookieHeader()
+    -- old.reddit's "are you over 18?" gate for adult subreddits: answered yes (sent only to reddit.com)
+    if not N.cookies.over18 then N.cookies.over18 = "1" end
     local parts = {}
     for k, v in pairs(N.cookies) do parts[#parts + 1] = k .. "=" .. v end
     table.sort(parts)
@@ -101,7 +103,7 @@ function N.http(method, url, body, extra, max_bytes)
             local host = url:match("^https?://([^/:]+)") or ""
             local to_reddit = host == "reddit.com" or host:find("%.reddit%.com$") ~= nil
             local hdrs = { ["User-Agent"] = UA, ["Accept-Encoding"] = "identity", ["Accept-Language"] = "en" }
-            if to_reddit and next(N.cookies) then hdrs["Cookie"] = cookieHeader() end
+            if to_reddit then hdrs["Cookie"] = cookieHeader() end
             for k, v in pairs(extra or {}) do hdrs[k] = v end
             if body then
                 hdrs["Content-Type"] = "application/x-www-form-urlencoded"

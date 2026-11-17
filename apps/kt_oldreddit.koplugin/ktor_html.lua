@@ -147,6 +147,17 @@ local function voteState(seg)
     return 0
 end
 
+-- NSFW: Reddit hands out blurred previews ("...&blur=40&...", signed, so the parameter can't simply be
+-- dropped). The original upload on i.redd.it is never blurred: use it instead. External previews have
+-- no unblurred twin (nil -> the caller falls back to the post's own link).
+local function unblur(u)
+    if not u or not u:find("[?&]blur=") then return u end
+    local id, ext = u:match("^https://preview%.redd%.it/([%w_%-]+)%.(%a+)")
+    if id then return "https://i.redd.it/" .. id .. "." .. ext end
+    return nil
+end
+P.unblur = unblur
+
 local function parsePost(tag, body)
     local p = {
         name = attr(tag, "data-fullname"), author = attr(tag, "data-author"), sub = attr(tag, "data-subreddit"),
@@ -173,6 +184,9 @@ local function parsePost(tag, body)
     if p.gallery then p.media = "gallery"
     elseif kind == "video" or (p.domain or ""):find("v%.redd%.it") then p.media = "video"
     elseif u:find("i%.redd%.it/") or u:find("i%.imgur%.com/.+%.%a+$") or u:lower():find("%.jpe?g$") or u:lower():find("%.png$") then p.media = "image" end
+    -- NSFW thumbnails come blurred (or as a placeholder): show the picture itself, scaled down
+    if p.nsfw and p.media == "image" then p.thumb = u
+    elseif p.thumb then p.thumb = unblur(p.thumb) or p.thumb end
     return p
 end
 
@@ -209,6 +223,7 @@ function P.listing(html)
     return res
 end
 
+
 local function collectImages(seg, out, seen)
     local found = {}
     for _, pat in ipairs({ 'https://i%.redd%.it/[^"%s<>\']+', 'https://preview%.redd%.it/[^"%s<>\']+' }) do
@@ -216,9 +231,9 @@ local function collectImages(seg, out, seen)
     end
     table.sort(found, function(x, y) return x[1] < y[1] end)
     for _, f in ipairs(found) do
-        local u = U(f[2])
-        local key = u:match("^[^?]+")
-        if not seen[key] and (u:find("%.jpe?g") or u:find("%.png") or u:find("%.gif") or u:find("%.webp")) then
+        local u = unblur(U(f[2]))
+        local key = u and u:match("^[^?]+")
+        if key and not seen[key] and (u:find("%.jpe?g") or u:find("%.png") or u:find("%.gif") or u:find("%.webp")) then
             seen[key] = true; out[#out + 1] = u
         end
     end
@@ -229,12 +244,14 @@ end
 local function bestPreview(seg, id)
     if not id or id == "" then return nil end
     local esc = id:gsub("[%p]", "%%%0")
+    local blurred
     local function pick(allow_crop)
         local best, bw, over, ow
         for _, host in ipairs({ "preview", "external%-preview" }) do
             for u in seg:gmatch("https://" .. host .. "%.redd%.it/" .. esc .. "%.%a+%?[^\"%s<>']+") do
                 u = U(u)
-                if allow_crop or not u:find("crop=", 1, true) then
+                if u:find("[?&]blur=") then blurred = blurred or u
+                elseif allow_crop or not u:find("crop=", 1, true) then
                     local w = tonumber(u:match("[?&]width=(%d+)") or "") or 0
                     if w <= 1200 then
                         if not bw or w > bw then best, bw = u, w end
@@ -245,7 +262,7 @@ local function bestPreview(seg, id)
         if best and bw >= 400 then return best end
         return over or best
     end
-    return pick(false) or pick(true)
+    return pick(false) or pick(true) or unblur(blurred)
 end
 P.bestPreview = bestPreview
 
