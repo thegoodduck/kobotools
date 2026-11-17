@@ -1415,10 +1415,10 @@ function App.openSettings()
                 s:set("cc", not s:get("cc", true)); s:flush() end },
             { icon = "⏭", icon_bg = K.C.green, text = "Autoplay next: " .. (s:get("autoplay", true) and "on" or "off"), sub = "Plays the next video of the list when one ends", fn = function()
                 s:set("autoplay", not s:get("autoplay", true)); s:flush() end },
-            { icon = "▦", icon_bg = K.C.teal, text = "Dithering: " .. (s:get("dither", "ordered") == "ordered" and "Ordered (stable)" or "Diffusion (finer)"),
-              sub = "Ordered: still areas don't shimmer, less ghosting. Diffusion: finer detail, dots crawl", fn = function()
-                local d = s:get("dither", "ordered") == "ordered" and "diffusion" or "ordered"
-                s:set("dither", d); s:flush(); E.dither_algo = d; App.refreshTop() end },
+            { icon = "▦", icon_bg = K.C.teal, text = "Dithering: " .. ({ auto = "Automatic", ordered = "Ordered (stable)", diffusion = "Diffusion (smooth)" })[s:get("dither2", "auto")],
+              sub = "Automatic: smooth in colour, stable grid in black & white. Ordered can show a dot screen in colour", fn = function()
+                local d = ({ auto = "ordered", ordered = "diffusion", diffusion = "auto" })[s:get("dither2", "auto")] or "auto"
+                s:set("dither2", d); s:flush(); E.dither_algo = d; App.refreshTop() end },
             { icon = "◉", icon_bg = BLACK, text = "Colour reset (flash): " .. (s:get("flash_every", 120) > 0 and ("after " .. s:get("flash_every", 120) .. " frames of motion") or "never"),
               sub = "Stops colours drifting; counts only the parts of the picture that moved", fn = function()
                 K.choose("Colour reset flash", { "After 60 frames of motion", "After 120 frames of motion", "After 300 frames of motion", "Never" }, function(i)
@@ -2205,7 +2205,7 @@ function App.open(on_close)
     App.closing = false
     App.feed_items, App.feed_loading = nil, false
     App.store = A.Store.open(K.dataDir("youtube"))
-    E.dither_algo = App.store:get("dither", "ordered")
+    E.dither_algo = App.store:get("dither2", "auto")
     local force_mode = os.getenv("KT_YOUTUBE_MODE") -- testing
     if force_mode and E.BY_KEY[force_mode] then App.store:set("mode", force_mode) end
     App.session = PL.new{ W = Screen:getWidth(), H = Screen:getHeight(), codec = App.store:get("codec", "h264"),

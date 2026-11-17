@@ -46,10 +46,14 @@ local CFA_G2 = 0x600
 -- from frame to frame (also lets the tile diff skip it). Settings > Dithering switches back to diffusion.
 local DITHER_Y1 = 0x302 -- HWTCON_FLAG_USE_DITHERING_Y8_Y1_S
 local DITHER_Y4 = 0x102 -- HWTCON_FLAG_USE_DITHERING_Y8_Y4_S
-E.dither_algo = "ordered" -- "ordered" | "diffusion" (set by the app from its settings)
-local function ditherFor(dmode)
+-- On the colour modes (CFA on) the regular Bayer grid beats against the Kaleido colour-filter grid and
+-- shows as a dot screen over the picture, so "auto" uses ordered only for the black & white / grey modes.
+E.dither_algo = "auto" -- "auto" | "ordered" | "diffusion" (set by the app from its settings)
+local function ditherFor(dmode, cfa)
     if not dmode then return nil end
-    if E.dither_algo == "ordered" then return bit.bor(bit.band(dmode, 0xFF00), 0x01) end
+    local algo = E.dither_algo
+    if algo == "auto" then algo = cfa and "diffusion" or "ordered" end
+    if algo == "ordered" then return bit.bor(bit.band(dmode, 0xFF00), 0x01) end
     return bit.bor(bit.band(dmode, 0xFF00), 0x02)
 end
 E.ditherFor = ditherFor
@@ -58,8 +62,9 @@ E.ditherFor = ditherFor
 -- stacking a big CSS boost on top clips colours and kills contrast (KOReader #11756: >75% total
 -- "murders content"). Keep the CSS boost moderate; the fast (dithered DU) modes get a little more,
 -- since dithering to 8 primaries washes colour out.
-local COLOR_CSS = "saturate(1.15) contrast(1.06)"
-local FAST_CSS = "saturate(1.4) contrast(1.12)"
+-- brightness first: e-ink (and dithering especially) renders darker than a backlit screen
+local COLOR_CSS = "brightness(1.1) saturate(1.2) contrast(1.06)"
+local FAST_CSS = "brightness(1.15) saturate(1.4) contrast(1.08)"
 local GREY_CSS = "grayscale(1) contrast(1.35) brightness(1.05)"
 
 -- interval: whole = min seconds between frames; bands = seconds for one full sweep of all bands;
@@ -143,7 +148,7 @@ function Engine:rawSubmit(x, y, w, h, wfm, full, cfa, dmode)
         if pw <= 1 or ph <= 1 then return nil end
         local color = E.hasColor()
         if (wfm == W.GLRC16 or wfm == W.GCC16) and not color then wfm = (wfm == W.GCC16) and W.GC16 or W.GLR16 end
-        dmode = ditherFor(dmode)
+        dmode = ditherFor(dmode, cfa)
         local flags = 0
         if dmode then flags = F_DITHER end
         if cfa and color then flags = bit.bor(flags, fb.CFA_PROCESSING_FLAG or CFA_G2) end
@@ -173,6 +178,11 @@ function Engine:rawSubmit(x, y, w, h, wfm, full, cfa, dmode)
     return nil
 end
 
+-- rough waveform durations (s): used to skip a tile whose previous update is surely still running,
+-- instead of blocking the whole frame on it
+local WFM_TIME = { [W.A2] = 0.13, [W.DU] = 0.27 }
+local function wfmTime(wfm) return WFM_TIME[wfm] or 0.47 end
+
 function Engine:waitMarker(m)
     if self.mtk and m then pcall(Screen.mech_wait_update_complete, Screen, m) end
 end
@@ -181,6 +191,7 @@ end
 function Engine:waitIdle()
     local t0 = now()
     for k, m in pairs(self.markers) do self:waitMarker(m); self.markers[k] = nil end
+    for _, r in ipairs(self.regions or {}) do r.busy_until = 0 end
     return now() - t0
 end
 
@@ -417,24 +428,34 @@ function Engine:present(img, prev, ox, oy, x, y, w, h, mode, opts)
         self:waitMarker(self.markers.all); self.markers.all = nil
         local thresh = mode.thresh or 10
         local sent = 0
+        local tnow = now()
         for i, r in ipairs(self.regions) do
             local d = tileDiff(img, prev, ox, oy, r.x, r.y, r.w, r.h)
-            if d > thresh then
-                self:waitMarker(self.markers[i]); self.markers[i] = nil
-                blitRegion(img, ox, oy, r)
-                self.markers[i] = self:rawSubmit(r.x, r.y, r.w, r.h, mode.wfm, mode.full, mode.cfa, mode.dither)
-                r.still, r.need_hq = 0, mode.still ~= nil
-                sent = sent + 1
-                if w > 0 and h > 0 then self.changed = self.changed + (r.w * r.h) / (w * h) end
+            local busy = tnow < (r.busy_until or 0)
+            if d > thresh or r.dirty then
+                if busy then
+                    -- previous update of this tile still running: don't stall every other tile on it;
+                    -- remember it changed and send it on the next frame
+                    r.dirty = true
+                else
+                    self:waitMarker(self.markers[i]); self.markers[i] = nil
+                    blitRegion(img, ox, oy, r)
+                    self.markers[i] = self:rawSubmit(r.x, r.y, r.w, r.h, mode.wfm, mode.full, mode.cfa, mode.dither)
+                    r.busy_until = tnow + wfmTime(mode.wfm)
+                    r.still, r.need_hq, r.dirty = 0, mode.still ~= nil, false
+                    sent = sent + 1
+                    if w > 0 and h > 0 then self.changed = self.changed + (r.w * r.h) / (w * h) end
+                end
             else
                 r.still = r.still + 1
-                if r.need_hq and r.still >= 2 then
+                if r.need_hq and r.still >= 2 and not busy then
                     -- settled: one full-quality colour redraw of this tile with the current picture
                     self:waitMarker(self.markers[i]); self.markers[i] = nil
                     blitRegion(img, ox, oy, r)
                     local sw = mode.still
                     if (sw == W.GLRC16) and not E.hasColor() then sw = W.GLR16 end
                     self.markers[i] = self:rawSubmit(r.x, r.y, r.w, r.h, sw, true, true, nil)
+                    r.busy_until = tnow + wfmTime(sw)
                     r.need_hq = false
                     sent = sent + 1
                 end
