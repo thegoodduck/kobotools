@@ -21,7 +21,7 @@ local GREY = Blitbuffer.COLOR_DARK_GRAY
 local LIGHT = Blitbuffer.COLOR_GRAY_E
 local MID = Blitbuffer.COLOR_LIGHT_GRAY
 
-local K, A, E, PL, N, WB -- lazily required modules
+local K, A, E, PL, N, WB, AWB -- lazily required modules
 local App = {}
 
 ---------------------------------------------------------------------------------------------------
@@ -1275,7 +1275,8 @@ end
 
 ---------------------------------------------------------------------------------------------------
 -- Colour calibration: user correction on top of each mode's CSS filter (applied by Chromium, so it
--- costs the Kobo nothing). Gamma + white balance go through the page's SVG filter #ktcal.
+-- costs the Kobo nothing). White balance (manual warmth/tint x automatic gains) goes through the page's
+-- kt.setcal: a multiply-blended colour layer + brightness, standing in for the "url(#ktcal)" placeholder.
 ---------------------------------------------------------------------------------------------------
 local CAL0 = { sat = 1, con = 1, bri = 1, gamma = 1, warm = 0, tint = 0, hue = 0, boost = true }
 function App.calib()
@@ -1286,15 +1287,34 @@ function App.calib()
 end
 local function r2(x) return math.floor(x * 100 + 0.5) / 100 end
 -- mode -> css filter string, svg channel table, signature
-function App.calibFilter(mode)
+-- auto colour balance strength for a mode (0 = off; never in the black & white modes)
+function App.awbStrength(mode)
+    if mode.grey then return 0 end
+    return AWB.LEVELS[App.store:get("autocolor", "gentle")] or 0
+end
+-- per-channel SVG amplitudes/exponents: manual warmth/tint/gamma times the automatic gains
+function App.calTable(mode, gains)
+    local c = App.calib()
+    local ex = r2(1 / c.gamma)
+    local m = { 1 + 0.04 * c.warm, 1 + 0.03 * c.tint, 1 - 0.04 * c.warm }
+    gains = gains or { 1, 1, 1 }
+    local t = {}
+    for i = 1, 3 do t[i] = { math.floor(m[i] * gains[i] * 1000 + 0.5) / 1000, ex } end
+    return t
+end
+function App.calibFilter(mode, gains)
     local c = App.calib()
     local base = mode.css or ""
     if mode.color and not c.boost then base = "" end
     local parts, cal = {}, nil
-    if c.gamma ~= 1 or c.warm ~= 0 or c.tint ~= 0 then
-        local ex = r2(1 / c.gamma)
-        cal = { { r2(1 + 0.04 * c.warm), ex }, { r2(1 + 0.03 * c.tint), ex }, { r2(1 - 0.04 * c.warm), ex } }
+    local auto = App.awbStrength(mode) > 0
+    if auto or c.warm ~= 0 or c.tint ~= 0 then
+        cal = App.calTable(mode, gains)
         parts[#parts + 1] = "url(#ktcal)"
+    end
+    -- gamma can't be done by CSS filters on the player iframe; brighter mid-tones ~ brightness up, contrast down
+    if c.gamma ~= 1 then
+        parts[#parts + 1] = "brightness(" .. r2(1 + 0.35 * (c.gamma - 1)) .. ") contrast(" .. r2(1 - 0.3 * (c.gamma - 1)) .. ")"
     end
     if c.hue ~= 0 and not mode.grey then parts[#parts + 1] = "hue-rotate(" .. c.hue .. "deg)" end
     if c.sat ~= 1 and not mode.grey then parts[#parts + 1] = "saturate(" .. r2(c.sat) .. ")" end
@@ -1303,7 +1323,8 @@ function App.calibFilter(mode)
     -- correction first, then the mode's e-ink boost (if kept)
     local css = table.concat(parts, " ") .. (base ~= "" and (" " .. base) or "")
     css = css:gsub("^%s+", "")
-    local sig = css .. (cal and (cal[1][1] .. "/" .. cal[2][1] .. "/" .. cal[3][1] .. "/" .. cal[1][2]) or "")
+    -- (the automatic gains change all the time and go through S:setCal, so they stay out of the signature)
+    local sig = css .. "|" .. c.warm .. "/" .. c.tint .. "/" .. c.gamma
     return css ~= "" and css or "none", cal, sig
 end
 local CAL_PRESETS = {
@@ -1425,6 +1446,10 @@ function App.openSettings()
               sub = "Automatic: smooth in colour, stable grid in black & white. Ordered can show a dot screen in colour", fn = function()
                 local d = ({ auto = "ordered", ordered = "diffusion", diffusion = "auto" })[s:get("dither2", "auto")] or "auto"
                 s:set("dither2", d); s:flush(); E.dither_algo = d; App.refreshTop() end },
+            { icon = "◐", icon_bg = K.C.orange, text = "Auto colour balance: " .. ({ off = "off", gentle = "gentle", strong = "strong" })[s:get("autocolor", "gentle")],
+              sub = "Fixes orange / blue-tinted videos by itself, per video. Strong = more neutral, gentle keeps sunsets warm", fn = function()
+                local d = ({ gentle = "strong", strong = "off", off = "gentle" })[s:get("autocolor", "gentle")] or "gentle"
+                s:set("autocolor", d); s:flush(); App.refreshTop() end },
             { icon = "◉", icon_bg = BLACK, text = "Colour reset (flash): " .. (s:get("flash_every", 120) > 0 and ("after " .. s:get("flash_every", 120) .. " frames of motion") or "never"),
               sub = "Stops colours drifting; counts only the parts of the picture that moved", fn = function()
                 K.choose("Colour reset flash", { "After 60 frames of motion", "After 120 frames of motion", "After 300 frames of motion", "Never" }, function(i)
@@ -1670,7 +1695,10 @@ function PlayerView:geometry()
     if kind == "full" then
         g.rot = App.store:get("rot", 90)
     end
-    g.filter, g.cal, g.calsig = App.calibFilter(self:mode())
+    local mode = self:mode()
+    local st = App.awbStrength(mode)
+    if not self.awb or self.awb.strength ~= st then self.awb = AWB.new(st) end
+    g.filter, g.cal, g.calsig = App.calibFilter(mode, self.awb:gains())
     return g
 end
 
@@ -1681,6 +1709,7 @@ function PlayerView:open(it, list, idx)
     self.error_shown = nil
     self.liked = nil
     self:dropFrame()
+    self.awb = nil -- new video: new colour balance
     self.geo = self:geometry()
     self.engine:resetStats()
     self.since_hq = 0
@@ -1778,6 +1807,14 @@ function PlayerView:frameTick()
             self.since_flash = (self.since_flash or 0) + (self.engine.changed or 1)
             if self.flash_now or (flash_every > 0 and self.since_flash >= flash_every) then
                 self:flashReset(mode)
+            end
+            -- auto colour balance: sample this frame, nudge Chromium's per-channel gains
+            if self.awb and img:getType() == Blitbuffer.TYPE_BBRGB32
+                and self.awb:update(img, Screen.isBGRFrameBuffer and Screen:isBGRFrameBuffer(), E.now()) then
+                local gn = self.awb:gains()
+                local lm = self.awb.last or { 0, 0, 0 }
+                logger.info(string.format("kt_youtube awb: gains %.3f %.3f %.3f (frame %.0f %.0f %.0f)", gn[1], gn[2], gn[3], lm[1], lm[2], lm[3]))
+                S:setCal(App.calTable(mode, gn))
             end
             if self.frame_bb and not self.decoder:owns(self.frame_bb) then self.frame_bb:free() end
             self.frame_bb = img
@@ -2266,6 +2303,7 @@ function App.open(on_close)
     A = require("ktyt_api")
     E = require("ktyt_eink")
     PL = require("ktyt_player")
+    AWB = require("ktyt_awb")
     N = require("ktyt_net")
     WB = require("ktyt_web")
     App.on_close = on_close

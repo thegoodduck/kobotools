@@ -250,14 +250,26 @@ local PAGE = [[<!doctype html><html><head><meta charset="utf-8"><title>kt-youtub
 html,body{margin:0;padding:0;background:#000;overflow:hidden}
 #wrap{position:absolute;left:0;top:0;transform-origin:0 0;background:#000}
 #p{width:100%;height:100%;display:block}
-</style></head><body><div id="wrap"><div id="p"></div></div>
-<svg width="0" height="0" style="position:absolute"><filter id="ktcal" color-interpolation-filters="sRGB"><feComponentTransfer>
-<feFuncR id="kr" type="gamma" amplitude="1" exponent="1" offset="0"/><feFuncG id="kg" type="gamma" amplitude="1" exponent="1" offset="0"/>
-<feFuncB id="kb" type="gamma" amplitude="1" exponent="1" offset="0"/></feComponentTransfer></filter></svg>
+#tint{position:absolute;left:0;top:0;width:100%;height:100%;mix-blend-mode:multiply;pointer-events:none;display:none}
+</style></head><body><div id="wrap"><div id="p"></div><div id="tint"></div></div>
 <script>
 var kt = {P:null, ready:0, apiReady:0, st:-2, err:0, cc:1, pending:null, title:'', author:''};
 kt.sound=0;
 kt.applySound = function(p){ try { if (kt.sound) { p.unMute(); p.setVolume(100); } else p.mute(); } catch(x) {} };
+kt.setcal = function(cal){
+  // Per-channel gains. Chromium ignores SVG reference filters (url(#..)) on the cross-origin player
+  // iframe, so: a multiply-blended colour layer over the video (gain/max per channel) and a CSS
+  // brightness(max) in front of the mode's filter to restore the level. (Gamma: not possible in CSS.)
+  var w = document.getElementById('wrap'), t = document.getElementById('tint'), f = kt.filter || 'none';
+  var g = cal ? [cal[0][0], cal[1][0], cal[2][0] ] : [1, 1, 1];
+  var mx = Math.max(g[0], g[1], g[2]);
+  var on = Math.abs(g[0] - g[1]) > 0.004 || Math.abs(g[1] - g[2]) > 0.004;
+  t.style.display = on ? 'block' : 'none';
+  t.style.background = 'rgb(' + g.map(function(v){ return Math.round(255 * v / mx); }).join(',') + ')';
+  var b = on ? 'brightness(' + mx.toFixed(3) + ')' : (Math.abs(mx - 1) > 0.004 ? 'brightness(' + mx.toFixed(3) + ')' : '');
+  f = f.replace('url(#ktcal)', b).replace(/^\s+/, '');
+  w.style.filter = f || 'none';
+};
 kt.layout = function(c){
   var w = document.getElementById('wrap');
   w.style.width = c.cw + 'px'; w.style.height = c.ch + 'px';
@@ -265,11 +277,8 @@ kt.layout = function(c){
                 : ('scale(' + c.sx + ',' + c.sy + ')');
   if (c.rot == 270) t = 'translate(0,' + c.vh + 'px) rotate(-90deg) scale(' + c.sx + ',' + c.sy + ')';
   w.style.transform = t;
-  if (c.cal) { var ids = ['kr', 'kg', 'kb'];
-    for (var i = 0; i < 3; i++) { var e = document.getElementById(ids[i]);
-      e.setAttribute('amplitude', c.cal[i][0]); e.setAttribute('exponent', c.cal[i][1]); } }
-  w.style.filter = 'none'; void w.offsetWidth; // re-apply so a changed SVG filter is re-rendered
-  w.style.filter = c.filter || 'none';
+  kt.filter = c.filter || 'none';
+  kt.setcal(c.cal);
   document.body.style.width = c.vw + 'px'; document.body.style.height = c.vh + 'px';
   if (kt.P && kt.P.setSize) kt.P.setSize(c.cw, c.ch);
 };
@@ -656,8 +665,18 @@ function S:applyGeometry(geo, force)
     if self.state == "ready" or self.state == "loading" then
         self:eval("window.kt && kt.layout(" .. rapidjson.encode(lay) .. ")")
     end
+    self.lay = lay
     self.layout_json = rapidjson.encode(lay)
     if self.screencasting then self:startScreencast(self.sc_quality, true) end
+end
+
+-- colour gains only (auto colour balance): no re-layout, no screencast restart
+function S:setCal(cal)
+    if self.geo then self.geo.cal = cal end
+    if self.lay then self.lay.cal = cal; self.layout_json = rapidjson.encode(self.lay) end
+    if self.state == "ready" or self.state == "loading" then
+        self:eval("window.kt && kt.setcal && kt.setcal(" .. rapidjson.encode(cal) .. ")")
+    end
 end
 
 function S:startScreencast(quality, restart)
