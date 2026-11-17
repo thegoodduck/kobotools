@@ -807,16 +807,36 @@ _G.KT_APPS.oldreddit = function(on_close)
         return v
     end
 
+    local good_feed = { sub = nil, sort = "hot" } -- last feed that loaded (kept when a new one fails)
     function showFeed(after, count)
-        st:saveSetting("feed", feed); st:flush()
-        load("Loading " .. feedTitle() .. "…", function()
+        K.work("Loading " .. feedTitle() .. "…", function()
             local html, err = N.page(feedPath(after, count))
             if not html then return nil, err end
             local L = P.listing(html)
             local s = P.subs(html)
             if N.user and #s > 0 then subs = s; st:saveSetting("subs", subs) end
             return L
-        end, function(L)
+        end, function(L, err)
+            if L == nil then
+                -- a subreddit that doesn't exist / is private / banned: never remember it, go back to
+                -- the last feed that worked (or the front page), so the app can't get stuck on it
+                local bad = feed.sub
+                local okf = good_feed
+                if view == nil or (okf.sub == bad) then okf = { sub = nil, sort = "hot" } end
+                feed.sub, feed.sort, feed.period = okf.sub, okf.sort, okf.period
+                st:saveSetting("feed", feed); st:flush()
+                info((bad and ("Couldn't open r/" .. bad .. ": ") or "") .. tostring(err or "Failed"), 6)
+                if view == nil and bad then return showFeed() end
+                if view == nil and menu == nil then
+                    -- nothing to show at all (offline...): a minimal screen, never a bare KOReader
+                    menu = K.menu{ title = "Old Reddit", items = {
+                        { text = "Try again", callback = function() if menu then UIManager:close(menu); menu = nil end; showFeed() end },
+                    }, on_close = function() menu = nil; on_close() end }
+                end
+                return
+            end
+            good_feed = { sub = feed.sub, sort = feed.sort, period = feed.period }
+            st:saveSetting("feed", feed); st:flush()
             local title = feedTitle() .. (N.mail and "  ✉" or "")
             if view then view:setListing(title, L, count or 0)
             else
