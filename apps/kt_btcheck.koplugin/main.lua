@@ -120,7 +120,53 @@ _G.KT_APPS.btcheck = function(on_close)
         -- the Chromium bundle used by YouTube: does it carry ALSA?
         ls("/mnt/onboard/.adds/chromium", "asound"); ls("/mnt/onboard/.adds/chromium/lib", "asound")
         ls("/mnt/onboard/.adds/chromium/lib", "pulse")
-        cat("/mnt/onboard/.adds/chromium/chromium.sh", 20000)
+
+        -- v2: how does Nickel get audio into the Bluedroid A2DP stack?
+        ls("/lib/gstreamer-1.0"); ls("/lib/alsa-lib"); cat("/etc/alsa/conf.d/20-bluealsa.conf")
+        ls("/usr/local/Kobo"); cat("/usr/local/Kobo/mtkbtd-launcher.sh", 8000)
+        ls("/data"); ls("/data/misc"); ls("/data/misc/bluedroid"); ls("/data/misc/bluetooth"); ls("/data/misc/audio")
+        ls("/tmp"); ls("/var/run"); ls("/var/lib/bluetooth")
+        cat("/etc/dbus-1/system.d/bluedroid.conf", 4000)
+        -- strings from the audio/BT libraries that look like API names or socket paths
+        local function strs(path, pats, maxn)
+            section("strings " .. path .. " ~ " .. pats)
+            local d = readf(path, 4 * 1024 * 1024)
+            if not d then add("(missing)"); return end
+            local seen, n = {}, 0
+            for s in d:gmatch("[%w_%./%-:]+") do
+                if #s >= 5 and #s <= 90 and not seen[s] then
+                    local l = s:lower()
+                    for w in pats:gmatch("[^|]+") do
+                        if l:find(w, 1, true) then seen[s] = true; add(s); n = n + 1; break end
+                    end
+                end
+                if n >= (maxn or 400) then add("..."); break end
+            end
+        end
+        strs("/usr/lib/libaudio.a2dp.default.so", "a2dp|audio|out_|adev|hal|/data|/tmp|sock|ctrl", 300)
+        strs("/usr/lib/libmtk_bt_service_client.so", "a2dp|audio|pcm|stream|sink|src|mtkapi", 400)
+        strs("/usr/local/Kobo/mtkbtd", "a2dp|audio|pcm|stream|gst|sink|com.kobo|org.bluez|Interface|interface", 400)
+        strs("/usr/local/Kobo/libnickel.so.1.0.0", "a2dp|gstreamer|gst_|audiosink|bluedroid|alsasink|appsrc", 200)
+        strs("/usr/bin/btservice", "a2dp|audio|pcm|socket|/data|/tmp", 200)
+        -- GStreamer elements (one-shot, local)
+        sh("gst-inspect-1.0 2>&1 | head -150")
+        -- Bluetooth daemon introspection: ONLY when it is already running AND the radio stack is loaded
+        -- (both true in the first report); otherwise any call would start it on a cold radio.
+        local mods = readf("/proc/modules", 8000) or ""
+        local running = false
+        pcall(function()
+            for n in lfs.dir("/proc") do
+                if n:match("^%d+$") and (readf("/proc/" .. n .. "/cmdline", 200) or ""):find("/usr/local/Kobo/mtkbtd", 1, true) then running = true end
+            end
+        end)
+        if running and mods:find("wmt_cdev_bt", 1, true) and lfs.attributes("/dev/stpbt", "mode") then
+            for _, path in ipairs({ "/", "/org", "/org/bluez", "/org/bluez/hci0", "/com", "/com/kobo" }) do
+                sh("dbus-send --system --print-reply --dest=com.kobo.mtk.bluedroid " .. path .. " org.freedesktop.DBus.Introspectable.Introspect")
+            end
+            sh("dbus-send --system --print-reply --dest=com.kobo.mtk.bluedroid / org.freedesktop.DBus.ObjectManager.GetManagedObjects")
+        else
+            section("bluedroid introspection skipped (daemon not running or radio stack not loaded)")
+        end
         return table.concat(out, "\n")
     end
 
