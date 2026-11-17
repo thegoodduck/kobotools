@@ -39,6 +39,7 @@ end
 -- testing hooks: KT_YT_SOUND=1 skips the headphone check; KT_YT_AUDIO_SINK replaces the sink element
 -- (e.g. "filesink location=/tmp/out.raw" on the PC); KT_BT_DBUS replaces dbus-send.
 local function stackReady()
+    if os.getenv("KT_BT_FAKE") == "1" then return true end
     if not (readf("/proc/modules") or ""):find("wmt_cdev_bt", 1, true) then return false end
     if not lfs.attributes("/dev/stpbt", "mode") then return false end
     local running = false
@@ -60,17 +61,41 @@ function A.connectedAudio()
         .. " --system --print-reply --reply-timeout=4000 --dest=com.kobo.mtk.bluedroid / org.freedesktop.DBus.ObjectManager.GetManagedObjects 2>/dev/null")
     if not p then return nil, "D-Bus unavailable" end
     local out = p:read("*a") or ""; p:close()
-    -- split per device object; a device counts if Connected=true and it has an audio UUID / icon
-    local found
-    for block in (out .. '\n      dict entry(\n         object path "/END"'):gmatch('object path "/org/bluez/hci0/dev_[%x_]+"(.-)\n%s*object path "') do
-        local connected = block:match('string "Connected"%s*variant%s+boolean true') ~= nil
-        local audio = block:find('"0000110b%-') or block:find('"0000110d%-') or block:find('"0000111e%-')
-            or block:find('string "audio%-') or block:find('headset') or block:find('headphone')
-        if connected and audio then
-            found = block:match('string "Alias"%s*variant%s+string "([^"]+)"') or block:match('string "Name"%s*variant%s+string "([^"]+)"') or "headphones"
-            break
+    -- walk the dbus-send text line by line (same parser idea as kt_bluetooth): one record per device object
+    local devs, cur, key, in_uuids = {}, nil, nil, false
+    for line in out:gmatch("[^\n]+") do
+        local path = line:match('^%s*object path "([^"]+)"%s*$')
+        if path then
+            cur = path:match("^/org/bluez/hci0/dev_[%x_]+$") and { uuids = "" } or nil
+            if cur then devs[#devs + 1] = cur end
+            key, in_uuids = nil, false
+        elseif cur then
+            local k = line:match('^%s*string "([%w]+)"%s*$')
+            if in_uuids then
+                local u = line:match('string "(%x+%-[%x%-]+)"')
+                if u then cur.uuids = cur.uuids .. " " .. u:lower() end
+                if line:match("^%s*%]") then in_uuids = false end
+            elseif k then key = k
+            elseif key then
+                local sv = line:match('^%s*variant%s+string "(.*)"%s*$')
+                local bv = line:match('^%s*variant%s+boolean (%a+)')
+                if sv then cur[key] = sv; key = nil
+                elseif bv then cur[key] = (bv == "true"); key = nil
+                elseif line:match("^%s*variant%s+array %[") then in_uuids = (key == "UUIDs"); key = nil
+                elseif line:match("^%s*variant") then key = nil end
+            end
         end
     end
+    local found
+    local seen = {}
+    for _, d in ipairs(devs) do
+        local audio = d.uuids:find("0000110b", 1, true) or d.uuids:find("0000110d", 1, true) or d.uuids:find("0000111e", 1, true)
+            or (type(d.Icon) == "string" and (d.Icon:find("audio") or d.Icon:find("head")))
+        local nm = (type(d.Alias) == "string" and d.Alias ~= "" and d.Alias) or (type(d.Name) == "string" and d.Name ~= "" and d.Name) or "?"
+        seen[#seen + 1] = nm .. (d.Connected and "[connected]" or "") .. (audio and "[audio]" or "")
+        if d.Connected and audio and not found then found = nm end
+    end
+    A.last_scan = table.concat(seen, ", ")
     if found then return found end
     return nil, "no headphones connected"
 end
@@ -124,9 +149,11 @@ function A.start()
     -- detached loop (own session/process group): restarts gst after every stream end, while the flag exists
     -- ...and only while KOReader is alive (a crash / kill must not leave it behind)
     local ko = C.getpid()
+    -- (gst blocks inside the FIFO open while nothing plays, so a watcher kills the whole group: "kill 0")
     local loop = string.format(
-        "echo $$ > %s; while [ -e %s ] && [ -d /proc/%d ]; do %s >> %s 2>&1; sleep 1; done",
-        A.PID, A.FLAG, ko, pipeline, A.LOG)
+        "echo $$ > %s; ( while [ -e %s ] && [ -d /proc/%d ]; do sleep 2; done; kill 0 ) & "
+        .. "while [ -e %s ] && [ -d /proc/%d ]; do %s >> %s 2>&1; sleep 1; done",
+        A.PID, A.FLAG, ko, A.FLAG, ko, pipeline, A.LOG)
     writef(A.LOG, "")
     os.execute(string.format("setsid sh -c '%s' </dev/null >/dev/null 2>&1 &", loop))
     logger.info("kt_youtube audio: started ->", sink)

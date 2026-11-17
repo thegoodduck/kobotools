@@ -2237,9 +2237,17 @@ function App.setupSound()
     else
         App.sound_why = "turned off in Settings"
     end
-    if App.sound_dev and AU.start() then return true end
-    App.sound_dev = nil
-    return false
+    local started = App.sound_dev ~= nil and AU.start()
+    if not started then App.sound_dev = nil end
+    pcall(function() -- for remote debugging over kt_link
+        local f = io.open(K.dataDir("youtube") .. "/sound.txt", "w")
+        if f then
+            f:write(os.date("%Y-%m-%d %H:%M:%S"), " sound=", tostring(started), " dev=", tostring(App.sound_dev),
+                " why=", tostring(App.sound_why), "\ndevices: ", tostring(AU.last_scan), "\n")
+            f:close()
+        end
+    end)
+    return started
 end
 
 -- re-check headphones and restart the player with/without sound
