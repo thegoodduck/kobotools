@@ -366,18 +366,26 @@ S.__index = S
 P.Session = S
 
 -- Video geometry presets (device pixels). cw/ch = CSS size of the embed (drives caption/overlay scale).
+-- The video's inner edge is rounded UP to a multiple of 16 px: the MTK driver widens every update to
+-- 16-px boundaries, so a 602-px-tall video refreshed rows 0-607 (into the progress bar) and the info line's
+-- refresh started at row 592 (into the video). The two collided every couple of seconds: the driver
+-- re-queues the overlap as a slow non-dithered update -> a slow frame and a faint line at the seam.
+local function up16(v) return math.ceil(v / 16) * 16 end
 function P.geometry(kind, W, H)
     if kind == "short" then
         local vh = H
-        local vw = math.floor(vh * 9 / 16 / 2) * 2
+        local vw = up16(math.floor(vh * 9 / 16))      -- 816
         return { kind = kind, x = 0, y = 0, vw = vw, vh = vh, cw = math.floor(vw / 2), ch = math.floor(vh / 2), rot = 0 }
     elseif kind == "full" then -- landscape, rotated by Chromium's compositor
         local lw = H                                  -- landscape width = screen height
-        local lh = math.floor(lw * 9 / 16 / 2) * 2    -- 814
-        return { kind = kind, x = W - lh, y = 0, vw = lh, vh = lw, cw = math.floor(lw / 2), ch = math.floor(lh / 2), rot = 90 }
+        local lh = up16(math.floor(lw * 9 / 16))      -- 816 (x = 256, aligned)
+        local cw = math.floor(lw / 2)
+        -- embed at exact 16:9 (stretched <1% to the aligned size) so YouTube doesn't letterbox a 1-2 px bar
+        return { kind = kind, x = W - lh, y = 0, vw = lh, vh = lw, cw = cw, ch = math.floor(cw * 9 / 16 + 0.5), rot = 90 }
     end
-    local vh = math.floor(W * 9 / 16 / 2) * 2
-    return { kind = "normal", x = 0, y = 0, vw = W, vh = vh, cw = math.floor(W / 2), ch = math.floor(vh / 2), rot = 0 }
+    local vh = up16(math.floor(W * 9 / 16))           -- 608
+    local cw = math.floor(W / 2)
+    return { kind = "normal", x = 0, y = 0, vw = W, vh = vh, cw = cw, ch = math.floor(cw * 9 / 16 + 0.5), rot = 0 }
 end
 
 function P.new(opts)

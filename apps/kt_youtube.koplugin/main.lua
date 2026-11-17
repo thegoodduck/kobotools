@@ -1831,7 +1831,16 @@ function PlayerView:onStatus(st)
         self.info_t = now
         local r = (prev.s ~= st.s and self.ctrl_rect) or self.info_rect
         if r then
-            UIManager:setDirty(self, function() return prev.s ~= st.s and "ui" or "fast", r end)
+            if prev.s == st.s and self.info_draw and UIManager:getTopmostVisibleWidget() == self then
+                -- periodic progress/fps update: draw just that strip straight into the screen buffer and
+                -- refresh it (a full repaint of the player every 2 s cost a visible frame on the Kobo)
+                local bb = Screen.bb
+                K.fill(bb, r.x, r.y, r.w, r.h, WHITE)
+                self.info_draw(bb)
+                UIManager:setDirty(nil, function() return "fast", r end)
+            else
+                UIManager:setDirty(self, function() return prev.s ~= st.s and "ui" or "fast", r end)
+            end
         end
     end
 end
@@ -1905,17 +1914,25 @@ function PlayerView:progressLine()
     return table.concat(parts, " · ")
 end
 
+function PlayerView:drawInfoNormal(bb, top)
+    local W, u = self.W, self.u
+    local st = self.status or {}
+    local side = math.floor(22 * u)
+    local ph = math.floor(10 * u)
+    K.fill(bb, 0, top, W, ph, MID)
+    if st.d and st.d > 0 and st.t then K.fill(bb, 0, top, math.floor(W * math.min(1, st.t / st.d)), ph, RED) end
+    K.drawTextL(bb, fitText(self:progressLine(), math.floor(24 * u), W - 2 * side), math.floor(24 * u), side, top + ph + math.floor(12 * u), GREY)
+end
+
 function PlayerView:paintNormal(bb, top)
     local W, u = self.W, self.u
     local S = App.session
     local st = self.status or {}
     local side = math.floor(22 * u)
-    -- progress bar + status line (this rectangle is refreshed every 2 s)
-    local ph = math.floor(10 * u)
+    -- progress bar + status line (this rectangle is refreshed every 2 s, on its own: see paintInfo)
     self.info_rect = Geom:new{ x = 0, y = top, w = W, h = math.floor(66 * u) }
-    K.fill(bb, 0, top, W, ph, MID)
-    if st.d and st.d > 0 and st.t then K.fill(bb, 0, top, math.floor(W * math.min(1, st.t / st.d)), ph, RED) end
-    K.drawTextL(bb, fitText(self:progressLine(), math.floor(24 * u), W - 2 * side), math.floor(24 * u), side, top + ph + math.floor(12 * u), GREY)
+    self.info_draw = function(b) self:drawInfoNormal(b, top) end
+    self.info_draw(bb)
     self:addHit(0, top - math.floor(10 * u), W, math.floor(40 * u), nil) -- placeholder (seek bar tap handled below)
     self.seek_rect = { y = top - math.floor(14 * u), h = math.floor(44 * u) }
     -- transport row
@@ -2074,6 +2091,13 @@ function PlayerView:paintSide(bb)
     local iy = H - info_h
     self.info_rect = Geom:new{ x = cx, y = iy, w = cw, h = info_h }
     self.ctrl_rect = Geom:new{ x = cx, y = 0, w = cw, h = H }
+    self.info_draw = function(b) self:drawInfoSide(b, cx, iy, bw, pad) end
+    self.info_draw(bb)
+end
+
+function PlayerView:drawInfoSide(bb, cx, iy, bw, pad)
+    local u = self.u
+    local st = self.status or {}
     local px = math.floor(20 * u)
     local lines = wrap(self.item.title or "", px, bw, 4, true)
     local used = drawLines(bb, lines, px, cx + pad, iy, BLACK, true, 1.2)
