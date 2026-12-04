@@ -1866,6 +1866,8 @@ function PlayerView:onStatus(st)
     if st.s == 3 then
         self.stall_t = self.stall_t or os.time()
         stalled = os.time() - self.stall_t >= 20
+    else
+        self.stall_t = nil -- only 20 s of *continuous* buffering counts (paused / ended / cued reset it)
     end
     local recoverable = (st.e == 5) or stalled
     if recoverable and (self.recover_n or 0) < 3 and not self.recovering then
