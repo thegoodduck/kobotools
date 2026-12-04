@@ -303,6 +303,19 @@ kt.load = function(id, start){
   kt.applySound(kt.P);
   return 'loaded';
 };
+// Recreate the player from scratch at a position: a fresh player instance (and, after the Lua side
+// clears cookies, a fresh visitor) gets a fresh stream attestation. YouTube cuts streams whose
+// attestation is pending/failed after ~1 minute with a generic error 5, whatever the codec.
+kt.reload = function(id, start){
+  try { if (kt.P && kt.P.destroy) kt.P.destroy(); } catch(x) {}
+  kt.P = null; kt.ready = 0; kt.err = 0; kt.st = -1;
+  var old = document.getElementById('p'); if (old && old.tagName == 'IFRAME') old.parentNode.removeChild(old), old = null;
+  if (!old) { var d = document.createElement('div'); d.id = 'p'; var w = document.getElementById('wrap');
+    w.insertBefore(d, document.getElementById('tint')); }
+  if (!kt.apiReady) { kt.pending = [id, start]; return 'queued'; }
+  kt.make(id, start);
+  return 'reloaded';
+};
 kt.cmd = function(c, a){
   var P = kt.P; if (!P || !kt.ready) return 0;
   if (c=='play') P.playVideo();
@@ -710,6 +723,18 @@ function S:load(id, start)
     if self.state == "ready" then
         self:eval(string.format("kt.load(%q, %d)", id, math.floor(start or 0)))
     end
+end
+-- Recover a broken stream: new player instance at `start`; fresh=true also drops YouTube's cookies
+-- (new visitor id -> new attestation).
+function S:reload(id, start, fresh)
+    if type(id) ~= "string" or not id:match("^[%w_%-]+$") or #id > 20 then return end
+    if self.state ~= "ready" then return self:load(id, start) end
+    self.want = { id = id, start = start or 0 }
+    self.status = { s = -1 }
+    self.quality_set_for = nil
+    self.embed_frame = nil
+    if fresh then self.cdp:send("Network.clearBrowserCookies", nil, nil, self.session) end
+    self:eval(string.format("kt.reload(%q, %d)", id, math.floor(start or 0)))
 end
 function S:cmd(c, a)
     if self.state ~= "ready" then return end

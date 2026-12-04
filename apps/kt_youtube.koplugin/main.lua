@@ -1707,6 +1707,7 @@ function PlayerView:open(it, list, idx)
     self.status = {}
     self.paused_hq = false
     self.error_shown = nil
+    self.recover_n, self.good_t, self.stall_t = 0, nil, nil
     self.liked = nil
     self:dropFrame()
     self.awb = nil -- new video: new colour balance
@@ -1851,7 +1852,45 @@ function PlayerView:onStatus(st)
     if st.id and st.id ~= self.item.id then return end -- still the previous video
     if st.title and st.title ~= "" and (self.item.title == "" or not self.item.title) then self.item.title = st.title end
     if st.author and st.author ~= "" and (self.item.channel == "" or not self.item.channel) then self.item.channel = st.author end
-    if st.e and st.e ~= 0 and self.error_shown ~= st.e then
+    -- Stream recovery. Since late 2026 YouTube stops a stream after ~60-90 s with a generic error 5
+    -- (or an endless buffering spinner) when its attestation is still pending/failed; the codec is not
+    -- the cause. A fresh player at the same position (2nd try: fresh cookies too) gets a new one.
+    if st.s == 1 and st.t then
+        if (st.t - (self.good_t or st.t)) > 45 then self.recover_n = 0 end
+        if not self.good_t or st.t > self.good_t then self.good_t = st.t end
+        self.stall_t = nil
+    end
+    local stalled = false
+    if st.s == 3 then
+        self.stall_t = self.stall_t or os.time()
+        stalled = os.time() - self.stall_t >= 20
+    end
+    local recoverable = (st.e == 5) or stalled
+    if recoverable and (self.recover_n or 0) < 3 and not self.recovering then
+        self.recover_n = (self.recover_n or 0) + 1
+        self.recovering = true
+        self.stall_t = nil
+        local at = math.max(0, math.floor((self.good_t or st.t or 0) - 1))
+        logger.warn("kt_youtube: stream broke (e=" .. tostring(st.e) .. ", stalled=" .. tostring(stalled) .. ") at", at, "try", self.recover_n)
+        K.info("Stream interrupted, reconnecting… (" .. self.recover_n .. "/3)", 2)
+        local id, n = self.item.id, self.recover_n
+        UIManager:scheduleIn(1, function()
+            self.recovering = false
+            if not self.visible or not self.item or self.item.id ~= id then return end
+            if n >= 3 then -- last resort: a whole new Chromium (new renderer, new everything)
+                if not self.item.short then App.store:setResume(id, at, st.d) end
+                App.session:stop(function()
+                    if not self.visible or not self.item or self.item.id ~= id then return end
+                    self:open(self.item, self.list, self.idx)
+                    self.recover_n = n -- open() resets it; keep counting so the next failure skips
+                end)
+            else
+                App.session:reload(id, at, n >= 2)
+            end
+        end)
+        return
+    end
+    if st.e and st.e ~= 0 and self.error_shown ~= st.e and not self.recovering then
         self.error_shown = st.e
         local hint = (st.e == 5 and App.store:get("codec", "h264") == "h264") and "\n\nTip: Settings → Codec → Automatic." or ""
         K.info((PL.ERRORS[st.e] or ("Player error " .. tostring(st.e))) .. hint .. (self.list[self.idx + 1] and "\n\nSkipping to the next video." or ""), 5)
