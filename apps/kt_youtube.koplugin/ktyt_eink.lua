@@ -88,22 +88,23 @@ E.MODES = {
       strat = "tiles", cols = 4, rows = 4, wfm = W.A2, dither = DITHER_Y1, cfa = false, still = W.GLRC16,
       interval = 0.14, css = FAST_CSS, jpeg = 64, color = true, thresh = 12,
       about = "Motion in 1-bit black & white (A2, fastest), settled parts come back in colour. Experimental." },
-    -- "Flow" = Modos Caster ideas on a rectangle-only controller: a fine 32-px block grid, each block an
+    -- "Flow" = Modos Caster ideas on a rectangle-only controller: a fine 32-px block grid (2x the MTK
+    -- driver's 16-px alignment unit; won the PC panel simulation), each block an
     -- independent update region diffed against what is ON THE PANEL (not the previous frame), changed
     -- blocks merged into rectangles and sent at once, busy blocks never waited on (re-sent the moment
     -- they are free = poor man's early cancellation), settled blocks redrawn in full colour (per-block
     -- hybrid greyscale).
     { key = "flow", name = "Flow (B&W motion, colour stills)", short = "Flow", group = "Flow",
-      strat = "flow", block = 32, wfm = W.A2, dither = DITHER_Y1, cfa = false, still = W.GLRC16, settle = 3,
-      interval = 0.07, css = FAST_CSS, jpeg = 62, color = true, thresh = 14, maxrects = 16,
+      strat = "flow", block = 32, wfm = W.A2, dither = DITHER_Y1, cfa = false, still = W.GLRC16, settle = 0.8,
+      interval = 0.04, css = FAST_CSS, jpeg = 62, color = true, thresh = 14, maxrects = 40,
       about = "Modos-style: 32-px blocks update independently the moment they change (A2), settle into colour." },
     { key = "flowcolor", name = "Flow colour", short = "Flow col", group = "Flow",
-      strat = "flow", block = 32, wfm = W.DU, dither = DITHER_Y1, cfa = true, still = W.GLRC16, settle = 3,
-      interval = 0.12, css = FAST_CSS, jpeg = 66, color = true, thresh = 12, maxrects = 14,
+      strat = "flow", block = 32, wfm = W.DU, dither = DITHER_Y1, cfa = true, still = W.GLRC16, settle = 0.8,
+      interval = 0.04, css = FAST_CSS, jpeg = 66, color = true, thresh = 12, maxrects = 40,
       about = "Modos-style blocks on dithered colour (DU), settled blocks redrawn in full colour." },
     { key = "flowgrey", name = "Flow greyscale", short = "Flow grey", group = "Flow",
-      strat = "flow", block = 32, wfm = W.A2, dither = DITHER_Y1, cfa = false, still = W.GLR16, settle = 3,
-      interval = 0.07, css = GREY_CSS, jpeg = 60, grey = true, thresh = 14, maxrects = 16,
+      strat = "flow", block = 32, wfm = W.A2, dither = DITHER_Y1, cfa = false, still = W.GLR16, settle = 0.8,
+      interval = 0.04, css = GREY_CSS, jpeg = 60, grey = true, thresh = 14, maxrects = 40,
       about = "Modos-style blocks: binary A2 while moving, 16 greys once still. Least ghosting of the fast modes." },
     { key = "fastcolor", name = "Fast colour", short = "Fast col", group = "Classic",
       strat = "whole", wfm = W.DU, dither = DITHER_Y1, cfa = true, interval = 0.25, css = FAST_CSS, jpeg = 68, color = true,
@@ -607,7 +608,7 @@ function Engine:presentFlow(img, ox, oy, mode)
     end
     local iw, ih = img:getWidth(), img:getHeight()
     local thresh = mode.thresh or 12
-    local settle = mode.settle or 3
+    local settle = mode.settle or 0.5 -- seconds without change before the full-colour redraw
     local tnow = now()
     local want, hqwant = {}, {}
     local nwant, nhq = 0, 0
@@ -624,12 +625,11 @@ function Engine:presentFlow(img, ox, oy, mode)
                 changed = mx > thresh * 3 or mean > thresh
             end
             if changed then
-                g.still[i] = 0
+                g.still[i] = tnow -- g.still = when the block last changed (settling is time-based)
                 if tnow < g.busy[i] then g.dirty[i] = true -- in flight: send the newest picture when it ends
                 else want[i] = true; nwant = nwant + 1 end
             else
-                g.still[i] = g.still[i] + 1
-                if g.hq[i] and g.still[i] >= settle and tnow >= g.busy[i] then hqwant[i] = true; nhq = nhq + 1 end
+                if g.hq[i] and tnow - g.still[i] >= settle and tnow >= g.busy[i] then hqwant[i] = true; nhq = nhq + 1 end
             end
         end
     end
@@ -664,7 +664,7 @@ function Engine:presentFlow(img, ox, oy, mode)
     end
     if nwant > 0 then
         send(want, mode.wfm, mode.full, mode.cfa, mode.dither, function(i)
-            g.dirty[i] = false; g.hq[i] = mode.still ~= nil; g.still[i] = 0 end)
+            g.dirty[i] = false; g.hq[i] = mode.still ~= nil end)
     end
     if nhq > 0 and sent < (mode.maxrects or 16) then
         local sw = mode.still

@@ -1707,7 +1707,7 @@ function PlayerView:open(it, list, idx)
     self.status = {}
     self.paused_hq = false
     self.error_shown = nil
-    self.recover_n, self.good_t, self.stall_t = 0, nil, nil
+    self.recover_n, self.good_t, self.stall_t, self.recover_at = 0, nil, nil, nil
     self.liked = nil
     self:dropFrame()
     self.awb = nil -- new video: new colour balance
@@ -1857,7 +1857,8 @@ function PlayerView:onStatus(st)
     -- (or an endless buffering spinner) when its attestation is still pending/failed; the codec is not
     -- the cause. A fresh player at the same position (2nd try: fresh cookies too) gets a new one.
     if st.s == 1 and st.t then
-        if (st.t - (self.good_t or st.t)) > 45 then self.recover_n = 0 end
+        -- 45 s of clean playback since the last recovery: a later break gets the full 3 tries again
+        if self.recover_at and st.t - self.recover_at > 45 then self.recover_n, self.recover_at = 0, nil end
         if not self.good_t or st.t > self.good_t then self.good_t = st.t end
         self.stall_t = nil
     end
@@ -1872,6 +1873,7 @@ function PlayerView:onStatus(st)
         self.recovering = true
         self.stall_t = nil
         local at = math.max(0, math.floor((self.good_t or st.t or 0) - 1))
+        self.recover_at = at
         logger.warn("kt_youtube: stream broke (e=" .. tostring(st.e) .. ", stalled=" .. tostring(stalled) .. ") at", at, "try", self.recover_n)
         K.info("Stream interrupted, reconnecting… (" .. self.recover_n .. "/3)", 2)
         local id, n = self.item.id, self.recover_n
