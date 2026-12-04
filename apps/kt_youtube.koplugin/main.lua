@@ -225,6 +225,70 @@ function Thumbs.freeAll()
 end
 
 ---------------------------------------------------------------------------------------------------
+-- CPU while playing. On battery the Kobo's default governor keeps the clock low and the decode +
+-- screencast pipeline (Chromium software video + JPEG encode, our JPEG decode) ran ~2x slower than
+-- on the charger. While the player is open: "performance" governor and every core online; the
+-- previous values are restored when it closes.
+---------------------------------------------------------------------------------------------------
+local function readLine(path)
+    local f = io.open(path, "r")
+    if not f then return nil end
+    local v = f:read("*l")
+    f:close()
+    return v
+end
+local function writeSys(path, v)
+    local f = io.open(path, "w")
+    if not f then return false end
+    local ok = f:write(v)
+    f:close()
+    return ok and true or false
+end
+local CPU_SYS = "/sys/devices/system/cpu"
+local cpu_saved = nil
+function App.cpuBoost(on)
+    if not Device:isKobo() then return end
+    if on and not cpu_saved then
+        cpu_saved = { gov = {}, online = {} }
+        for n = 1, 7 do
+            local p = CPU_SYS .. "/cpu" .. n .. "/online"
+            local v = readLine(p)
+            if v then cpu_saved.online[p] = v; if v ~= "1" then writeSys(p, "1") end end
+        end
+        for n = 0, 7 do
+            for _, p in ipairs({ CPU_SYS .. "/cpufreq/policy" .. n .. "/scaling_governor", CPU_SYS .. "/cpu" .. n .. "/cpufreq/scaling_governor" }) do
+                local v = readLine(p)
+                if v and not cpu_saved.gov[p] then cpu_saved.gov[p] = v; if v ~= "performance" then writeSys(p, "performance") end end
+            end
+        end
+        logger.info("kt_youtube cpu boost:", App.sysInfo())
+    elseif not on and cpu_saved then
+        for p, v in pairs(cpu_saved.gov) do writeSys(p, v) end
+        for p, v in pairs(cpu_saved.online) do writeSys(p, v) end
+        cpu_saved = nil
+    end
+end
+-- one-line power/thermal state for the perf log (to tell "slow today" causes apart)
+function App.sysInfo()
+    local out = {}
+    out[#out + 1] = "gov=" .. (readLine(CPU_SYS .. "/cpufreq/policy0/scaling_governor") or readLine(CPU_SYS .. "/cpu0/cpufreq/scaling_governor") or "?")
+    local cur = tonumber(readLine(CPU_SYS .. "/cpu0/cpufreq/scaling_cur_freq") or "")
+    local max = tonumber(readLine(CPU_SYS .. "/cpu0/cpufreq/scaling_max_freq") or "")
+    local hw = tonumber(readLine(CPU_SYS .. "/cpu0/cpufreq/cpuinfo_max_freq") or "")
+    out[#out + 1] = string.format("mhz=%s/%s/%s", cur and math.floor(cur / 1000) or "?", max and math.floor(max / 1000) or "?", hw and math.floor(hw / 1000) or "?")
+    out[#out + 1] = "online=" .. (readLine(CPU_SYS .. "/online") or "?")
+    local bat = Device.battery_sysfs or "/sys/class/power_supply/battery"
+    out[#out + 1] = "bat=" .. (readLine(bat .. "/capacity") or "?") .. "% " .. (readLine(bat .. "/status") or "?")
+    local t = tonumber(readLine(bat .. "/temp") or "")
+    if t then out[#out + 1] = string.format("battemp=%.1fC", t / 10) end
+    for z = 0, 3 do
+        local tz = tonumber(readLine("/sys/class/thermal/thermal_zone" .. z .. "/temp") or "")
+        if tz then out[#out + 1] = string.format("tz%d=%.1fC", z, tz >= 1000 and tz / 1000 or tz) end
+    end
+    return table.concat(out, " ")
+end
+
+---------------------------------------------------------------------------------------------------
 -- Poll loop: one timer drives Chromium's pipe, video frames and thumbnail loading.
 ---------------------------------------------------------------------------------------------------
 function App.schedule(delay)
@@ -245,6 +309,12 @@ function App.tick()
     local st = App.session.state
     if App.player and App.player.visible then
         delay = App.player:wantsFast() and 0.02 or 0.12
+        -- wake up right when the panel can take the next frame instead of up to one poll period later
+        -- (at A2's 0.12 s interval a 20 ms grid alone cost ~10% of the frame rate)
+        if delay == 0.02 and App.session.frame then
+            local r = App.player.engine:readyIn(App.player:mode())
+            if r > 0.002 and r < delay then delay = r end
+        end
     elseif st == "starting" or st == "loading" then
         delay = 0.3
     end
@@ -1374,6 +1444,46 @@ local CAL_PRESETS = {
     { "Fix: picture too dark", { boost = false, gamma = 1.25, bri = 1.05 } },
 }
 -- Live tuning panel. view = the PlayerView (re-applied instantly) or nil (from Settings).
+-- Bluetooth volume. Set on YouTube's player (setVolume), i.e. Chromium scales the PCM before it reaches
+-- the FIFO -> GStreamer -> A2DP chain: instant, no audio restart. Steps are ~3 dB apart (the player's
+-- volume is linear amplitude, so 50% is only -6 dB); the default is quiet because A2DP headphones that
+-- don't sync volume play everything at their own full level.
+App.VOL_STEPS = { 0, 1, 2, 3, 5, 7, 10, 14, 20, 28, 40, 56, 80, 100 }
+function App.volume() return App.store:get("volume", 20) end
+function App.setVolume(v)
+    v = math.max(0, math.min(100, math.floor(v + 0.5)))
+    App.store:set("volume", v); App.store:flush()
+    if App.session then App.session:cmd("vol", v) end
+    return v
+end
+function App.volumeStep(dir)
+    local v, st = App.volume(), App.VOL_STEPS
+    if dir > 0 then
+        for _, s in ipairs(st) do if s > v then return App.setVolume(s) end end
+        return App.setVolume(100)
+    end
+    for i = #st, 1, -1 do if st[i] < v then return App.setVolume(st[i]) end end
+    return App.setVolume(0)
+end
+function App.volumeDialog(view)
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local dlg
+    local function again(fn) return function() fn(); UIManager:close(dlg); App.volumeDialog(view); if view then UIManager:setDirty(view, "ui") end end end
+    local v = App.volume()
+    dlg = ButtonDialog:new{
+        title = "Volume: " .. (v == 0 and "muted" or (v .. "%")) .. (App.sound_dev and ("  ·  " .. App.sound_dev) or ""),
+        title_align = "center",
+        buttons = {
+            { { text = "− Quieter", callback = again(function() App.volumeStep(-1) end) },
+              { text = "+ Louder", callback = again(function() App.volumeStep(1) end) } },
+            { { text = "Mute", callback = again(function() App.setVolume(0) end) },
+              { text = "Quiet (10%)", callback = again(function() App.setVolume(10) end) },
+              { text = "Done", callback = function() UIManager:close(dlg); if view then UIManager:setDirty(view, "ui") end end } },
+        },
+    }
+    UIManager:show(dlg)
+end
+
 function App.tune(view)
     local ButtonDialog = require("ui/widget/buttondialog")
     local dlg
@@ -1482,6 +1592,8 @@ function App.openSettings()
                 K.choose("Sound", { "Bluetooth headphones (auto) — re-check now", "Off" }, function(i)
                     s:set("sound", i == 1 and "auto" or "off"); s:flush()
                     App.restartForSound(); App.refreshTop() end) end },
+            { icon = "♪", icon_bg = K.C.purple, text = "Volume: " .. (App.volume() == 0 and "muted" or (App.volume() .. "%")),
+              sub = "Headphone volume (also the ♪ button in the player)", fn = function() App.volumeDialog(nil) end },
             { icon = "CC", icon_bg = BLACK, text = "Captions: " .. (s:get("cc", true) and "on" or "off"), sub = "The Clara Colour has no speaker: captions recommended", fn = function()
                 s:set("cc", not s:get("cc", true)); s:flush() end },
             { icon = "⏭", icon_bg = K.C.green, text = "Autoplay next: " .. (s:get("autoplay", true) and "on" or "off"), sub = "Plays the next video of the list when one ends", fn = function()
@@ -1510,6 +1622,11 @@ function App.openSettings()
                     s:set("hq_every", ({ 20, 40, 80, 0 })[i]); s:flush(); App.refreshTop() end) end },
             { icon = "↻", icon_bg = K.C.purple, text = "Landscape direction: " .. (s:get("rot", 90) == 90 and "top on the right" or "top on the left"),
               sub = "Which way to hold the Kobo in full screen", fn = function() s:set("rot", s:get("rot", 90) == 90 and 270 or 90); s:flush() end },
+            { icon = "⏱", icon_bg = K.C.teal, text = "Wait for panel between frames: " .. (s:get("wait_panel", false) and "on" or "off"),
+              sub = "Off = faster fast modes (A2/DU). Turn on if the picture smears or stutters", fn = function()
+                s:set("wait_panel", not s:get("wait_panel", false)); s:flush(); E.wait_complete = s:get("wait_panel", false) end },
+            { icon = "⚙", icon_bg = K.C.red or RED, text = "Full CPU speed while playing: " .. (s:get("cpu_boost", true) and "on" or "off"),
+              sub = "Much smoother on battery; uses a little more battery", fn = function() s:set("cpu_boost", not s:get("cpu_boost", true)); s:flush() end },
             { icon = "⚡", icon_bg = K.C.teal, text = "Warm up player at start: " .. (s:get("prewarm", true) and "on" or "off"),
               sub = "Starts Chromium while you browse (first start can take a minute)", fn = function() s:set("prewarm", not s:get("prewarm", true)); s:flush() end },
             { icon = "#", icon_bg = GREY, text = "Region for Trending: " .. s:get("region", "US"), sub = "Two-letter country code", fn = function()
@@ -1824,11 +1941,13 @@ function PlayerView:open(it, list, idx)
     local mem = PL.memAvailableMB()
     if mem and mem < 150 then pcall(N.stopDownloads) end
     if S.state == "dead" or S.state == "failed" or S.state == "off" then S:start() end
+    if App.store:get("cpu_boost", true) then App.cpuBoost(true) end
     S:setQuality(App.store:get("quality", "small"))
     S:applyGeometry(self.geo)
     local start = (not it.short) and App.store:resumePos(it.id) or 0
     S:load(it.id, start)
     S:cmd("cc", App.store:get("cc", true))
+    S:cmd("vol", App.volume())
     self.cc_sent = false
     S:startScreencast(self:mode().jpeg, true)
     if not self.visible then
@@ -1855,6 +1974,7 @@ function PlayerView:close()
     if self.item and self.status and self.status.t then App.store:setResume(self.item.id, self.status.t, self.status.d); App.store:flush() end
     S:cmd("pause")
     S:stopScreencast()
+    App.cpuBoost(false)
     self.visible = false
     self:setAwake(false)
     UIManager:close(self)
@@ -1873,15 +1993,38 @@ end
 -- Called by the poll loop: show the newest screencast frame when the panel can take it.
 function PlayerView:frameTick()
     local S = App.session
-    if S.state == "ready" and not self.cc_sent then self.cc_sent = true; S:cmd("cc", App.store:get("cc", true)) end
+    if S.state == "ready" and not self.cc_sent then self.cc_sent = true; S:cmd("cc", App.store:get("cc", true)); S:cmd("vol", App.volume()) end
     local f = S.frame
     local mode = self:mode()
     local st = self.status or {}
+    -- Screencast flow control. Chromium 150 keeps ~3 frames in flight and only captures again when one is
+    -- acked; frames we replace without acking keep their slot, so in steady state each ack buys exactly one
+    -- capture. We hold the newest frame unacked (S.held) and ack it once per shown frame, a little *before*
+    -- the panel is ready -- about one capture latency ahead (measured) -- so the next frame is captured
+    -- and encoded while the panel is still busy, and is fresh when it frees up. (Acking only when ready
+    -- put the whole capture+encode time in front of every frame.)
+    if f and f ~= self.seen_frame then
+        self.seen_frame = f
+        if self.ack_t and f.rt then
+            local lat = f.rt - self.ack_t
+            if lat > 0 and lat < 2 then self.cap_lat = self.cap_lat and (self.cap_lat * 0.8 + lat * 0.2) or lat end
+        end
+        self.ack_t = nil
+        S.held = f
+    end
+    -- never sit on a frame for long (a failed decode shows nothing, so no new shown frame would unlock it)
+    if S.held and S.held.rt and E.now() - S.held.rt > 1 then self.acked_at = nil end
+    if S.held and self.acked_at ~= self.engine.frames then
+        local lead = math.min(0.35, (self.cap_lat or 0.1) * 1.25 + 0.02)
+        if self.engine:readyIn(mode) <= lead then
+            S:ackFrame(S.held)
+            S.held = nil
+            self.acked_at = self.engine.frames
+            self.ack_t = E.now()
+        end
+    end
     if f and self.engine:ready(mode) then
         S.frame = nil
-        -- ack first: Chromium captures + encodes the next frame while we decode and drive the panel
-        -- (acking after presenting serialised the two and cost a whole capture time per frame)
-        S:ackFrame(f)
         local data = require("mime").unb64(f.data)
         local x, y, w, h = self:videoRect()
         local t_dec = E.now()
@@ -1926,7 +2069,7 @@ function PlayerView:frameTick()
                     d.mode, d.size, d.fx = mode.key, iw .. "×" .. ih, self.fx and "Kobo" or "Chromium"
                 end
                 logger.info(string.format("kt_youtube perf: %s %dx%d decode %.1f ms, present %.1f ms (driver wait %.1f), %.2f fps",
-                    mode.key, iw, ih, pf.dec / pf.n * 1000, pf.pres / pf.n * 1000, (self.engine.sub_wait or 0) / pf.n * 1000, self.engine:fps()))
+                    mode.key, iw, ih, pf.dec / pf.n * 1000, pf.pres / pf.n * 1000, (self.engine.sub_wait or 0) / pf.n * 1000, self.engine:fps()) .. string.format(", capture %.0f ms | ", (self.cap_lat or 0) * 1000) .. App.sysInfo())
                 self.perf = nil
                 self.engine.sub_wait = 0
             end
@@ -2268,7 +2411,7 @@ function PlayerView:actions()
     local it = self.item
     local S = App.session
     local cc = App.store:get("cc", true)
-    return {
+    local acts = {
         { text = (self.liked and "♥ Liked" or "♡ Like"), on = self.liked, fn = function() self:like() end },
         { text = App.store:isSub(it.channel_id or "") and "✓ Subbed" or "＋ Sub", on = App.store:isSub(it.channel_id or ""), fn = function()
             if not it.channel_id then K.info("Unknown channel for this video.", 3) return end
@@ -2284,6 +2427,11 @@ function PlayerView:actions()
         { text = ({ tiny = "144p", small = "240p", medium = "360p", large = "480p" })[App.store:get("quality", "small")] or "Q", fn = function()
             App.chooseQuality(function(q) S:setQuality(q); UIManager:setDirty(self, "ui") end) end },
     }
+    -- volume (only when sound goes to Bluetooth headphones), before Tune
+    if App.sound_dev then
+        table.insert(acts, #acts - 1, { text = "♪ " .. App.volume() .. "%", fn = function() App.volumeDialog(self) end })
+    end
+    return acts
 end
 
 function PlayerView:pickMode()
@@ -2321,6 +2469,7 @@ function PlayerView:paintSide(bb)
             { "CC", function() local cc = not App.store:get("cc", true); App.store:set("cc", cc); App.store:flush(); S:cmd("cc", cc); UIManager:setDirty(self, "ui") end },
             { "◐", function() self:pickMode() end },
         }
+        if App.sound_dev then table.insert(items, #items, { "♪", function() App.volumeDialog(self) end }) end
     else
         items = {
             { "✕", function() self:close() end },
@@ -2332,6 +2481,7 @@ function PlayerView:paintSide(bb)
             { "CC", function() local cc = not App.store:get("cc", true); App.store:set("cc", cc); App.store:flush(); S:cmd("cc", cc); UIManager:setDirty(self, "ui") end },
             { "◐", function() self:pickMode() end },
         }
+        if App.sound_dev then table.insert(items, #items, { "♪", function() App.volumeDialog(self) end }) end
     end
     local info_h = math.floor(230 * u)
     local bh = math.floor((H - info_h - pad) / #items) - pad
@@ -2522,6 +2672,7 @@ function App.open(on_close)
     App.feed_items, App.feed_loading = nil, false
     App.store = A.Store.open(K.dataDir("youtube"))
     E.dither_algo = App.store:get("dither2", "auto")
+    E.wait_complete = App.store:get("wait_panel", false)
     local force_mode = os.getenv("KT_YOUTUBE_MODE") -- testing
     if force_mode and E.BY_KEY[force_mode] then App.store:set("mode", force_mode) end
     local audio = App.setupSound()

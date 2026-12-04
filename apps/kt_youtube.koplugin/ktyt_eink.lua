@@ -109,6 +109,12 @@ E.MODES = {
     { key = "fastcolor", name = "Fast colour", short = "Fast col", group = "Classic",
       strat = "whole", wfm = W.DU, dither = DITHER_Y1, cfa = true, interval = 0.25, css = FAST_CSS, jpeg = 68, color = true,
       about = "Whole picture, dithered colour on DU. ~3-4 fps." },
+    -- A2 is a black/white waveform like DU, so with the CFA post-process on, each colour sub-pixel is
+    -- still driven black/white independently: the same coarse dithered colour at A2's ~120 ms.
+    -- Untested on the panel: if the driver skips CFA for A2 it shows plain B&W (then use Fast colour).
+    { key = "turbocolor", name = "Turbo colour (A2, experimental)", short = "Turbo col", group = "Classic",
+      strat = "whole", wfm = W.A2, dither = DITHER_Y1, cfa = true, interval = 0.12, css = FAST_CSS, jpeg = 62, color = true,
+      about = "Whole picture, dithered colour on the fastest waveform (A2). ~6-8 fps, more ghosting." },
     { key = "faststream", name = "Fast colour stream", short = "Fast strm", group = "Streaming",
       strat = "bands", bands = 3, wfm = W.DU, dither = DITHER_Y1, cfa = true, interval = 0.27, css = FAST_CSS, jpeg = 66, color = true,
       about = "Dithered colour in 3 rolling bands: an update every ~0.09 s." },
@@ -249,6 +255,29 @@ do
     end)
     if not ok then tj = nil end
 end
+-- 2x upscaling inside the JPEG decode (libjpeg-turbo scaled IDCT): Chromium renders and encodes the video at
+-- half size (1/4 of the pixels to composite, filter, encode, send and decode) and we get it back full size
+-- almost for free. Not in KOReader's cdefs, so declared here; E.canUpscale() says whether the lib has 2/1.
+local tj_up = false
+if tj then
+    pcall(function()
+        ffi.cdef[[
+typedef struct { int num; int denom; } kt_tjscalingfactor;
+int tj3SetScalingFactor(void *handle, kt_tjscalingfactor scalingFactor);
+kt_tjscalingfactor *tj3GetScalingFactors(int *numScalingFactors);
+]]
+        local n = ffi.new("int[1]")
+        local sf = tj.tj3GetScalingFactors(n)
+        if sf ~= nil then
+            for i = 0, n[0] - 1 do
+                if sf[i].num == 2 and sf[i].denom == 1 then tj_up = true end
+            end
+        end
+    end)
+end
+function E.canUpscale() return tj_up end
+local SF_1 = ffi.new("kt_tjscalingfactor", { 1, 1 })
+local SF_2 = tj_up and ffi.new("kt_tjscalingfactor", { 2, 1 }) or nil
 
 local Dec = {}
 Dec.__index = Dec
@@ -299,8 +328,9 @@ function Dec:owns(b)
     return false
 end
 
--- data: JPEG bytes. Returns a BlitBuffer (owned by the decoder; valid until the frame after next).
-function Dec:decode(data, color, keep)
+-- data: JPEG bytes; up = 2 to decode at twice the size (needs E.canUpscale()).
+-- Returns a BlitBuffer (owned by the decoder; valid until the frame after next).
+function Dec:decode(data, color, keep, up)
     local h = self:handle()
     if not h then
         return require("ffi/jpeg").openDocumentFromMem(data, color), false
@@ -309,6 +339,14 @@ function Dec:decode(data, color, keep)
     if tj.tj3DecompressHeader(h, src, #data) < 0 then error("JPEG header") end
     local w = tj.tj3Get(h, tj.TJPARAM_JPEGWIDTH)
     local ht = tj.tj3Get(h, tj.TJPARAM_JPEGHEIGHT)
+    if tj_up then
+        local f = (up == 2) and 2 or 1
+        if self.sf ~= f then
+            if tj.tj3SetScalingFactor(h, f == 2 and SF_2 or SF_1) < 0 then error("JPEG scaling") end
+            self.sf = f
+        end
+        w, ht = w * f, ht * f
+    end
     local bb, fmt
     if color then
         bb = self:buffer(w, ht, BB.TYPE_BBRGB32, keep)
@@ -490,6 +528,7 @@ function Dec:free()
     end
     if self.h then tj.tj3Destroy(self.h) end
     self.h = nil
+    self.sf = nil
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -655,10 +694,27 @@ end
 -- presenting a decoded frame
 ---------------------------------------------------------------------------------------------------
 -- Is the panel ready for another frame in this mode?
-function Engine:ready(mode)
+local function interval(mode)
     local iv = mode.interval or 0.3
     if mode.strat == "bands" then iv = iv / (mode.bands or 4) end
-    return now() - self.last_present >= iv
+    return iv
+end
+function Engine:ready(mode)
+    return now() - self.last_present >= interval(mode)
+end
+-- seconds until ready() turns true (<= 0: ready now)
+function Engine:readyIn(mode)
+    return interval(mode) - (now() - self.last_present)
+end
+
+-- Don't block on the previous update's completion for the fast B&W waveforms (DU/A2, PARTIAL): KOReader
+-- never waits on those either, and the completion ioctl returns well after the refresh has visibly ended
+-- (FBInk), which cost a slice of every frame. The driver has already copied the framebuffer once the
+-- submission wait in rawSubmit returns, so drawing the next frame can't tear the running one.
+-- Pacing then comes from the mode's interval alone. Settings > "Wait for panel" turns it back on.
+E.wait_complete = false
+local function mustWait(mode)
+    return E.wait_complete or mode.full or (mode.wfm ~= W.A2 and mode.wfm ~= W.DU)
 end
 
 local function blitRegion(img, ox, oy, r)
@@ -696,7 +752,8 @@ function Engine:present(img, prev, ox, oy, x, y, w, h, mode, opts)
         end
     elseif mode.strat == "whole" then
         self.changed = 1
-        self:waitMarker(self.markers[1]); self.markers[1] = nil
+        if mustWait(mode) then self:waitMarker(self.markers[1]) end
+        self.markers[1] = nil
         self:waitMarker(self.markers.all); self.markers.all = nil
         blitRegion(img, ox, oy, self.regions[1])
         self.markers[1] = self:rawSubmit(x, y, w, h, mode.wfm, mode.full, mode.cfa, mode.dither)
@@ -705,7 +762,8 @@ function Engine:present(img, prev, ox, oy, x, y, w, h, mode, opts)
         self.band_i = self.band_i % #self.regions + 1
         local i = self.band_i
         local r = self.regions[i]
-        self:waitMarker(self.markers[i]); self.markers[i] = nil
+        if mustWait(mode) then self:waitMarker(self.markers[i]) end
+        self.markers[i] = nil
         blitRegion(img, ox, oy, r)
         self.markers[i] = self:rawSubmit(r.x, r.y, r.w, r.h, mode.wfm, mode.full, mode.cfa, mode.dither)
         self.changed = 1 / #self.regions

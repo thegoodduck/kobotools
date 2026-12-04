@@ -255,7 +255,8 @@ html,body{margin:0;padding:0;background:#000;overflow:hidden}
 <script>
 var kt = {P:null, ready:0, apiReady:0, st:-2, err:0, cc:1, pending:null, title:'', author:''};
 kt.sound=0;
-kt.applySound = function(p){ try { if (kt.sound) { p.unMute(); p.setVolume(100); } else p.mute(); } catch(x) {} };
+kt.vol = 100;
+kt.applySound = function(p){ try { if (kt.sound) { p.unMute(); p.setVolume(kt.vol); } else p.mute(); } catch(x) {} };
 kt.setcal = function(cal){
   // Per-channel gains. Chromium ignores SVG reference filters (url(#..)) on the cross-origin player
   // iframe, so: a multiply-blended colour layer over the video (gain/max per channel) and a CSS
@@ -317,7 +318,9 @@ kt.reload = function(id, start){
   return 'reloaded';
 };
 kt.cmd = function(c, a){
-  var P = kt.P; if (!P || !kt.ready) return 0;
+  var P = kt.P;
+  if (c=='vol') { kt.vol = Math.max(0, Math.min(100, a)); if (P && kt.ready) kt.applySound(P); return 1; }
+  if (!P || !kt.ready) return 0;
   if (c=='play') P.playVideo();
   else if (c=='pause') P.pauseVideo();
   else if (c=='toggle') { if (P.getPlayerState()==1) P.pauseVideo(); else P.playVideo(); }
@@ -507,7 +510,7 @@ function S:start()
         end
     end
     h["Page.screencastFrame"] = function(p)
-        self.frame = { data = p.data, sid = p.sessionId, t = os.time(), meta = p.metadata }
+        self.frame = { data = p.data, sid = p.sessionId, t = os.time(), meta = p.metadata, rt = ffiutil.getTimestamp() }
         self:emit("frame")
     end
     h["Inspector.targetCrashed"] = function() self:died("the page crashed") end
@@ -708,6 +711,8 @@ function S:startScreencast(quality, restart)
     self.sc_pending = nil
     if self.screencasting and not restart and quality == self.sc_quality then return end
     if self.screencasting then self.cdp:send("Page.stopScreencast", nil, nil, self.session) end
+    -- give back the capture slot of the frame the player still holds (see PlayerView:frameTick)
+    if self.held then self:ackFrame(self.held); self.held = nil end
     self.sc_quality = quality or 70
     self.frame = nil
     self.cdp:send("Page.startScreencast", { format = "jpeg", quality = self.sc_quality,
@@ -719,6 +724,7 @@ function S:stopScreencast()
     if self.screencasting and self.session then self.cdp:send("Page.stopScreencast", nil, nil, self.session) end
     self.screencasting = false
     self.frame = nil
+    self.held = nil
 end
 function S:ackFrame(f)
     if f and self.session then self.cdp:send("Page.screencastFrameAck", { sessionId = f.sid }, nil, self.session) end
