@@ -88,6 +88,23 @@ E.MODES = {
       strat = "tiles", cols = 4, rows = 4, wfm = W.A2, dither = DITHER_Y1, cfa = false, still = W.GLRC16,
       interval = 0.14, css = FAST_CSS, jpeg = 64, color = true, thresh = 12,
       about = "Motion in 1-bit black & white (A2, fastest), settled parts come back in colour. Experimental." },
+    -- "Flow" = Modos Caster ideas on a rectangle-only controller: a fine 32-px block grid, each block an
+    -- independent update region diffed against what is ON THE PANEL (not the previous frame), changed
+    -- blocks merged into rectangles and sent at once, busy blocks never waited on (re-sent the moment
+    -- they are free = poor man's early cancellation), settled blocks redrawn in full colour (per-block
+    -- hybrid greyscale).
+    { key = "flow", name = "Flow (B&W motion, colour stills)", short = "Flow", group = "Flow",
+      strat = "flow", block = 32, wfm = W.A2, dither = DITHER_Y1, cfa = false, still = W.GLRC16, settle = 3,
+      interval = 0.07, css = FAST_CSS, jpeg = 62, color = true, thresh = 14, maxrects = 16,
+      about = "Modos-style: 32-px blocks update independently the moment they change (A2), settle into colour." },
+    { key = "flowcolor", name = "Flow colour", short = "Flow col", group = "Flow",
+      strat = "flow", block = 32, wfm = W.DU, dither = DITHER_Y1, cfa = true, still = W.GLRC16, settle = 3,
+      interval = 0.12, css = FAST_CSS, jpeg = 66, color = true, thresh = 12, maxrects = 14,
+      about = "Modos-style blocks on dithered colour (DU), settled blocks redrawn in full colour." },
+    { key = "flowgrey", name = "Flow greyscale", short = "Flow grey", group = "Flow",
+      strat = "flow", block = 32, wfm = W.A2, dither = DITHER_Y1, cfa = false, still = W.GLR16, settle = 3,
+      interval = 0.07, css = GREY_CSS, jpeg = 60, grey = true, thresh = 14, maxrects = 16,
+      about = "Modos-style blocks: binary A2 while moving, 16 greys once still. Least ghosting of the fast modes." },
     { key = "fastcolor", name = "Fast colour", short = "Fast col", group = "Classic",
       strat = "whole", wfm = W.DU, dither = DITHER_Y1, cfa = true, interval = 0.25, css = FAST_CSS, jpeg = 68, color = true,
       about = "Whole picture, dithered colour on DU. ~3-4 fps." },
@@ -192,6 +209,7 @@ function Engine:waitIdle()
     local t0 = now()
     for k, m in pairs(self.markers) do self:waitMarker(m); self.markers[k] = nil end
     for _, r in ipairs(self.regions or {}) do r.busy_until = 0 end
+    if self.grid then for i = 1, self.grid.nc * self.grid.nr do self.grid.busy[i] = 0 end end
     return now() - t0
 end
 
@@ -319,6 +337,7 @@ function Engine:layout(x, y, w, h, mode)
     self:waitIdle()
     self.layout_key = key
     self.regions = {}
+    self.grid = nil
     if mode.strat == "bands" then
         local ys = edges(y, h, mode.bands or 4)
         for i = 1, #ys - 1 do self.regions[i] = { x = x, y = ys[i], w = w, h = ys[i + 1] - ys[i] } end
@@ -331,6 +350,14 @@ function Engine:layout(x, y, w, h, mode)
                     still = 0, need_hq = false }
             end
         end
+    elseif mode.strat == "flow" then
+        local B = mode.block or 32
+        local g = { x = x, y = y, w = w, h = h, B = B, nc = math.ceil(w / B), nr = math.ceil(h / B) }
+        g.busy, g.still, g.hq, g.dirty = {}, {}, {}, {}
+        for i = 1, g.nc * g.nr do g.busy[i], g.still[i], g.hq[i], g.dirty[i] = 0, 0, false, true end
+        self.grid = g
+        self.regions = {}
+        if self.shown then self.shown:free(); self.shown = nil end
     else
         self.regions[1] = { x = x, y = y, w = w, h = h }
     end
@@ -375,6 +402,76 @@ local function tileDiff(a, b, ox, oy, rx, ry, rw, rh)
 end
 
 ---------------------------------------------------------------------------------------------------
+-- flow: per-block change detection against the panel's contents + rectangle merging
+---------------------------------------------------------------------------------------------------
+-- Largest per-channel difference over a sparse 4x4 sample of a block (catches a thin moving edge that a
+-- mean would wash out) and the mean, both 0..255.
+local function blockDiff(a, b, bpp, x0, y0, x1, y1)
+    local pa = ffi.cast("uint8_t *", a.data)
+    local pb = ffi.cast("uint8_t *", b.data)
+    local sa, sb = a.stride, b.stride
+    local stepx = math.max(1, math.floor((x1 - x0 + 1) / 4))
+    local stepy = math.max(1, math.floor((y1 - y0 + 1) / 4))
+    local mx, sum, n = 0, 0, 0
+    for yy = y0 + math.floor(stepy / 2), y1, stepy do
+        local ra, rb = yy * sa, yy * sb
+        for xx = x0 + math.floor(stepx / 2), x1, stepx do
+            local oa, ob = ra + xx * bpp, rb + xx * bpp
+            local d = pa[oa] - pb[ob]; if d < 0 then d = -d end
+            if bpp > 1 then
+                local d2 = pa[oa + 1] - pb[ob + 1]; if d2 < 0 then d2 = -d2 end
+                local d3 = pa[oa + 2] - pb[ob + 2]; if d3 < 0 then d3 = -d3 end
+                if d2 > d then d = d2 end
+                if d3 > d then d = d3 end
+            end
+            if d > mx then mx = d end
+            sum = sum + d; n = n + 1
+        end
+    end
+    return mx, n > 0 and sum / n or 0
+end
+
+-- want[i] = true for blocks to send. Busy blocks are never in `want`, so a rectangle never overlaps an
+-- update still in flight (the MTK driver would queue it behind the old one = the global wait we avoid).
+-- Horizontal runs (bridging one idle, non-busy gap block: re-sending unchanged pixels is a no-op on
+-- A2/DU) are merged downwards when the next row has the identical run.
+local function mergeRects(g, want, canBridge)
+    local nc, nr = g.nc, g.nr
+    local open, out = {}, {}
+    for r = 0, nr - 1 do
+        local runs = {}
+        local c = 0
+        while c < nc do
+            if want[r * nc + c + 1] then
+                local c0 = c
+                while c + 1 < nc and (want[r * nc + c + 2]
+                    or (canBridge and c + 2 < nc and canBridge(r * nc + c + 2) and want[r * nc + c + 3])) do
+                    c = c + 1
+                end
+                runs[#runs + 1] = { c0, c }
+            end
+            c = c + 1
+        end
+        local nopen = {}
+        for _, run in ipairs(runs) do
+            local k = run[1] .. ":" .. run[2]
+            local rect = open[k]
+            if rect then rect.r1 = r; open[k] = nil
+            else rect = { c0 = run[1], c1 = run[2], r0 = r, r1 = r }; out[#out + 1] = rect end
+            nopen[k] = rect
+        end
+        open = nopen
+    end
+    return out
+end
+
+local function rectPx(g, rc)
+    local x = g.x + rc.c0 * g.B
+    local y = g.y + rc.r0 * g.B
+    return x, y, math.min(g.x + g.w, g.x + (rc.c1 + 1) * g.B) - x, math.min(g.y + g.h, g.y + (rc.r1 + 1) * g.B) - y
+end
+
+---------------------------------------------------------------------------------------------------
 -- presenting a decoded frame
 ---------------------------------------------------------------------------------------------------
 -- Is the panel ready for another frame in this mode?
@@ -409,6 +506,12 @@ function Engine:present(img, prev, ox, oy, x, y, w, h, mode, opts)
         Screen.bb:blitFrom(img, ox, oy, 0, 0, math.min(img:getWidth(), x + w - ox), math.min(img:getHeight(), y + h - oy))
         self.markers.all = self:rawSubmit(x, y, w, h, hqw, true, mode.color, nil)
         for _, r in ipairs(self.regions) do r.still, r.need_hq = 0, false end
+        if self.grid then
+            local g = self.grid
+            self:syncShown(img, ox, oy, x, y, w, h)
+            local until_t = now() + wfmTime(hqw)
+            for i = 1, g.nc * g.nr do g.dirty[i], g.hq[i], g.still[i], g.busy[i] = false, false, 0, until_t end
+        end
     elseif mode.strat == "whole" then
         self.changed = 1
         self:waitMarker(self.markers[1]); self.markers[1] = nil
@@ -424,6 +527,9 @@ function Engine:present(img, prev, ox, oy, x, y, w, h, mode, opts)
         blitRegion(img, ox, oy, r)
         self.markers[i] = self:rawSubmit(r.x, r.y, r.w, r.h, mode.wfm, mode.full, mode.cfa, mode.dither)
         self.changed = 1 / #self.regions
+    elseif mode.strat == "flow" then
+        self:waitMarker(self.markers.all); self.markers.all = nil
+        self:presentFlow(img, ox, oy, mode)
     else -- tiles
         self:waitMarker(self.markers.all); self.markers.all = nil
         local thresh = mode.thresh or 10
@@ -475,6 +581,101 @@ function Engine:present(img, prev, ox, oy, x, y, w, h, mode, opts)
     self.frames = self.frames + 1
 end
 
+-- Our copy of what the panel was last told to show (in the decoded frame's format and placement).
+function Engine:syncShown(img, ox, oy, rx, ry, rw, rh)
+    local iw, ih = img:getWidth(), img:getHeight()
+    if not self.shown or self.shown:getWidth() ~= iw or self.shown:getHeight() ~= ih or self.shown:getType() ~= img:getType()
+        or self.shown_ox ~= ox or self.shown_oy ~= oy then
+        if self.shown then self.shown:free() end
+        self.shown = BB.new(iw, ih, img:getType())
+        self.shown_ox, self.shown_oy = ox, oy
+        rx, ry, rw, rh = ox, oy, iw, ih
+        if self.grid then for i = 1, self.grid.nc * self.grid.nr do self.grid.dirty[i] = true end end
+    end
+    local sx, sy = math.max(0, rx - ox), math.max(0, ry - oy)
+    local w, h = math.min(iw - sx, rw - (sx - (rx - ox))), math.min(ih - sy, rh - (sy - (ry - oy)))
+    if w > 0 and h > 0 then self.shown:blitFrom(img, sx, sy, sx, sy, w, h) end
+end
+
+function Engine:presentFlow(img, ox, oy, mode)
+    local g = self.grid
+    local bpp = bppOf(img)
+    if not self.shown or self.shown_ox ~= ox or self.shown_oy ~= oy or self.shown:getType() ~= img:getType()
+        or self.shown:getWidth() ~= img:getWidth() or self.shown:getHeight() ~= img:getHeight() then
+        -- first frame of this layout: allocate the panel copy; everything counts as changed
+        self:syncShown(img, ox, oy, ox, oy, 0, 0)
+    end
+    local iw, ih = img:getWidth(), img:getHeight()
+    local thresh = mode.thresh or 12
+    local settle = mode.settle or 3
+    local tnow = now()
+    local want, hqwant = {}, {}
+    local nwant, nhq = 0, 0
+    for r = 0, g.nr - 1 do
+        local by = g.y + r * g.B - oy
+        local y0, y1 = math.max(0, by), math.min(ih, by + g.B) - 1
+        for c = 0, g.nc - 1 do
+            local i = r * g.nc + c + 1
+            local bx = g.x + c * g.B - ox
+            local x0, x1 = math.max(0, bx), math.min(iw, bx + g.B) - 1
+            local changed = g.dirty[i]
+            if not changed and bpp and x1 >= x0 and y1 >= y0 then
+                local mx, mean = blockDiff(img, self.shown, bpp, x0, y0, x1, y1)
+                changed = mx > thresh * 3 or mean > thresh
+            end
+            if changed then
+                g.still[i] = 0
+                if tnow < g.busy[i] then g.dirty[i] = true -- in flight: send the newest picture when it ends
+                else want[i] = true; nwant = nwant + 1 end
+            else
+                g.still[i] = g.still[i] + 1
+                if g.hq[i] and g.still[i] >= settle and tnow >= g.busy[i] then hqwant[i] = true; nhq = nhq + 1 end
+            end
+        end
+    end
+    local function idle(i) return tnow >= g.busy[i] and not hqwant[i] end
+    local total = g.w * g.h
+    local sent = 0
+    local function send(set, wfm, full, cfa, dmode, after)
+        local rects = mergeRects(g, set, wfm ~= mode.still and idle or nil)
+        table.sort(rects, function(a, b) return (a.c1 - a.c0 + 1) * (a.r1 - a.r0 + 1) > (b.c1 - b.c0 + 1) * (b.r1 - b.r0 + 1) end)
+        local dur = wfmTime(wfm)
+        for k, rc in ipairs(rects) do
+            local over = sent >= (mode.maxrects or 16)
+            for rr = rc.r0, rc.r1 do for cc = rc.c0, rc.c1 do
+                local i = rr * g.nc + cc + 1
+                if over then g.dirty[i] = g.dirty[i] or set[i] or false
+                else after(i); g.busy[i] = tnow + dur end
+            end end
+            if not over then
+                local px, py, pw, ph = rectPx(g, rc)
+                local sx, sy = px - ox, py - oy
+                local cw, ch = math.min(pw, iw - sx), math.min(ph, ih - sy)
+                if cw > 0 and ch > 0 and sx >= 0 and sy >= 0 then
+                    Screen.bb:blitFrom(img, px, py, sx, sy, cw, ch)
+                    self.shown:blitFrom(img, sx, sy, sx, sy, cw, ch)
+                end
+                local m = self:rawSubmit(px, py, pw, ph, wfm, full, cfa, dmode)
+                if m then self.markers.flow = m end -- waitIdle() waits for the newest one
+                sent = sent + 1
+                if total > 0 then self.changed = self.changed + pw * ph / total end
+            end
+        end
+    end
+    if nwant > 0 then
+        send(want, mode.wfm, mode.full, mode.cfa, mode.dither, function(i)
+            g.dirty[i] = false; g.hq[i] = mode.still ~= nil; g.still[i] = 0 end)
+    end
+    if nhq > 0 and sent < (mode.maxrects or 16) then
+        local sw = mode.still
+        if sw == W.GLRC16 and not E.hasColor() then sw = W.GLR16 end
+        local before = self.changed
+        send(hqwant, sw, true, mode.color, nil, function(i) g.hq[i] = false end)
+        self.changed = before -- a settling redraw clears ghosting, it doesn't add any
+    end
+    self.tiles_sent = sent
+end
+
 -- updates per second (bands: band updates; whole/tiles: frames)
 function Engine:fps()
     if #self.times == 0 then return 0 end
@@ -483,6 +684,7 @@ function Engine:fps()
     return #self.times / s
 end
 function Engine:resetStats() self.times = {}; self.last_present = 0; self.last_submit = 0; self.layout_key = nil end
+function Engine:dropShown() if self.shown then self.shown:free(); self.shown = nil end end
 
 -- compatibility helper: one update of a rectangle in this mode (used for the paused still)
 function Engine:submit(x, y, w, h, mode, opts)

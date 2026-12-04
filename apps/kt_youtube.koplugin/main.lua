@@ -1748,6 +1748,7 @@ function PlayerView:close()
     self.visible = false
     UIManager:close(self)
     self:dropFrame()
+    self.engine:dropShown()
     self.decoder:free() -- give the frame buffers back while browsing (Chromium needs the RAM)
     App.browser:refresh("full")
 end
@@ -1786,7 +1787,7 @@ function PlayerView:frameTick()
             local hq_every = App.store:get("hq_every", 40)
             self.since_hq = self.since_hq + 1
             local fast = mode.wfm ~= E.W.GLRC16 and mode.wfm ~= E.W.GLR16
-            local hq = self.first_frame or (hq_every > 0 and fast and mode.strat ~= "tiles" and self.since_hq >= hq_every)
+            local hq = self.first_frame or (hq_every > 0 and fast and mode.strat ~= "tiles" and mode.strat ~= "flow" and self.since_hq >= hq_every)
             if hq then self.since_hq = 0 end
             self.first_frame = false
             local prev = self.frame_bb
@@ -1892,7 +1893,7 @@ function PlayerView:onStatus(st)
     end
     if st.e and st.e ~= 0 and self.error_shown ~= st.e and not self.recovering then
         self.error_shown = st.e
-        local hint = (st.e == 5 and App.store:get("codec", "h264") == "h264") and "\n\nTip: Settings → Codec → Automatic." or ""
+        local hint = st.e == 5 and "\n\nReconnecting didn't help (YouTube keeps cutting this stream)." or ""
         K.info((PL.ERRORS[st.e] or ("Player error " .. tostring(st.e))) .. hint .. (self.list[self.idx + 1] and "\n\nSkipping to the next video." or ""), 5)
         if self.list[self.idx + 1] then UIManager:scheduleIn(3, function() if self.visible then self:next(1) end end) end
     end
