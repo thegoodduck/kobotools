@@ -705,10 +705,10 @@ function Chess:drawPiece(bb, p, cx, cy)
     if GLYPHS then
         local dy = 4
         if p < 0 then
-            K.text(bb, GL_FILL[a], cx, cy + dy, 108, {})
+            K.text(bb, GL_FILL[a], cx, cy + dy, 140, {})
         else
-            K.text(bb, GL_FILL[a], cx, cy + dy, 108, { color = K.WHITE })
-            K.text(bb, GL_OUT[a], cx, cy + dy, 108, {})
+            K.text(bb, GL_FILL[a], cx, cy + dy, 140, { color = K.WHITE })
+            K.text(bb, GL_OUT[a], cx, cy + dy, 140, {})
         end
     else
         if p < 0 then
