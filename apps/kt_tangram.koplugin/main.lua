@@ -18,7 +18,12 @@ _G.KT_APPS.tangram = function(on_close)
     local SC = math.floor(math.min(W, H) / 9)
     local function reset()
         pieces = {}
-        for i, p in ipairs(BASE) do pieces[i] = { poly = p, x = (i - 1) % 4 * 2.2 + 0.3, y = math.floor((i - 1) / 4) * 3 + 4.5, rot = 0, flip = false } end
+        -- x, y are each piece's centre (see world); laid out around the target square without overlaps,
+        -- the right-hand ones anchored to the board's width
+        local Wu = W / SC
+        local AT = { { Wu - 2.4, 1.0 }, { Wu - 3.6, 5.0 }, { Wu - 0.85, 4.3 }, { Wu - 0.6, 6.8 },
+            { 2.0, 6.0 }, { 4.0, 7.8 }, { 1.6, 8.0 } }
+        for i, p in ipairs(BASE) do pieces[i] = { poly = p, x = AT[i][1], y = AT[i][2], rot = 0, flip = false } end
         sel = nil
     end
     local function world(pc)
