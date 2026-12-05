@@ -689,3 +689,4 @@ btcheck|BT Check|Read-only report of Bluetooth and audio setup (for adding Bluet
 bluetooth|Bluetooth|Connect headphones and other Bluetooth devices, play a test tone|Tools
 spotify|Spotify|Spotify remote: now playing with cover art, play/pause/skip, volume, devices, playlists, Liked Songs, synced lyrics, sleep timer (Premium)|Network
 findapp|Find an App|Search all apps by name or what they do, browse categories, or open a random one|Tools
+xiangqi|Xiangqi|Chinese chess: generals in palaces, cannons that jump to capture, a river across the board. AI or 2 players|Games|2026-12-05
