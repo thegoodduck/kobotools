@@ -275,7 +275,11 @@ _G.KT_APPS.hanoi = function(on_close)
         status.set(t)
     end
 
-    local function onTap(_, bx, by)
+    -- undo moves (not the picking of a disk); history is per game
+    local U = require("ktkit").undo(function() return { pegs = pegs, moves = moves } end, 500,
+        function(t) pegs, moves, sel = t.pegs, t.moves, nil end)
+    local onTap
+    onTap = U.wrap(function(_, bx, by)
         if solved then return end
         local p = math.floor(bx / slot) + 1
         if p < 1 or p > 3 then return end
@@ -315,7 +319,7 @@ _G.KT_APPS.hanoi = function(on_close)
             return
         end
         updateStatus(); save(); root:refresh()
-    end
+    end)
 
     local function paint(self, bb, x, y)
         local baseY = y + bh - math.floor(40 * u)
@@ -350,7 +354,7 @@ _G.KT_APPS.hanoi = function(on_close)
     end
     local function setN(v)
         n = v
-        fresh(); updateStatus(); save(); root:refresh(true)
+        fresh(); U.reset(); updateStatus(); save(); root:refresh(true)
     end
     local row1 = K.row({
         { text = "Disks -", callback = function() if n > MINN then setN(n - 1) end end },
@@ -358,6 +362,10 @@ _G.KT_APPS.hanoi = function(on_close)
         { text = "New Game", callback = function() setN(n) end },
     }, L.W - 2 * L.side, L.btn, L.gap, 34)
     local row2 = K.row({
+        { text = "↶ Undo", callback = function()
+            if solved or not U.pop() then updateStatus(solved and "Solved! Tap New Game to play again" or "Nothing to undo")
+            else updateStatus(); save() end
+            root:refresh() end },
         { text = "Exit", callback = function() root:exit() end },
     }, L.W - 2 * L.side, L.btn, L.gap, 34)
 
