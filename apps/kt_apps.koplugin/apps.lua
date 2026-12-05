@@ -725,4 +725,5 @@ return {
     { name = "pentominoes", label = "Pentominoes", desc = "Fit all twelve pentominoes into a box: 6x10, 5x12, 4x15, 3x20 or 8x8 with a hole; hints", cat = "Games" },
     { name = "straights", label = "Straights", desc = "No repeats in a line; every white run holds consecutive numbers. 6x6 to 9x9", cat = "Games" },
     { name = "fillomino", label = "Fillomino", desc = "Split the grid into regions that match their numbers. 6x6 to 9x9", cat = "Games" },
+    { name = "senet", label = "Senet", desc = "The ancient Egyptian race game: throwing sticks and the House of Water", cat = "Games" },
 }
