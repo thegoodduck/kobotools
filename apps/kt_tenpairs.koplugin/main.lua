@@ -58,12 +58,16 @@ _G.KT_APPS.tenpairs = function(on_close)
                 local v = cells[i]
                 if v ~= 0 then
                     K.rbox(bb, cx + 4, cy + 4, cs - 8, cs - 8, sel == i and K.C.yellow or K.LSEQ[(v - 1) % #K.LSEQ + 1], sel == i and K.C.orange or K.GRAY, sel == i and 5 or 1, 12)
-                    K.drawText(bb, v, math.floor(cs * 0.5), cx, cy, cs, cs, K.SEQ[(v - 1) % #K.SEQ + 1], true)
+                    K.drawText(bb, v, math.floor(cs * 0.5), cx, cy, cs, cs, v == 4 and K.BLACK or K.SEQ[(v - 1) % #K.SEQ + 1], true)
                 else K.circle(bb, cx + cs / 2, cy + cs / 2, 4, K.LIGHT) end
             end
         end
     end
-    local function tap(tx, ty)
+    -- undo: pairs crossed out and numbers added (selecting a number isn't a move)
+    local U = K.undo(function() return { cells = cells, score = score, adds = adds } end, 200,
+        function(t) cells, score, adds, sel = t.cells, t.score, t.adds, nil end)
+    local tap
+    tap = U.wrap(function(tx, ty)
         local cs, first = geo(G.bw, G.bh)
         local i = (math.floor(ty / cs) + first) * COLS + math.floor(tx / cs) + 1
         if not cells[i] or cells[i] == 0 then return end
@@ -78,16 +82,19 @@ _G.KT_APPS.tenpairs = function(on_close)
             sel = nil
         else sel = (sel == i) and nil or i end
         status(); G.redraw(left() == 0)
-    end
+    end)
     setup()
     G = K.game{ title = "Ten Pairs", color = K.C.teal, paint = paint, tap = tap, on_close = on_close, rows = {
-        { { text = "Add numbers", bg = K.C.lteal, callback = function()
+        { { text = "Add numbers", bg = K.C.lteal, callback = U.wrap(function()
             local rest = {}
             for k = 1, #cells do if cells[k] ~= 0 then rest[#rest + 1] = cells[k] end end
             for _, v in ipairs(rest) do cells[#cells + 1] = v end
             adds = adds + 1; sel = nil
-            status(); G.redraw() end },
-          { text = "New game", callback = function() setup(); status(); G.redraw(true) end },
+            status(); G.redraw() end) },
+          { text = "↶ Undo", callback = function()
+              if U.pop() then status() else G.set("Nothing to undo") end
+              G.redraw() end },
+          { text = "New game", callback = function() setup(); U.reset(); status(); G.redraw(true) end },
           { text = "Rules", callback = function() K.viewer("Ten Pairs", "Tap two numbers that are equal or add up to 10 to cross them out. They must be neighbours — side by side, above/below or diagonal — with only crossed-out cells between them, or follow each other in reading order (across the end of a line). Empty rows disappear (+20). Stuck? 'Add numbers' copies all remaining numbers onto the end.") end } } } }
     status(); G.show()
 end
