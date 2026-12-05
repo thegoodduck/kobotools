@@ -30,8 +30,10 @@ _G.KT_APPS.spotify = function(on_close)
 
     local function freeCover() if cover.bb then pcall(function() cover.bb:free() end) end cover.bb, cover.url = nil, nil end
     local function stopSetup() if setup then setup.stop(); setup = nil end end
+    local sleep -- sleep timer: { at = os.time() } or { track = uri }; nil = off
     local function quit()
         closed = true
+        if sleep then sleep = nil; K.keepAwake(false) end
         stopSetup()
         freeCover()
         store:flush()
@@ -86,8 +88,65 @@ _G.KT_APPS.spotify = function(on_close)
             K.setBtn(G.buttons[2][4], REPEAT[st.repeat_state or "off"] or "Repeat")
         end)
     end
+    -- sleep timer: pause the music after N minutes or when the current track ends. Holds the Kobo
+    -- awake while set (AutoSuspend would otherwise sleep it first and the pause would never be sent).
+    local checkSleep
+    local function setSleep(v)
+        if v and not sleep then K.keepAwake(true) elseif not v and sleep then K.keepAwake(false) end
+        sleep = v
+    end
+    local function sleepNow()
+        setSleep(nil)
+        NetworkMgr:runWhenOnline(function()
+            local ok, err = api:pause()
+            if closed then return end
+            if not ok then return K.info("Sleep timer: couldn't pause (" .. tostring(err) .. ")", 5) end
+            K.info("☾  Sleep timer: music paused.", 3)
+            UIManager:scheduleIn(1, function() if not closed and refreshState then refreshState() end end)
+        end)
+    end
+    local refreshState
+    checkSleep = function()
+        if not sleep then return end
+        if sleep.at then
+            if os.time() >= sleep.at then sleepNow() end
+            return
+        end
+        local it = st.item
+        if not it or not st.is_playing then return end
+        if it.uri ~= sleep.track then return sleepNow() end -- already on the next one
+        local left = (it.duration_ms or 0) - (st.progress_ms or 0)
+        if left < 7000 and not sleep.armed then
+            sleep.armed = true
+            local mark = sleep
+            UIManager:scheduleIn(math.max(0.2, left / 1000 - 0.4), function() if sleep == mark and not closed then sleepNow() end end)
+        end
+    end
+    local function pickSleep()
+        local opts = { "15 minutes", "30 minutes", "45 minutes", "1 hour", "1.5 hours", "At the end of this track" }
+        local mins = { 15, 30, 45, 60, 90 }
+        if sleep then table.insert(opts, 1, "Turn the sleep timer off") end
+        K.choose("Sleep timer · keep Spotify open on the Kobo", opts, function(i)
+            if sleep then
+                if i == 1 then setSleep(nil); K.info("Sleep timer off.", 2); return refreshState() end
+                i = i - 1
+            end
+            if mins[i] then
+                setSleep(nil); setSleep({ at = os.time() + mins[i] * 60 })
+                UIManager:scheduleIn(mins[i] * 60 + 1, function() if not closed then checkSleep() end end)
+                K.info("☾  Music pauses in " .. opts[i] .. ".", 2)
+            else
+                local it = st.item
+                if not it or not it.uri then return K.info("Nothing is playing.", 2) end
+                setSleep(nil); setSleep({ track = it.uri })
+                K.info("☾  Music pauses when “" .. tostring(it.name) .. "” ends.", 3)
+            end
+            refreshState()
+        end)
+    end
+
     -- one round trip to Spotify; errors go to the status line, never thrown
-    local function refreshState(after)
+    refreshState = function(after)
         NetworkMgr:runWhenOnline(function()
             local t, err = api:state()
             if closed or not G or G.kind ~= "player" then return end -- player no longer on screen
@@ -99,8 +158,10 @@ _G.KT_APPS.spotify = function(on_close)
                 K.info(tostring(err or "Spotify login expired.") .. "\nLog in again from your phone.", 4)
                 return showSetup()
             end
-            if t then st = t; msg = nil; pcall(loadCover); syncButtons() else msg = err end
-            if G then G.set(msg or (st.device and ("on " .. st.device.name .. (st.device.volume_percent and ("  ·  vol " .. st.device.volume_percent .. "%") or "")) or "Nothing playing")); G.redraw() end
+            if t then st = t; msg = nil; pcall(loadCover); syncButtons(); checkSleep() else msg = err end
+            local zz = ""
+            if sleep then zz = sleep.at and string.format("  ·  ☾ %d min", math.max(1, math.ceil((sleep.at - os.time()) / 60))) or "  ·  ☾ end of track" end
+            if G then G.set((msg or (st.device and ("on " .. st.device.name .. (st.device.volume_percent and ("  ·  vol " .. st.device.volume_percent .. "%") or "")) or "Nothing playing")) .. zz); G.redraw() end
             if after then after() end
         end)
     end
@@ -421,7 +482,7 @@ _G.KT_APPS.spotify = function(on_close)
                   { text = "⋯", callback = function()
                       local it = item()
                       local id = it and it.type ~= "episode" and type(it.uri) == "string" and it.uri:match("^spotify:track:(.+)$")
-                      local opts = { "Your albums", "Recently played", "Refresh now", "Log out of Spotify" }
+                      local opts = { "Your albums", "Recently played", sleep and "☾  Sleep timer (on)" or "☾  Sleep timer", "Refresh now", "Log out of Spotify" }
                       if id then table.insert(opts, 1, "♥  Like / unlike “" .. tostring(it.name) .. "”") end
                       K.choose("Spotify", opts, function(i)
                           if id then i = i - 1 end
@@ -434,7 +495,8 @@ _G.KT_APPS.spotify = function(on_close)
                               end)
                           elseif i == 1 then pickAlbums()
                           elseif i == 2 then pickRecent()
-                          elseif i == 3 then refreshState()
+                          elseif i == 3 then pickSleep()
+                          elseif i == 4 then refreshState()
                           else K.confirm("Log out of Spotify on this Kobo?", function() api:logout(); G.exit() end) end
                       end)
                   end } },
