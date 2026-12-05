@@ -58,10 +58,10 @@ _G.KT_APPS.stopwatch = function(on_close)
     local function updatePower()
         local r = running()
         if r and not standby_blocked then
-            pcall(function() UIManager:preventStandby() end)
+            pcall(function() require("ktkit").keepAwake(true) end)
             standby_blocked = true
         elseif not r and standby_blocked then
-            pcall(function() UIManager:allowStandby() end)
+            pcall(function() require("ktkit").keepAwake(false) end)
             standby_blocked = false
         end
     end
@@ -224,7 +224,7 @@ _G.KT_APPS.stopwatch = function(on_close)
         before_exit = function()
             save()
             UIManager:unschedule(app._tick)
-            if standby_blocked then pcall(function() UIManager:allowStandby() end) standby_blocked = false end
+            if standby_blocked then pcall(function() require("ktkit").keepAwake(false) end) standby_blocked = false end
         end,
         build = build,
     }

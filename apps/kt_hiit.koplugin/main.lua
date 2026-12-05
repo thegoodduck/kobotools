@@ -2,6 +2,7 @@
 _G.KT_APPS = rawget(_G, "KT_APPS") or {}
 _G.KT_APPS.hiit = function(on_close)
     local K = require("ktkit")
+    K.keepAwake(true) -- nobody taps while it runs: AutoSuspend must not sleep the Kobo
     local st = K.settings("hiit")
     local cfg = st:readSetting("cfg") or { work = 40, rest = 20, rounds = 8 }
     local running, phase, left, round, alive = false, "work", cfg.work, 1, true
@@ -30,7 +31,7 @@ _G.KT_APPS.hiit = function(on_close)
         else G.redraw() end
         status()
     end
-    G = K.game{ title = "Interval Timer", color = K.C.red, paint = paint, on_close = on_close, on_exit = function() alive = false; running = false end, rows = {
+    G = K.game{ title = "Interval Timer", color = K.C.red, paint = paint, on_close = on_close, on_exit = function() K.keepAwake(false); alive = false; running = false end, rows = {
         { { text = "Start/Pause", bg = K.C.lred, callback = function() running = not running; if phase == "done" then phase, left, round = "work", cfg.work, 1 end status(); G.redraw() end },
           { text = "Reset", callback = function() running, phase, left, round = false, "work", cfg.work, 1; status(); G.redraw(true) end },
           { text = "Settings", callback = function() K.form("Intervals", { { "Work seconds", cfg.work, num = true }, { "Rest seconds", cfg.rest, num = true }, { "Rounds", cfg.rounds, num = true } }, function(v)

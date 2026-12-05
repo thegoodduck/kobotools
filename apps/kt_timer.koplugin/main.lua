@@ -55,10 +55,10 @@ _G.KT_APPS.timer = function(on_close)
     local function updatePower()
         local running = anyRunning()
         if running and not standby_blocked then
-            pcall(function() UIManager:preventStandby() end)
+            pcall(function() require("ktkit").keepAwake(true) end)
             standby_blocked = true
         elseif not running and standby_blocked then
-            pcall(function() UIManager:allowStandby() end)
+            pcall(function() require("ktkit").keepAwake(false) end)
             standby_blocked = false
         end
         -- Best effort: wake the device from suspend when the next alarm is due.
@@ -363,7 +363,7 @@ _G.KT_APPS.timer = function(on_close)
         before_exit = function()
             save()
             UIManager:unschedule(app._tick)
-            if standby_blocked then pcall(function() UIManager:allowStandby() end) standby_blocked = false end
+            if standby_blocked then pcall(function() require("ktkit").keepAwake(false) end) standby_blocked = false end
         end,
         build = function(a, bw, bh)
             local m = UI.margin

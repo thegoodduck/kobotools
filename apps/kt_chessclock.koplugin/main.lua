@@ -423,10 +423,12 @@ _G.KT_APPS.chessclock = function(on_close)
         rows = { indent(row) },
         on_close = function()
             stopTicks()
+            pcall(function() require("ktkit").keepAwake(false) end)
             if on_close then on_close() end
         end,
     })
     syncUI()
+    pcall(function() require("ktkit").keepAwake(true) end) -- a long think must not suspend the Kobo
     UIManager:show(root)
     root:refresh(true)
 end

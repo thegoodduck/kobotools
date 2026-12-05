@@ -2,6 +2,7 @@
 _G.KT_APPS = rawget(_G, "KT_APPS") or {}
 _G.KT_APPS.bigclock = function(on_close)
     local K = require("ktkit")
+    K.keepAwake(true) -- nobody taps while it runs: AutoSuspend must not sleep the Kobo
     local Font = require("ui/font")
     local alive = true
     local st = K.settings("bigclock")
@@ -20,7 +21,7 @@ _G.KT_APPS.bigclock = function(on_close)
         K.fill(bb, x + 40, y + h - 70, math.floor((w - 80) * doy / 365), 24, K.C.green)
         K.drawText(bb, "Day " .. doy .. " of the year, week " .. os.date("%V"), 26, x, y + h - 44, w, 40, K.DARK)
     end
-    G = K.game{ title = "Big Clock", color = K.C.navy, paint = paint, on_close = on_close, on_exit = function() alive = false end, rows = {
+    G = K.game{ title = "Big Clock", color = K.C.navy, paint = paint, on_close = on_close, on_exit = function() K.keepAwake(false); alive = false end, rows = {
         { { text = "12 / 24 h", callback = function() h24 = not h24; st:saveSetting("h24", h24); st:flush(); G.redraw(true) end } } } }
     G.set("Updates every minute")
     G.show()

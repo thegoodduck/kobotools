@@ -2,6 +2,7 @@
 _G.KT_APPS = rawget(_G, "KT_APPS") or {}
 _G.KT_APPS.turntimer = function(on_close)
     local K = require("ktkit")
+    K.keepAwake(true) -- nobody taps while it runs: AutoSuspend must not sleep the Kobo
     local UIManager = require("ui/uimanager")
     local st = K.settings("turntimer")
     local players = st:readSetting("players") or { "Red", "Blue", "Green", "Yellow" }
@@ -45,7 +46,7 @@ _G.KT_APPS.turntimer = function(on_close)
         if not running then running = true; UIManager:scheduleIn(5, tick) end
         G.redraw()
     end
-    G = K.game{ title = "Turn Timer", color = K.C.purple, paint = paint, tap = pass, on_close = on_close, on_exit = function() running = false end, rows = {
+    G = K.game{ title = "Turn Timer", color = K.C.purple, paint = paint, tap = pass, on_close = on_close, on_exit = function() K.keepAwake(false); running = false end, rows = {
         { { text = "Next player ▶", callback = pass },
           { text = "Pause", callback = function() if running then tot[cur] = tot[cur] + elapsed(); running = false end G.redraw() end },
           { text = "Players…", callback = function() K.form("Players and turn limit", { { "Names, comma separated (max 6)", table.concat(players, ", ") }, { "Seconds per turn (0 = no limit)", limit, num = true } }, function(v)

@@ -61,11 +61,12 @@ _G.KT_APPS.pomodoro = function(on_close)
     local wake_cb
     local function updatePower()
         local r = running()
+        -- running: no standby and no AutoSuspend (its 15 idle minutes are shorter than a focus block)
         if r and not standby_blocked then
-            pcall(function() UIManager:preventStandby() end)
+            pcall(function() require("ktkit").keepAwake(true) end)
             standby_blocked = true
         elseif not r and standby_blocked then
-            pcall(function() UIManager:allowStandby() end)
+            pcall(function() require("ktkit").keepAwake(false) end)
             standby_blocked = false
         end
         pcall(function()
@@ -244,7 +245,7 @@ _G.KT_APPS.pomodoro = function(on_close)
         before_exit = function()
             save()
             UIManager:unschedule(app._tick)
-            if standby_blocked then pcall(function() UIManager:allowStandby() end) standby_blocked = false end
+            if standby_blocked then pcall(function() require("ktkit").keepAwake(false) end) standby_blocked = false end
             pcall(function()
                 local wm = Device.wakeup_mgr
                 if wm and wake_cb then wm:removeTasks(nil, wake_cb) end
