@@ -54,7 +54,11 @@ _G.KT_APPS.blocks = function(on_close)
             end
         end
     end
-    local function tap(tx, ty)
+    -- Undo the last few placements (board, pieces in hand, score); picking a piece isn't a move
+    local U = K.undo(function() return { g = g, hand = hand, score = score, over = over } end, 3,
+        function(t) g, hand, score, over, sel = t.g, t.hand, t.score, t.over, nil end)
+    local tap
+    tap = U.wrap(function(tx, ty)
         if over then return end
         local bh = G.bh - 230
         if ty > bh then
@@ -92,10 +96,13 @@ _G.KT_APPS.blocks = function(on_close)
             end
         end
         status(); G.redraw()
-    end
+    end)
     setup()
     G = K.game{ title = "Block Puzzle", color = K.C.orange, paint = paint, tap = tap, on_close = on_close, rows = {
-        { { text = "New game", callback = function() setup(); status(); G.redraw(true) end } } } }
+        { { text = "↶ Undo", callback = function()
+              if U.pop() then status() else G.set("Nothing to undo (up to 3 moves back).") end
+              G.redraw() end },
+          { text = "New game", callback = function() setup(); U.reset(); status(); G.redraw(true) end } } } }
     status(); G.show()
 end
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
