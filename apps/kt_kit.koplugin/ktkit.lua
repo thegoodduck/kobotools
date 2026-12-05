@@ -672,12 +672,13 @@ function K.work(text, fn, done)
         UIManager:forceRePaint()
         if not ok then
             logger.err("ktkit work:", a)
-            K.info("Error: " .. tostring(a), 5)
+            -- the log keeps "file.lua:12:"; the person only needs the message
+            K.info("Error: " .. (tostring(a):gsub("^[^\n]-%.lua:%d+: ", "")), 5)
             return
         end
         if done then
             local ok2, err = pcall(done, unpack(res, 2, math.max(2, res.n)))
-            if not ok2 then logger.err("ktkit done:", err); K.info("Error: " .. tostring(err), 5) end
+            if not ok2 then logger.err("ktkit done:", err); K.info("Error: " .. (tostring(err):gsub("^[^\n]-%.lua:%d+: ", "")), 5) end
         end
     end
     local ok, NetworkMgr = pcall(require, "ui/network/manager")
