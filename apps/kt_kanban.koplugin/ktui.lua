@@ -165,8 +165,14 @@ function App:_compose()
     end
     local bh = sh - UI.title_h - 2
     local body = self.build(self, sw, bh)
-    local title = UI.text(self.title or "", 40, { bold = true, max_width = sw - 300 })
-    local header = HorizontalGroup:new{
+    local K = UI.th and package.loaded["ktkit"]
+    local header, title
+    if K and K.header then
+        -- the kit's title band (as in every other Claude App): category colour, centred title, ✕ tile
+        header = K.header({ W = sw, header = UI.title_h, u = sw / 1072 }, self.title or "", UI.th.accent, function() self:exit() end)
+    else
+    title = UI.text(self.title or "", 40, { bold = true, max_width = sw - 300 })
+    header = HorizontalGroup:new{
         align = "center",
         UI.hspace(UI.margin),
         LeftContainer:new{ dimen = Geom:new{ w = sw - 2 * UI.margin - 190, h = UI.title_h }, title },
@@ -177,13 +183,14 @@ function App:_compose()
         title.fgcolor = UI.WHITE
         header = FrameContainer:new{ bordersize = 0, margin = 0, padding = 0, background = UI.th.accent, width = sw, height = UI.title_h, header }
     end
+    end
     self[1] = FrameContainer:new{
         bordersize = 0, margin = 0, padding = 0, background = UI.WHITE,
         width = sw, height = sh,
         VerticalGroup:new{
             align = "left",
             header,
-            UI.hline(sw, UI.BLACK),
+            K and K.header and UI.vspace(2) or UI.hline(sw, UI.BLACK),
             body,
         },
     }
