@@ -34,7 +34,7 @@ _G.KT_APPS.practicelog = function(on_close)
             local cx, cy = x + 40 + math.floor(k / 7) * cell, y + 170 + (k % 7) * cell
             K.fill(bb, cx + 2, cy + 2, cell - 4, cell - 4, col)
         end
-        for i, n in ipairs({ "M", "T", "W", "T", "F", "S", "S" }) do K.drawTextL(bb, n, 16, x + 14, y + 170 + (i - 1) * cell + cell / 2 - 10, K.GRAY) end
+        for i, n in ipairs({ "M", "T", "W", "T", "F", "S", "S" }) do K.drawTextL(bb, n, 20, x + 14, y + 170 + (i - 1) * cell + cell / 2 - 10, K.GRAY) end
     end
     G = K.game{ title = "Practice Log", color = K.C.purple, paint = paint, on_close = on_close, rows = {
         { { text = "+10 min", callback = function() s.log[K.today()] = (s.log[K.today()] or 0) + 10; save(); G.redraw() end },

@@ -18,7 +18,7 @@ _G.KT_APPS.greek = function(on_close)
             local c = K.SEQ[(i - 1) % #K.SEQ + 1]
             K.rbox(bb, cx + 4, cy + 4, cw - 8, ch - 8, i == sel and c or K.WHITE, c, 3, 14)
             K.drawText(bb, l[1], math.floor(ch * 0.34), cx, cy + 6, cw, ch * 0.6, i == sel and K.WHITE or K.BLACK, true)
-            K.drawText(bb, l[2], 18, cx, cy + ch * 0.6, cw, ch * 0.3, i == sel and K.WHITE or K.DARK)
+            K.drawText(bb, l[2], 22, cx, cy + ch * 0.6, cw, ch * 0.3, i == sel and K.WHITE or K.DARK)
         end
         local l = L[sel]
         local ty = y + h * 0.62 + 40

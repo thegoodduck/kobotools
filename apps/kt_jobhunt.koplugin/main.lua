@@ -23,7 +23,7 @@ _G.KT_APPS.jobhunt = function(on_close)
                     K.rbox(bb, cx + 4, yy, cw - 8, 96, K.WHITE, SC[i], 3, 10)
                     K.drawWrapped(bb, a.company, 20, cx + 12, yy + 8, cw - 24, K.BLACK, true)
                     K.drawWrapped(bb, a.role, 16, cx + 12, yy + 40, cw - 24, K.DARK)
-                    K.drawTextL(bb, a.d:sub(6), 14, cx + 12, yy + 74, K.GRAY)
+                    K.drawTextL(bb, a.d:sub(6), 18, cx + 12, yy + 74, K.GRAY)
                     a._box = { cx, yy, cw, 96 }
                     yy = yy + 104
                 end

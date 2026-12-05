@@ -26,7 +26,7 @@ _G.KT_APPS.guestlist = function(on_close)
             K.rbox(bb, x + 12, ry + 4, w - 24, rh - 8, K.WHITE, c, 4, 12)
             K.rrect(bb, x + 12, ry + 4, 20, rh - 8, c, 8)
             K.drawTextL(bb, g.name .. ((g.plus or 0) > 0 and (" +" .. g.plus) or ""), 26, x + 46, ry + 10, K.BLACK, true)
-            if g.diet and g.diet ~= "" then K.drawTextL(bb, g.diet, 18, x + 46, ry + rh - 34, K.DARK) end
+            if g.diet and g.diet ~= "" then K.drawTextL(bb, g.diet, 22, x + 46, ry + rh - 34, K.DARK) end
             local t = ST[g.st][1]
             K.drawTextL(bb, t, 22, x + w - 40 - K.textWidth(t, 22, true), ry + rh / 2 - 14, g.st == 1 and K.DARK or c, true)
         end

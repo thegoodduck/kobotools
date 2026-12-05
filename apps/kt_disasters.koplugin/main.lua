@@ -34,10 +34,10 @@ _G.KT_APPS.disasters = function(on_close)
             K.rbox(bb, x + 12, ry + 6, w - 24, rh - 12, K.WHITE, c, 4, 14)
             K.rrect(bb, x + 12, ry + 6, 120, rh - 12, c, 14)
             K.drawText(bb, e.kind ~= "" and e.kind or "?", 36, x + 12, ry + 6, 120, rh * 0.55, K.WHITE, true)
-            K.drawText(bb, e.level, 18, x + 12, ry + rh * 0.5, 120, rh * 0.35, K.WHITE)
+            K.drawText(bb, e.level, 22, x + 12, ry + rh * 0.5, 120, rh * 0.35, K.WHITE)
             local t = e.title
             K.drawWrapped(bb, t, 22, x + 146, ry + 14, w - 180, K.BLACK, true)
-            K.drawTextL(bb, (TYPES[e.kind] or "") .. " · " .. e.date, 18, x + 146, ry + rh - 40, K.DARK)
+            K.drawTextL(bb, (TYPES[e.kind] or "") .. " · " .. e.date, 22, x + 146, ry + rh - 40, K.DARK)
         end
         K.drawText(bb, "Page " .. page .. " / " .. math.max(1, math.ceil(#events / PER)) .. " · tap an event for details", 20, x, y + h - 32, w, 28, K.DARK)
     end

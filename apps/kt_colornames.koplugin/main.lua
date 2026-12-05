@@ -32,8 +32,8 @@ _G.KT_APPS.colornames = function(on_close)
             local r, g, b = rgbOf(e[2])
             local cx, cy = x + ((k - 1) % cols) * cw, y + math.floor((k - 1) / cols) * ch
             K.rbox(bb, cx + 4, cy + 4, cw - 8, ch - 60, K.rgb(r, g, b), K.GRAY, 1, 12)
-            K.drawText(bb, e[1], 18, cx, cy + ch - 56, cw, 28, K.BLACK, true)
-            K.drawText(bb, "#" .. e[2], 18, cx, cy + ch - 30, cw, 26, K.DARK)
+            K.drawText(bb, e[1], 22, cx, cy + ch - 56, cw, 28, K.BLACK, true)
+            K.drawText(bb, "#" .. e[2], 22, cx, cy + ch - 30, cw, 26, K.DARK)
         end
     end
     local pages = math.ceil(#NAMES / PER)

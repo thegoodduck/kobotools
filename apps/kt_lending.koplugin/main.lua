@@ -25,7 +25,7 @@ _G.KT_APPS.lending = function(on_close)
             local c = it.dir == "lent" and K.C.green or K.C.orange
             K.rbox(bb, x + 12, ry + 4, w - 24, rh - 8, K.WHITE, c, 4, 14)
             K.rrect(bb, x + 12, ry + 4, 130, rh - 8, c, 14)
-            K.drawText(bb, it.dir == "lent" and "LENT" or "BORROWED", 18, x + 12, ry + 4, 130, rh - 8, K.WHITE, true)
+            K.drawText(bb, it.dir == "lent" and "LENT" or "BORROWED", 22, x + 12, ry + 4, 130, rh - 8, K.WHITE, true)
             K.drawTextL(bb, (it.dir == "lent" and "to " or "from ") .. it.who .. ": " .. it.what, 26, x + 156, ry + 12, K.BLACK, true)
             K.drawTextL(bb, "since " .. it.d .. " · " .. age .. " days", 20, x + 156, ry + rh - 40, age > 60 and K.C.red or K.DARK)
         end

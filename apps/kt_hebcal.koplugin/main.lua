@@ -33,9 +33,9 @@ _G.KT_APPS.hebcal = function(on_close)
             K.rbox(bb, x + 12, ry + 4, w - 24, rh - 8, K.WHITE, c, 3, 14)
             K.rrect(bb, x + 12, ry + 4, 140, rh - 8, c, 14)
             K.drawText(bb, os.date("%d %b", dn * 86400 + 43200), 26, x + 12, ry + 6, 140, rh * 0.5, K.WHITE, true)
-            K.drawText(bb, days == 0 and "today" or (days == 1 and "tomorrow" or ("in " .. days .. " d")), 18, x + 12, ry + rh * 0.5, 140, rh * 0.4, K.WHITE)
+            K.drawText(bb, days == 0 and "today" or (days == 1 and "tomorrow" or ("in " .. days .. " d")), 22, x + 12, ry + rh * 0.5, 140, rh * 0.4, K.WHITE)
             K.drawTextL(bb, it.title, 26, x + 168, ry + 12, K.BLACK, true)
-            K.drawTextL(bb, (it.hdate or "") .. "  ·  " .. ((CAT[it.category] or { it.category or "" })[1]), 18, x + 168, ry + rh - 36, c)
+            K.drawTextL(bb, (it.hdate or "") .. "  ·  " .. ((CAT[it.category] or { it.category or "" })[1]), 22, x + 168, ry + rh - 40, c)
         end
         K.drawText(bb, "Page " .. page .. " / " .. math.max(1, math.ceil(#items / PER)), 20, x, y + h - 32, w, 28, K.DARK)
     end

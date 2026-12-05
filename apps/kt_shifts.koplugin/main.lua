@@ -34,7 +34,7 @@ _G.KT_APPS.shifts = function(on_close)
             K.rbox(bb, cx + 3, cy + 3, cw - 6, ch - 6, info[2], dn == K.dayNum(K.today()) and K.C.red or K.LIGHT, dn == K.dayNum(K.today()) and 5 or 1, 10)
             local dark = info[2] == K.C.navy or info[2] == K.C.red or info[2] == K.C.purple
             K.drawTextL(bb, tostring(dn - first + 1), 22, cx + 10, cy + 8, dark and K.WHITE or K.BLACK, true)
-            if code ~= "-" and code ~= "O" then K.drawText(bb, info[1], 18, cx, cy + ch * 0.45, cw, ch * 0.4, dark and K.WHITE or K.BLACK) end
+            if code ~= "-" and code ~= "O" then K.drawText(bb, info[1], 22, cx, cy + ch * 0.45, cw, ch * 0.4, dark and K.WHITE or K.BLACK) end
         end
         local ly = y + 90 + 6 * ch + 10
         local parts = {}

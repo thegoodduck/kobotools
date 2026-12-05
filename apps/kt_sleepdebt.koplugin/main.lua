@@ -25,7 +25,7 @@ _G.KT_APPS.sleepdebt = function(on_close)
         for i, v in ipairs(vals) do
             local hh = math.floor(chh * v[2] / maxh)
             K.fill(bb, cx + (i - 1) * bw + 4, cy + chh - hh, bw - 8, hh, v[2] >= s.need and K.C.blue or (v[2] >= s.need - 1.5 and K.C.lblue or K.C.orange))
-            K.drawText(bb, v[1], 16, cx + (i - 1) * bw, cy + chh + 4, bw, 22, K.DARK)
+            K.drawText(bb, v[1], 20, cx + (i - 1) * bw, cy + chh + 4, bw, 22, K.DARK)
             if v[2] > 0 then K.drawText(bb, K.fmt(v[2], 1), 16, cx + (i - 1) * bw, cy + chh - hh - 24, bw, 22, K.DARK) end
         end
         local ny = cy + chh - chh * s.need / maxh

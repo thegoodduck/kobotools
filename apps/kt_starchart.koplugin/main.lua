@@ -44,7 +44,7 @@ _G.KT_APPS.starchart = function(on_close)
                     starPoly(bb, sx, ky + rh / 2, r, col)
                 end
             end
-            if tot >= goal then K.drawText(bb, "GOAL!", 18, x + 10, ky + rh - 34, 130, 24, K.C.yellow, true) end
+            if tot >= goal then K.drawText(bb, "GOAL!", 22, x + 10, ky + rh - 34, 130, 24, K.C.yellow, true) end
             -- goal bar
             K.fill(bb, x + 150, ky + rh - 10, math.floor((7 * cw - 6) * math.min(1, tot / goal)), 5, tot >= goal and K.C.yellow or col)
         end

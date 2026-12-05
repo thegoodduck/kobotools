@@ -30,7 +30,7 @@ _G.KT_APPS.nhl = function(on_close)
                 K.drawTextL(bb, (a.abbrev or "?") .. "  @  " .. (hm.abbrev or "?"), 34, x + 40, ry + rh / 2 - 22, K.BLACK, true)
                 local sc = (a.score and hm.score) and (a.score .. " – " .. hm.score) or ((g.startTimeUTC or ""):sub(12, 16) .. " UTC")
                 K.drawTextL(bb, sc, 36, x + w - 60 - K.textWidth(sc, 36, true), ry + rh / 2 - 24, live and K.C.red or K.C.navy, true)
-                K.drawTextL(bb, live and "LIVE" or (fin and "final" or "scheduled"), 18, x + w - 60 - K.textWidth(sc, 36, true), ry + rh / 2 + 18, K.DARK)
+                K.drawTextL(bb, live and "LIVE" or (fin and "final" or "scheduled"), 22, x + w - 60 - K.textWidth(sc, 36, true), ry + rh / 2 + 18, K.DARK)
             end
         else
             if not standings then K.drawText(bb, "Loading…", 34, x, y, w, h, K.GRAY) return end
@@ -52,7 +52,7 @@ _G.KT_APPS.nhl = function(on_close)
                     local bw = math.floor((colw - 130) * (t.points or 0) / maxp)
                     K.drawTextL(bb, t.teamAbbrev and t.teamAbbrev.default or "?", 20, cx + 4, ty, K.BLACK, true)
                     K.fill(bb, cx + 64, ty + 4, bw, rh - 10, col)
-                    K.drawTextL(bb, tostring(t.points or 0), 18, cx + 70 + bw, ty, K.DARK)
+                    K.drawTextL(bb, tostring(t.points or 0), 22, cx + 70 + bw, ty, K.DARK)
                 end
             end
         end

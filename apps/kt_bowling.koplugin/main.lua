@@ -105,7 +105,7 @@ _G.KT_APPS.bowling = function(on_close)
         for f = 1, 10 do
             local fx = x + 10 + (f - 1) * cw
             K.box(bb, fx, y + 6, cw, 96, f == frame and not over and K.C.lyellow or K.WHITE, K.DARK, 2)
-            K.drawText(bb, tostring(f), 16, fx, y + 6, cw, 20, K.GRAY)
+            K.drawText(bb, tostring(f), 20, fx, y + 6, cw, 20, K.GRAY)
             local m = marksFor(f)
             for k, sy in ipairs(m) do K.drawText(bb, sy, 22, fx + cw - (#m - k + 1) * (cw / #m), y + 24, cw / #m, 28, (sy == "X" or sy == "/") and K.C.red or K.BLACK, true) end
             if fs[f] then K.drawText(bb, tostring(fs[f]), 26, fx, y + 56, cw, 40, K.C.navy, true) end

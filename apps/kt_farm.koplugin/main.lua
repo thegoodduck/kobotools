@@ -33,7 +33,7 @@ _G.KT_APPS.farm = function(on_close)
                         K.line(bb, sx, sy + ph * 0.3, sx, sy + ph * 0.3 - ph * 0.25 * grown - 4, 4, K.C.green)
                         if grown >= 1 then K.circle(bb, sx, sy + ph * 0.3 - ph * 0.25 - 6, math.max(6, cw * 0.06), c[5]) end
                     end
-                    K.drawText(bb, grown >= 1 and (c[1] .. " ✓") or (c[1] .. " " .. p.age .. "/" .. c[3]), 18, px, py + ph - 28, cw, 24, K.WHITE, true)
+                    K.drawText(bb, grown >= 1 and (c[1] .. " ✓") or (c[1] .. " " .. p.age .. "/" .. c[3]), 22, px, py + ph - 28, cw, 24, K.WHITE, true)
                 end
             end
         end

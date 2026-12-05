@@ -17,7 +17,7 @@ _G.KT_APPS.yeargrid = function(on_close)
         local today = K.today()
         local counts = {}
         for d = 1, 31 do
-            K.drawTextL(bb, tostring(d), 14, x + 20, y + 76 + (d - 1) * ch, K.GRAY)
+            K.drawTextL(bb, tostring(d), 18, x + 20, y + 76 + (d - 1) * ch, K.GRAY)
             for m = 1, 12 do
                 local t = os.time{ year = yr, month = m, day = d, hour = 12 }
                 if tonumber(os.date("%d", t)) == d then
@@ -34,7 +34,7 @@ _G.KT_APPS.yeargrid = function(on_close)
         for i = 1, 5 do
             local lx = x + 30 + (i - 1) * (w - 60) / 5
             K.rrect(bb, lx, ly, 30, 30, COLS[i], 6)
-            K.drawTextL(bb, LABELS[i] .. " " .. (counts[i] or 0), 18, lx + 36, ly + 2, K.DARK)
+            K.drawTextL(bb, LABELS[i] .. " " .. (counts[i] or 0), 22, lx + 36, ly + 2, K.DARK)
         end
     end
     local function rate(key) K.choose(key, LABELS, function(i) s.days[key] = i; save(); G.redraw() end) end
