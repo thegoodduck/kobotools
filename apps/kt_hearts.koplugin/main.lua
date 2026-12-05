@@ -103,37 +103,60 @@ _G.KT_APPS.hearts = function(on_close)
             require("ui/uimanager"):scheduleIn(0.7, function() if turn ~= 1 and #trick < 4 then play(turn, cpuPick(turn)) end end)
         end
     end
-    local function handGeo(w)
+    -- hand layout: one row up to 7 cards, else two overlapping rows (back row shows its corners),
+    -- so every rank and suit stays readable. Returns card width/height, per-card x, y (top), top.
+    local function handLayout(w, h)
         local n = #hands[1]
-        local cw = math.min(150, math.floor(w / 5))
-        local step = n > 1 and math.min(cw + 4, math.floor((w - cw) / (n - 1))) or cw
-        return cw, step
+        local per = n > 7 and math.ceil(n / 2) or math.max(n, 1)
+        local cw = math.min(150, math.floor((w - 8) / per) - 4)
+        local ch = math.floor(cw * 1.4)
+        local rows = n > 7 and 2 or 1
+        local rowoff = math.floor(ch * 0.55)
+        local top = h - 10 - ch - (rows - 1) * rowoff
+        local pos = {}
+        for i = 1, n do
+            local r = (i <= per) and 0 or 1
+            local k = (r == 0) and (i - 1) or (i - 1 - per)
+            local inrow = (r == 0) and math.min(per, n) or (n - per)
+            local step = inrow > 1 and math.min(cw + 6, math.floor((w - cw) / (inrow - 1))) or cw
+            local x0 = math.floor((w - (step * (inrow - 1) + cw)) / 2)
+            pos[i] = { x = x0 + k * step, y = top + r * rowoff }
+        end
+        return cw, ch, pos, top
     end
     local function paint(bb, x, y, w, h)
         K.fill(bb, x, y, w, h, K.C.felt)
         local cw = 150
         local ch = math.floor(cw * 1.4)
         local pos = { { w / 2 - cw / 2, h / 2 + 10 }, { w / 2 - cw * 1.7, h / 2 - ch / 2 - 60 }, { w / 2 - cw / 2, h / 2 - ch - 120 }, { w / 2 + cw * 0.7, h / 2 - ch / 2 - 60 } }
-        for _, t in ipairs(trick) do K.card(bb, x + pos[t.p][1], y + pos[t.p][2] - 80, cw, ch, t.c.r, t.c.s, true) end
+        local hcw, hch, hpos, htop = handLayout(w, h)
+        for _, t in ipairs(trick) do
+            local ty = pos[t.p][2] - 80
+            -- your trick card stays clear of the (possibly two-row) hand and its message line
+            if t.p == 1 then ty = math.min(ty, htop - 130 - ch) end
+            K.card(bb, x + pos[t.p][1], y + ty, cw, ch, t.c.r, t.c.s, true)
+        end
         K.drawText(bb, "North " .. #hands[3], 26, x, y + 6, w, 36, K.WHITE, true)
         K.drawText(bb, "West " .. #hands[2], 26, x + 10, y + h / 2 - 200, 180, 36, K.WHITE, true)
         K.drawText(bb, "East " .. #hands[4], 26, x + w - 190, y + h / 2 - 200, 180, 36, K.WHITE, true)
-        K.drawText(bb, msg or (turn == 1 and "Your turn — tap a raised card" or ""), 28, x, y + h - math.floor(math.min(150, w / 5) * 1.4) - 90, w, 40, K.C.lyellow, true)
-        local hcw, step = handGeo(w)
-        local hy = y + h - math.floor(hcw * 1.4) - 10
+        K.drawText(bb, msg or (turn == 1 and "Your turn — tap a raised card" or ""), 28, x, y + htop - 85, w, 40, K.C.lyellow, true)
         for i, c in ipairs(hands[1]) do
             local up = turn == 1 and #trick < 4 and legal(1, c)
-            K.card(bb, x + (i - 1) * step, hy - (up and 30 or 0), hcw, math.floor(hcw * 1.4), c.r, c.s, true)
+            K.card(bb, x + hpos[i].x, y + hpos[i].y - (up and 30 or 0), hcw, hch, c.r, c.s, true)
         end
     end
     local function tap(tx, ty)
         if turn ~= 1 or #trick >= 4 then return end
-        local hcw, step = handGeo(G.bw)
-        local hy = G.bh - math.floor(hcw * 1.4) - 40
-        if ty < hy then return end
-        local i = math.min(#hands[1], math.floor(tx / step) + 1)
-        local c = hands[1][i]
-        if c and legal(1, c) then msg = nil; play(1, i) else msg = "You can't play that card now" ; G.redraw() end
+        local hcw, hch, hpos = handLayout(G.bw, G.bh)
+        -- topmost card under the finger (later cards are drawn over earlier ones)
+        local hit
+        for i = #hands[1], 1, -1 do
+            local p = hpos[i]
+            if tx >= p.x and tx < p.x + hcw and ty >= p.y - 30 and ty < p.y + hch then hit = i; break end
+        end
+        if not hit then return end
+        local c = hands[1][hit]
+        if legal(1, c) then msg = nil; play(1, hit) else msg = "You can't play that card now"; G.redraw() end
     end
     scores = { 0, 0, 0, 0 }
     deal()
