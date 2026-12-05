@@ -277,7 +277,7 @@ _G.KT_APPS.snake = function(on_close)
         elseif msg then
             t = msg
         else
-            t = string.format("Score %d   Best %d", score, best)
+            t = string.format("Score %d   Best %d   · tap the board or swipe to move", score, best)
         end
         status.set(t)
     end
@@ -358,7 +358,15 @@ _G.KT_APPS.snake = function(on_close)
         end
     end
 
-    local board = K.board(bs, bs, paint, nil)
+    -- tap the board to steer: one step toward the tapped spot, along whichever axis is further from the head
+    local function onTap(_, tx, ty)
+        if over or not body[1] then return end
+        local hx, hy = (body[1].x - 0.5) * cell, (body[1].y - 0.5) * cell
+        local dx, dy = tx - hx, ty - hy
+        if math.abs(dx) < cell / 2 and math.abs(dy) < cell / 2 then return end
+        if math.abs(dx) >= math.abs(dy) then step(dx > 0 and "right" or "left") else step(dy > 0 and "down" or "up") end
+    end
+    local board = K.board(bs, bs, paint, onTap)
 
     local function indent(r)
         return HorizontalGroup:new{ HorizontalSpan:new{ width = L.side }, r }
