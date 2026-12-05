@@ -715,3 +715,4 @@ kropki|Kropki|Latin square with dots: white between consecutive numbers, black w
 gaps|Gaps|Montana patience: slide each suit into order, 2 to King, one gap at a time|Games|2026-12-05
 bakersdozen|Baker's Dozen|Open patience: 13 columns, kings underneath, build down by rank|Games|2026-12-05
 eightoff|Eight Off|Patience with eight free cells: build down in suit, kings fill empty columns|Games|2026-12-05
+janggi|Janggi|Korean chess: palace diagonals, striding elephants, jumping cannons; vs computer or 2 players|Games|2026-12-05
