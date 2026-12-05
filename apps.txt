@@ -686,3 +686,4 @@ light|Light|Screen brightness and warmth: big tap-to-set bars, presets, on/off; 
 btcheck|BT Check|Read-only report of Bluetooth and audio setup (for adding Bluetooth headphones)|Tools
 bluetooth|Bluetooth|Connect headphones and other Bluetooth devices, play a test tone|Tools
 spotify|Spotify|Spotify remote: now playing with cover art, play/pause/skip, volume, devices, playlists and Liked Songs (Premium)|Network
+findapp|Find an App|Search all apps by name or what they do, browse categories, or open a random one|Tools
