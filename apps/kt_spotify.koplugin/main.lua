@@ -184,6 +184,26 @@ _G.KT_APPS.spotify = function(on_close)
             lyricsRefresh()
         end)
     end
+    -- "Next: song — artist" under the progress bar: the queue is read once per track change
+    local upnext = {} -- .key (track + shuffle), .text, .rect
+    local function upnextFor(it)
+        local key = it and ((it.uri or "?") .. tostring(st.shuffle_state)) or nil
+        if key == upnext.key then return end
+        upnext.key, upnext.text = key, nil
+        if not it then return end
+        UIManager:scheduleIn(1.5, function()
+            if closed or upnext.key ~= key then return end
+            local ok, q = pcall(api.queue, api)
+            if not ok or type(q) ~= "table" or upnext.key ~= key then return end
+            local n = q[1]
+            upnext.text = type(n) == "table" and n.name and (tostring(n.name) .. (artists(n) ~= "" and ("  —  " .. artists(n)) or "")) or nil
+            local r = upnext.rect
+            if upnext.text and r and G and G.kind == "player" then
+                UIManager:setDirty(G.root, function() return "ui", Geom:new{ x = r.x, y = r.y, w = r.w, h = r.h } end)
+            end
+        end)
+    end
+
     local function toggleLyrics()
         lyr.on = not lyr.on
         store:saveSetting("lyrics", lyr.on); store:flush()
@@ -207,7 +227,7 @@ _G.KT_APPS.spotify = function(on_close)
                 K.info(tostring(err or "Spotify login expired.") .. "\nLog in again from your phone.", 4)
                 return showSetup()
             end
-            if t then st = t; st_at = clock(); msg = nil; pcall(loadCover); syncButtons(); checkSleep(); lyricsFor(st.item) else msg = err end
+            if t then st = t; st_at = clock(); msg = nil; pcall(loadCover); syncButtons(); checkSleep(); lyricsFor(st.item); upnextFor(st.item) else msg = err end
             local zz = ""
             if sleep then zz = sleep.at and string.format("  ·  ☾ %d min", math.max(1, math.ceil((sleep.at - os.time()) / 60))) or "  ·  ☾ end of track" end
             if G then G.set((msg or (st.device and ("on " .. st.device.name .. (st.device.volume_percent and ("  ·  vol " .. st.device.volume_percent .. "%") or "")) or "Nothing playing")) .. zz); G.redraw() end
@@ -260,7 +280,7 @@ _G.KT_APPS.spotify = function(on_close)
         return function()
             NetworkMgr:runWhenOnline(function()
                 local ok, err = api:addQueue(t.uri)
-                if ok then K.info("Added to the queue:\n" .. tostring(t.name), 2) else K.info(tostring(err)) end
+                if ok then K.info("Added to the queue:\n" .. tostring(t.name), 2); upnext.key = nil; upnextFor(st.item) else K.info(tostring(err)) end
             end)
         end
     end
@@ -601,6 +621,16 @@ _G.KT_APPS.spotify = function(on_close)
                 K.drawTextL(bb, d, 22, x + pad + bw - K.textWidth(d, 22), by + 22, K.DARK)
                 local flags = (st.is_playing and "▶ playing" or "❚❚ paused") .. (st.shuffle_state and "   ·   shuffle" or "")
                 K.drawText(bb, flags, 22, x, by + 20, w, 30, K.GRAY)
+                upnext.rect = { x = x + pad, y = by + 54, w = w - 2 * pad, h = 30 }
+                if upnext.text then
+                    local t, mw = "Next: " .. upnext.text, w - 2 * pad
+                    if K.textWidth(t, 22) > mw then
+                        local chars = {}
+                        for ch in t:gmatch("[%z\1-\127\194-\244][\128-\191]*") do chars[#chars + 1] = ch end
+                        repeat chars[#chars] = nil; t = table.concat(chars) .. "…" until #chars == 0 or K.textWidth(t, 22) <= mw
+                    end
+                    K.drawText(bb, t, 22, x + pad, by + 54, mw, 30, K.DARK)
+                end
                 G.seekbar = { x = x + pad, y = by - 30, w = bw, h = 74, dur = dur }
             end,
             tap = function(tx, ty)
