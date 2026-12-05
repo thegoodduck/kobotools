@@ -690,3 +690,4 @@ bluetooth|Bluetooth|Connect headphones and other Bluetooth devices, play a test 
 spotify|Spotify|Spotify remote: now playing with cover art, play/pause/skip, volume, devices, playlists, Liked Songs, synced lyrics, sleep timer (Premium)|Network
 findapp|Find an App|Search all apps by name or what they do, browse categories, or open a random one|Tools
 xiangqi|Xiangqi|Chinese chess: generals in palaces, cannons that jump to capture, a river across the board. AI or 2 players|Games|2026-12-05
+shogi|Shogi|Japanese chess: captured pieces change sides and drop back in, promotion near the far side. AI or 2 players|Games|2026-12-05

@@ -690,4 +690,5 @@ return {
     { name = "spotify", label = "Spotify", desc = "Spotify remote: now playing with cover art, play/pause/skip, volume, devices, playlists, Liked Songs, synced lyrics, sleep timer (Premium)", cat = "Network" },
     { name = "findapp", label = "Find an App", desc = "Search all apps by name or what they do, browse categories, or open a random one", cat = "Tools" },
     { name = "xiangqi", label = "Xiangqi", desc = "Chinese chess: generals in palaces, cannons that jump to capture, a river across the board. AI or 2 players", cat = "Games" },
+    { name = "shogi", label = "Shogi", desc = "Japanese chess: captured pieces change sides and drop back in, promotion near the far side. AI or 2 players", cat = "Games" },
 }
