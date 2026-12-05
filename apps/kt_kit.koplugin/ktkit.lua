@@ -515,7 +515,17 @@ function K.game(o)
     end
     function G.redraw(full) if persist then persist() end G.root:refresh(full) end
     if o.board_widget then o.board_widget.root = G.root end
-    function G.show() UIManager:show(G.root); G.root:refresh(true) end
+    function G.show()
+        UIManager:show(G.root); G.root:refresh(true)
+        if G.resumed and not G.resumed_told then
+            -- a toast: gone at the first tap, which still reaches the game
+            G.resumed_told = true
+            pcall(function()
+                local Notification = require("ui/widget/notification")
+                UIManager:show(Notification:new{ text = "↺  Resumed where you left off", timeout = 2.5 })
+            end)
+        end
+    end
     function G.exit() G.root:exit() end
     return G
 end
