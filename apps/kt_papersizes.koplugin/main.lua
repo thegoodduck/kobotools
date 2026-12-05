@@ -3,7 +3,7 @@ _G.KT_APPS = rawget(_G, "KT_APPS") or {}
 _G.KT_APPS.papersizes = function(on_close)
     local K = require("ktkit")
     local items = {}
-    local function add(sec, name, w, h) items[#items + 1] = { name, string.format("%s\n\n%g × %g mm\n%.2f × %.2f in\n%d × %d px at 300 dpi", name, w, h, w / 25.4, h / 25.4, math.floor(w / 25.4 * 300), math.floor(h / 25.4 * 300)), sec } end
+    local function add(sec, name, w, h) items[#items + 1] = { name, string.format("%s\n\n%g × %g mm\n%.2f × %.2f in\n%d × %d px at 300 dpi", name, w, h, w / 25.4, h / 25.4, math.floor(w / 25.4 * 300), math.floor(h / 25.4 * 300)), string.format("%g × %g mm", w, h) } end -- right column: the size
     local A = { { 841, 1189 } }
     for i = 1, 10 do A[i + 1] = { math.floor(A[i][2] / 2), A[i][1] } end
     for i = 0, 8 do add("ISO", "A" .. i, A[i + 1][1], A[i + 1][2]) end
