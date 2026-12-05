@@ -744,4 +744,5 @@ return {
     { name = "bisley", label = "Bisley", desc = "Patience: Aces build up and Kings build down in suit until they meet; 13 columns build in suit", cat = "Games" },
     { name = "bigtwo", label = "Big Two", desc = "Chinese climbing card game: beat the table with singles, pairs, threes or poker hands; vs 3 CPUs", cat = "Games" },
     { name = "sueca", label = "Sueca", desc = "Portuguese partnership card game: you and North vs two CPUs; trumps, follow suit, 120 points", cat = "Games" },
+    { name = "cassino", label = "Cassino", desc = "Classic fishing card game: take cards that add up to yours, build or trail; vs the computer to 21", cat = "Games" },
 }

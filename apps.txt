@@ -744,3 +744,4 @@ osmosis|Osmosis|Patience: four suit rows; a card joins its row once its rank has
 bisley|Bisley|Patience: Aces build up and Kings build down in suit until they meet; 13 columns build in suit|Games|2026-12-05
 bigtwo|Big Two|Chinese climbing card game: beat the table with singles, pairs, threes or poker hands; vs 3 CPUs|Games|2026-12-05
 sueca|Sueca|Portuguese partnership card game: you and North vs two CPUs; trumps, follow suit, 120 points|Games|2026-12-05
+cassino|Cassino|Classic fishing card game: take cards that add up to yours, build or trail; vs the computer to 21|Games|2026-12-05
