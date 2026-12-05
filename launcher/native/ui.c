@@ -79,6 +79,7 @@ static Col cat_color(const char *cat)
     if (!strcmp(cat, "Creative")) return RGB(0xE0, 0x70, 0x00);
     if (!strcmp(cat, "Recent")) return RGB(0xA0, 0x70, 0x00);
     if (!strcmp(cat, "Continue")) return RGB(0x18, 0x80, 0x38);
+    if (!strcmp(cat, "New")) return RGB(0xD0, 0x30, 0x88);
     return RGB(0x30, 0x30, 0x30);
 }
 // light tint of an accent colour
@@ -236,8 +237,8 @@ int ui_load(UI *ui, const char *apps_txt, int (*keep)(const char *name))
     while (fgets(line, sizeof line, f) && ui->napps < MAX_APPS) {
         if (line[0] == '#' || line[0] == '\n') continue;
         line[strcspn(line, "\r\n")] = 0;
-        char *fld[4] = {0}, *p = line;
-        for (int i = 0; i < 4 && p; i++) {
+        char *fld[5] = {0}, *p = line;
+        for (int i = 0; i < 5 && p; i++) {
             fld[i] = p;
             p = strchr(p, '|');
             if (p) *p++ = 0;
@@ -249,6 +250,7 @@ int ui_load(UI *ui, const char *apps_txt, int (*keep)(const char *name))
         snprintf(a->label, sizeof a->label, "%s", fld[1]);
         snprintf(a->desc, sizeof a->desc, "%s", fld[2]);
         snprintf(a->cat, sizeof a->cat, "%s", fld[3]);
+        if (fld[4] && strlen(fld[4]) == 10) snprintf(a->added, sizeof a->added, "%s", fld[4]);
     }
     fclose(f);
     qsort(ui->apps, ui->napps, sizeof(App), cmp_app);
@@ -300,6 +302,12 @@ void ui_set_cat(UI *ui, int cat)
         qsort(ui->view + from, ui->nview - from, sizeof ui->view[0], cmp_label);
         return;
     }
+    if (!strcmp(ui->cats[cat], "New")) { // recently added, not opened yet: A-Z
+        for (int i = 0; i < ui->napps; i++) if (ui->apps[i].isnew) ui->view[ui->nview++] = i;
+        sort_ui = ui;
+        qsort(ui->view, ui->nview, sizeof ui->view[0], cmp_label);
+        return;
+    }
     for (int i = 0; i < ui->napps; i++)
         if (cat == 0 || !strcmp(ui->apps[i].cat, ui->cats[cat])) ui->view[ui->nview++] = i;
     if (cat == 0) { // "All" is alphabetical so the A-Z index works across categories
@@ -332,6 +340,35 @@ void ui_mark_saved(UI *ui, const char *datadir)
     if (!any || ui->ncats >= MAX_CATS || ui_find_cat(ui, "Continue") >= 0) return;
     for (int i = ui->ncats; i > 1; i--) memcpy(ui->cats[i], ui->cats[i - 1], 32);
     snprintf(ui->cats[1], 32, "Continue");
+    ui->ncats++;
+}
+
+// days since 1970-01-01 of "YYYY-MM-DD" (civil calendar), or -1
+static long day_number(const char *d)
+{
+    int y, m, dd;
+    if (!d || sscanf(d, "%4d-%2d-%2d", &y, &m, &dd) != 3 || m < 1 || m > 12 || dd < 1 || dd > 31) return -1;
+    y -= m <= 2;
+    long era = (y >= 0 ? y : y - 399) / 400;
+    long yoe = y - era * 400;
+    long doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + dd - 1;
+    long doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + doe - 719468;
+}
+
+void ui_mark_new(UI *ui, const char *today, int (*opened)(const char *name))
+{
+    long t = day_number(today);
+    int any = 0;
+    for (int i = 0; i < ui->napps; i++) {
+        App *a = &ui->apps[i];
+        long d = a->added[0] ? day_number(a->added) : -1;
+        a->isnew = t >= 0 && d >= 0 && t - d >= 0 && t - d <= NEW_DAYS && !(opened && opened(a->name));
+        any |= a->isnew;
+    }
+    if (!any || ui->ncats >= MAX_CATS || ui_find_cat(ui, "New") >= 0) return;
+    for (int i = ui->ncats; i > 1; i--) memcpy(ui->cats[i], ui->cats[i - 1], 32);
+    snprintf(ui->cats[1], 32, "New");
     ui->ncats++;
 }
 
@@ -463,6 +500,12 @@ void ui_render(UI *ui, Canvas *c)
             tagw = text_w("Continue", P(24), 1) + P(28);
             rrect(c, x + cw - tagw - P(14), y + P(14), tagw, P(44), P(14), 0, ac, ac);
             text(c, x + cw - tagw - P(14) + P(14), y + P(14) + P(31), "Continue", P(24), 1, GREY(255));
+            tagw += P(20);
+        } else if (a->isnew) { // "New" tag: added recently, not opened yet
+            Col nc = cat_color("New");
+            tagw = text_w("New", P(24), 1) + P(28);
+            rrect(c, x + cw - tagw - P(14), y + P(14), tagw, P(44), P(14), 0, nc, nc);
+            text(c, x + cw - tagw - P(14) + P(14), y + P(14) + P(31), "New", P(24), 1, GREY(255));
             tagw += P(20);
         }
         fit(buf, sizeof buf, a->label, P(40), 1, cw - 2 * pad - tagw);

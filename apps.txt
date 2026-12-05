@@ -295,8 +295,8 @@ textart|Text Art|Turn words into big block-letter banners and boxed text you can
 melody|Melody Writer|Write simple melodies on a music staff with coloured notes; see note names|Creative
 tangram|Tangram|Rotate and place the seven colour tans to recreate silhouettes|Creative
 hearts|Hearts|The classic trick-taking card game against three computer players: pass three cards, avoid the queen, to 100|Games
-spades|Spades|Partnership trick-taking card game: you and North against West and East. Bid, make your contract, mind the bags|Games
-euchre|Euchre|The partnership card game with bowers: you and North against West and East. Order it up, name trump, first to 10|Games
+spades|Spades|Partnership trick-taking card game: you and North against West and East. Bid, make your contract, mind the bags|Games|2026-12-05
+euchre|Euchre|The partnership card game with bowers: you and North against West and East. Order it up, name trump, first to 10|Games|2026-12-05
 backgammon|Backgammon|Backgammon against the computer: hitting, bar entry and bearing off|Games
 pentago|Pentago|Place a marble, then twist a quadrant. Five in a row wins. vs CPU|Games
 yukon|Yukon|Solitaire where any face-up card can move with the cards on top of it|Games

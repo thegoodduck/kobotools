@@ -31,8 +31,10 @@ back to `kt-home`, and Exit there restarts Nickel. KOReader on device: v2026.07.
    stub in `main.lua` that reads it when the app opens: KOReader parses every plugin's main.lua
    at each start, so this keeps app start-up fast. **Edit `app.lua` when it exists.** After a new
    app works, `tools/stubify-apps.py --write` converts it (only plain-shaped main.lua files).
-4. Add one line to `apps.txt`: `<name>|<Menu Label>|<one-line description>|<category>`
-   (category: Games, Tools, Productivity, Network, Creative). Do not edit other agents' lines.
+4. Add one line to `apps.txt`: `<name>|<Menu Label>|<one-line description>|<category>|<YYYY-MM-DD>`
+   (category: Games, Tools, Productivity, Network, Creative; the optional last field is the day the
+   app was added: the launcher tags it "New" for 30 days, until it is opened). Then run
+   `tools/gen-apps-lua.sh`. Do not edit other agents' lines.
 
 ## Shared colour kit (`apps/kt_kit.koplugin/ktkit.lua`)
 New apps build on it: `local K = require("ktkit")` inside the app function. Read its section

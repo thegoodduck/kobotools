@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #define IDLE_MS (10 * 60 * 1000) // back to Nickel (which handles sleep) after 10 idle minutes
@@ -193,6 +194,44 @@ static void save_recent(const char *name)
     fclose(f);
 }
 
+// Apps opened at least once (for the "New" tag), next to apps.txt: one name per line.
+static char opened_path[512];
+static char (*opened_names)[48];
+static int nopened;
+
+static void load_opened(const char *apps_txt)
+{
+    snprintf(opened_path, sizeof opened_path, "%s", apps_txt);
+    char *slash = strrchr(opened_path, '/');
+    if (slash) snprintf(slash + 1, sizeof opened_path - (slash + 1 - opened_path), "opened.txt");
+    else snprintf(opened_path, sizeof opened_path, "opened.txt");
+    opened_names = calloc(MAX_APPS, sizeof *opened_names);
+    FILE *f = opened_names ? fopen(opened_path, "r") : NULL;
+    if (!f) return;
+    char line[64];
+    while (nopened < MAX_APPS && fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (line[0]) snprintf(opened_names[nopened++], 48, "%.47s", line);
+    }
+    fclose(f);
+}
+
+static int was_opened(const char *name)
+{
+    for (int i = 0; i < nopened; i++) if (!strcmp(opened_names[i], name)) return 1;
+    for (int i = 0; i < nrecent_names; i++) if (!strcmp(recent_names[i], name)) return 1;
+    return 0;
+}
+
+static void note_opened(const char *name)
+{
+    if (was_opened(name)) return;
+    FILE *f = fopen(opened_path, "a");
+    if (!f) return;
+    fprintf(f, "%s\n", name);
+    fclose(f);
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 5) {
@@ -213,6 +252,15 @@ int main(int argc, char **argv)
     load_recent(argv[1]);
     ui_mark_saved(&ui, getenv("KT_DATA") ? getenv("KT_DATA") : "/mnt/onboard/.kobotools");
     ui_set_recent(&ui, recent_names, nrecent_names);
+    load_opened(argv[1]);
+    {
+        char today[16] = "";
+        time_t now = time(NULL);
+        struct tm tmv;
+        if (localtime_r(&now, &tmv)) strftime(today, sizeof today, "%Y-%m-%d", &tmv);
+        if (getenv("KT_TODAY")) snprintf(today, sizeof today, "%.15s", getenv("KT_TODAY"));
+        ui_mark_new(&ui, today, was_opened);
+    }
     load_state(state, &ui);
 
     /* KT_SELFTEST=1: draw the home screen into memory and exit 0, without touching the screen or
@@ -313,6 +361,7 @@ int main(int argc, char **argv)
         } else if (r == UI_LAUNCH) {
             save_state(state, &ui);
             save_recent(ui.apps[h->arg].name);
+            if (ui.apps[h->arg].isnew) note_opened(ui.apps[h->arg].name);
             printf("%s\n", ui.apps[h->arg].name);
             ret = 0;
             break;

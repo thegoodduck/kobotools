@@ -5,6 +5,8 @@
 typedef struct {
     char name[48], label[64], desc[160], cat[32];
     int saved; // 1 = a game in progress is saved (<data>/<name>/game.lua): the tile says "Continue"
+    char added[11]; // optional 5th field of apps.txt: the day the app was added, YYYY-MM-DD
+    int isnew;      // 1 = added in the last NEW_DAYS days and not opened yet: the tile says "New"
 } App;
 
 typedef struct {
@@ -49,6 +51,10 @@ void ui_set_recent(UI *ui, char names[][48], int n);
 // Mark apps that have <datadir>/<name>/game.lua (a saved game in progress).
 void ui_mark_saved(UI *ui, const char *datadir);
 int ui_find_cat(const UI *ui, const char *name); // index of a category tab, or -1
+// Mark apps added in the last NEW_DAYS days (today = "YYYY-MM-DD") that opened(name) says were never
+// opened; adds a "New" tab after "All" when there are any.
+#define NEW_DAYS 30
+void ui_mark_new(UI *ui, const char *today, int (*opened)(const char *name));
 int ui_pages(const UI *ui);
 void ui_render(UI *ui, Canvas *c);
 const Hit *ui_hit(const UI *ui, int x, int y);

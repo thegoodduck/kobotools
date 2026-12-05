@@ -36,6 +36,7 @@ int main(int argc, char **argv)
         ui_set_recent(&ui, names, n);
         ui_set_cat(&ui, 0);
     }
+    if (getenv("KT_TODAY")) { ui_mark_new(&ui, getenv("KT_TODAY"), NULL); ui_set_cat(&ui, 0); } // preview "New"
     Canvas c = { 1072, 1448, malloc(1072 * 1448 * CANVAS_BPP) };
     ui_render(&ui, &c);
     save(&c, argv[4], 0);
