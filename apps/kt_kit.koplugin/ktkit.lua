@@ -401,6 +401,21 @@ function K.lum(c)
     ok, v = pcall(function() return c.a end)
     return ok and tonumber(v) or 0
 end
+-- a pale version of a colour (for button and band tints): f = how far towards white
+function K.lighten(c, f)
+    f = f or 0.72
+    local ok, v = pcall(function()
+        return K.rgb(math.floor(c.r + (255 - c.r) * f), math.floor(c.g + (255 - c.g) * f), math.floor(c.b + (255 - c.b) * f))
+    end)
+    return ok and v or K.C.lblue
+end
+-- an app's own header colour also themes what it opens (menus' title bands, plain buttons): see kt_kit main.lua
+function K.useAccent(color)
+    if K.theme and type(color) ~= "nil" and type(color) ~= "boolean" then
+        K.theme.accent = color
+        K.theme.tint = K.lighten(color)
+    end
+end
 function K.header(L, title, color, on_exit, extra)
     return K.board(L.W, L.header, function(_, bb, x, y)
         local bg = color or K.C.blue
@@ -426,6 +441,7 @@ end
 -- Full-screen app root. o = { title, color, status, board, rows = {rowgroups}, on_close,
 --   on_swipe = function(direction), left = {text=, callback=} }
 function K.root(L, o)
+    K.useAccent(o.color)
     local root
     local vg = VerticalGroup:new{ align = "center" }
     vg[#vg + 1] = K.header(L, o.title, o.color, function() root:exit() end, o.left)
@@ -470,6 +486,7 @@ end
 --       board_h (optional fixed board height), square (bool: square board), on_close, on_swipe, status_px }
 -- returns G = { root, L, status, board, redraw(full), set(text), buttons[r][c] }
 function K.game(o)
+    K.useAccent(o.color) -- before the rows: their buttons take the tint
     local nrows = #(o.rows or {})
     local L = K.layout(nrows)
     local G = { L = L }

@@ -61,8 +61,6 @@ if ok and app and app ~= "" then
         local orig = TitleBar.paintTo
         -- Full-width title bars (menus, lists, text viewers) get the same band as the apps' own headers:
         -- solid category colour, white bold title, icons on white tiles. Dialog title bars keep a light tint.
-        local light = K.lum(accent) > 175
-        local fg = light and K.BLACK or K.WHITE
         local function tile(bb, ox, oy, btn)
             if not btn or not btn.width then return end
             local s = btn.width + 14
@@ -86,6 +84,9 @@ if ok and app and app ~= "" then
             local band = (self.fullscreen or sz.w >= Screen:getWidth() - 2) and not self.kt_plain
                 and self.title_widget and getmetatable(self.title_widget) == TextWidget
             pcall(function()
+                -- the running app's own colour once it has shown its screen (K.useAccent), else the category's
+                local accent, tint = K.theme.accent or accent, K.theme.tint or tint
+                local fg = K.lum(accent) > 175 and K.BLACK or K.WHITE
                 if band then
                     local h = self.titlebar_height or sz.h
                     K.fill(bb, x, y, sz.w, sz.h, K.WHITE)
@@ -109,7 +110,7 @@ if ok and app and app ~= "" then
         local orig_init = Button.init
         Button.init = function(self)
             if type(self.background) == "nil" and self.text and not self.icon and not self.kt_no_tint then
-                self.background = tint
+                self.background = K.theme.tint or tint
             end
             return orig_init(self)
         end
