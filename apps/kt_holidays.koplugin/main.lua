@@ -22,9 +22,19 @@ _G.KT_APPS.holidays = function(on_close)
             if not data then items[#items + 1] = { text = "Could not load: " .. tostring(err) .. " (tap to retry)", callback = load }
             else
                 local today = K.dayNum(K.today())
+                local seen = {}
                 for _, h in ipairs(data) do
+                    -- the API lists a holiday once per group of regions: show it once
+                    local key = tostring(h.date) .. "|" .. tostring(h.localName)
+                    if seen[key] then
+                        if h.global == true then seen[key].text = seen[key].base end
+                        goto continue
+                    end
                     local d = K.dayNum(h.date) - today
-                    items[#items + 1] = { text = h.localName .. (h.localName ~= h.name and (" (" .. h.name .. ")") or ""), mandatory = os.date("%a %d %b", K.dayNum(h.date) * 86400 + 43200) .. (d >= 0 and d < 60 and ("  in " .. d .. "d") or "") }
+                    local base = h.localName .. (h.localName ~= h.name and (" (" .. h.name .. ")") or "")
+                    items[#items + 1] = { base = base, text = base .. (h.global == false and "  · some regions" or ""), mandatory = os.date("%a %d %b", K.dayNum(h.date) * 86400 + 43200) .. (d >= 0 and d < 60 and ("  in " .. d .. "d") or "") }
+                    seen[key] = items[#items]
+                    ::continue::
                 end
             end
             K.refill(m, "Holidays " .. cc .. " " .. year, items)
