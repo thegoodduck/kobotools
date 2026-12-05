@@ -104,9 +104,10 @@ _G.KT_APPS.takuzu = function(on_close)
     end
     local function newGame() K.work("Generating puzzle…", function() setup() end, function() status(); G.redraw(true) end) end
     setup()
-    G = K.game{ title = "Takuzu", color = K.C.blue, square = true, paint = paint, tap = tap, on_close = on_close, rows = {
+    local U = K.undo(function() return { g } end)
+    G = K.game{ title = "Takuzu", color = K.C.blue, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "New", callback = newGame },
-          { text = "Size " .. N, callback = function() si = si % #sizes + 1; st:saveSetting("size", si); st:flush(); G.buttons[1][2]:setText("Size " .. sizes[si], G.buttons[1][2].width); newGame() end },
+          { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end }, { text = "Size " .. N, callback = function() si = si % #sizes + 1; st:saveSetting("size", si); st:flush(); G.buttons[1][2]:setText("Size " .. sizes[si], G.buttons[1][2].width); newGame() end },
           { text = "Check", callback = function()
             local wrong = 0 for r = 1, N do for c = 1, N do if g[r][c] > 0 and g[r][c] ~= sol[r][c] then wrong = wrong + 1 end end end
             K.info(wrong == 0 and "No mistakes so far." or (wrong .. " cell(s) differ from the solution."), 3) end },

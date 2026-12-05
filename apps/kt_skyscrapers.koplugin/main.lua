@@ -82,9 +82,10 @@ _G.KT_APPS.skyscrapers = function(on_close)
         status(); G.redraw(solved())
     end
     setup()
-    G = K.game{ title = "Skyscrapers", color = K.C.navy, square = true, paint = paint, tap = tap, on_close = on_close, rows = {
+    local U = K.undo(function() return { g } end)
+    G = K.game{ title = "Skyscrapers", color = K.C.navy, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "New", callback = function() setup(); status(); G.redraw(true) end },
-          { text = "4×4", callback = function() N = 4; st:saveSetting("n", N); st:flush(); setup(); status(); G.redraw(true) end },
+          { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end }, { text = "4×4", callback = function() N = 4; st:saveSetting("n", N); st:flush(); setup(); status(); G.redraw(true) end },
           { text = "5×5", callback = function() N = 5; st:saveSetting("n", N); st:flush(); setup(); status(); G.redraw(true) end },
           { text = "6×6", callback = function() N = 6; st:saveSetting("n", N); st:flush(); setup(); status(); G.redraw(true) end },
           { text = "Rules", callback = function() K.viewer("Skyscrapers", "Each row and column holds every height 1…N exactly once. A clue on the edge says how many towers you can see from that side: taller towers hide shorter ones behind them.") end } } } }

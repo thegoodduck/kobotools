@@ -78,9 +78,10 @@ _G.KT_APPS.futoshiki = function(on_close)
     end
     setup()
     local function size(n) return { text = n .. "×" .. n, callback = function() N = n; st:saveSetting("n", n); st:flush(); setup(); status(); G.redraw(true) end } end
-    G = K.game{ title = "Futoshiki", color = K.C.red, square = true, paint = paint, tap = tap, on_close = on_close, rows = {
+    local U = K.undo(function() return { g } end)
+    G = K.game{ title = "Futoshiki", color = K.C.red, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "New", callback = function() setup(); status(); G.redraw(true) end }, size(4), size(5), size(6), size(7),
-          { text = "?", callback = function() K.viewer("Futoshiki", "Fill the grid so every row and column contains 1…N once. The < > ∧ ∨ signs between cells must hold (∧ means the upper cell is smaller). Blue cells are given.") end } } } }
+          { text = "↶", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end }, { text = "?", callback = function() K.viewer("Futoshiki", "Fill the grid so every row and column contains 1…N once. The < > ∧ ∨ signs between cells must hold (∧ means the upper cell is smaller). Blue cells are given.") end } } } }
     status(); G.show()
 end
 local WidgetContainer = require("ui/widget/container/widgetcontainer")

@@ -96,9 +96,10 @@ _G.KT_APPS.minisudoku = function(on_close)
         end
     end
     setup()
-    G = K.game{ title = "Mini Sudoku", color = K.C.blue, paint = paint, tap = tap, on_close = on_close, rows = {
+    local U = K.undo(function() return { g } end)
+    G = K.game{ title = "Mini Sudoku", color = K.C.blue, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "Next ▶", callback = function() if won then level = level + 1 end setup(); status(); G.redraw(true) end },
-          { text = "Hint", callback = function() if sel and not given[sel[1]][sel[2]] then g[sel[1]][sel[2]] = sol[sel[1]][sel[2]]; if solved() then won = true end status(); G.redraw() end end },
+          { text = "↶ Undo", callback = function() if won then return end if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end }, { text = "Hint", callback = U.wrap(function() if sel and not given[sel[1]][sel[2]] then g[sel[1]][sel[2]] = sol[sel[1]][sel[2]]; if solved() then won = true end status(); G.redraw() end end) },
           { text = "Rules", callback = function() K.viewer("Mini Sudoku", "Fill the grid so every row, every column and every outlined box contains each number exactly once (1–4 on the small grid, 1–6 on the big one).\n\nTap a square, then a number below. Mistakes that clash are shown in red. Levels 1–3 are 4×4; after that 6×6, with fewer clues each level. Every puzzle has exactly one solution.") end } } } }
     status(); G.show()
 end
