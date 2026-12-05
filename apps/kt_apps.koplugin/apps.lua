@@ -736,4 +736,5 @@ return {
     { name = "flowergarden", label = "Flower Garden", desc = "Six beds built down in any suit and a 16-card bouquet to play from", cat = "Games" },
     { name = "seega", label = "Seega", desc = "Egyptian board game: place pieces two at a time, then step and trap enemy pieces", cat = "Games" },
     { name = "lasca", label = "Lasca", desc = "Column checkers on a 7x7 board: captured men stack under the taker and can be freed; vs CPU or 2 players", cat = "Games" },
+    { name = "dara", label = "Dara", desc = "West African game of threes: drop 12 pieces, then step to make lines of three and take; vs CPU or 2 players", cat = "Games" },
 }
