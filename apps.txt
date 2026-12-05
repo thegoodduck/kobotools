@@ -743,3 +743,4 @@ blackhole|Black Hole|Patience: play all 52 cards into the hole, one rank up or d
 osmosis|Osmosis|Patience: four suit rows; a card joins its row once its rank has reached the row above|Games|2026-12-05
 bisley|Bisley|Patience: Aces build up and Kings build down in suit until they meet; 13 columns build in suit|Games|2026-12-05
 bigtwo|Big Two|Chinese climbing card game: beat the table with singles, pairs, threes or poker hands; vs 3 CPUs|Games|2026-12-05
+sueca|Sueca|Portuguese partnership card game: you and North vs two CPUs; trumps, follow suit, 120 points|Games|2026-12-05
