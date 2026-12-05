@@ -229,13 +229,24 @@ function Pipes:onInit()
     self.set = ktSettings("pipes")
     self.best = self.set:readSetting("best") or {}
     self:build(self.set:readSetting("size") == 8 and 8 or 6)
+    -- resume the puzzle in progress
+    local g = self.set:readSetting("game")
+    if type(g) == "table" and (g.n == 6 or g.n == 8) and type(g.g) == "table" and #g.g == g.n * g.n and type(g.sol) == "table" then
+        self.n, self.g, self.sol, self.src, self.moves, self.solved = g.n, g.g, g.sol, g.src or self.src, g.moves or 0, false
+    end
+end
+
+function Pipes:keep()
+    if self.solved then self.set:delSetting("game")
+    else self.set:saveSetting("game", { n = self.n, g = self.g, sol = self.sol, src = self.src, moves = self.moves }) end
+    self.set:flush()
 end
 
 function Pipes:newGame(n)
     n = n or self.n
     self:build(n)
     self.set:saveSetting("size", n)
-    self.set:flush()
+    self:keep()
 end
 
 function Pipes:tapCell(i)
@@ -244,6 +255,8 @@ function Pipes:tapCell(i)
     self.moves = self.moves + 1
     local c, cnt = self:connected(), 0
     for _ in pairs(c) do cnt = cnt + 1 end
+    self.solved = cnt == self.n * self.n
+    self:keep()
     if cnt == self.n * self.n then
         self.solved = true
         local b = self.best[tostring(self.n)]

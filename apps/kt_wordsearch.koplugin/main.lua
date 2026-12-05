@@ -337,12 +337,22 @@ _G.KT_APPS.wordsearch = function(on_close)
         return n
     end
 
+    -- the puzzle in progress is kept in game.lua, so closing the app loses nothing
+    local gst = K.settings and K.settings("wordsearch")
+    local function themeIndex() for i, t in ipairs(THEMES) do if t == theme then return i end end return 1 end
     local function updateStatus()
         local nf = countFound()
         if nf == NWORDS then
             status.set("All " .. NWORDS .. " words found! Tap New for another")
         else
             status.set(string.format("%s   Found %d / %d", theme.label, nf, NWORDS))
+        end
+        if gst and grid then
+            pcall(function()
+                if nf == NWORDS then gst:delSetting("game")
+                else gst:saveSetting("game", { theme = themeIndex(), grid = grid, words = words, foundCells = foundCells }) end
+                gst:flush()
+            end)
         end
     end
 
@@ -489,7 +499,16 @@ _G.KT_APPS.wordsearch = function(on_close)
         title = "Word Search", status = status, board = gridBoard,
         rows = { listBoard, indent(themeRow), indent(actionRow) }, on_close = on_close,
     })
-    newPuzzle()
+    local function restore()
+        local g = gst and gst:readSetting("game")
+        if type(g) ~= "table" or type(g.grid) ~= "table" or type(g.words) ~= "table" or #g.words ~= NWORDS then return false end
+        theme = THEMES[g.theme] or THEMES[1]
+        grid, words, foundCells, sel = g.grid, g.words, g.foundCells or {}, nil
+        updateStatus()
+        markTheme()
+        return true
+    end
+    if not restore() then newPuzzle() end
     UIManager:show(root)
     root:refresh(true)
 end
