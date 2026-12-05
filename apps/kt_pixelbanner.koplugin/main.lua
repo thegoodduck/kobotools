@@ -26,32 +26,47 @@ _G.KT_APPS.pixelbanner = function(on_close)
         elseif s.style == 4 then return (row % 2 == 0) and K.C.pink or K.C.cyan
         else return K.rgb(60, 220, 90) end
     end
-    local function paint(bb, x, y, w, h)
-        local dark = s.style >= 4
-        K.fill(bb, x, y, w, h, dark and K.rgb(0x10, 0x10, 0x1C) or K.WHITE)
-        local words = {}
-        for wd in s.text:upper():gmatch("%S+") do words[#words + 1] = wd end
-        -- lay words out on lines that fit
+    local function layout(words, maxch)
         local lines, cur = {}, ""
-        local maxch = 8
         for _, wd in ipairs(words) do
             if #cur == 0 then cur = wd elseif #cur + 1 + #wd <= maxch then cur = cur .. " " .. wd else lines[#lines + 1] = cur; cur = wd end
         end
         if #cur > 0 then lines[#lines + 1] = cur end
-        local longest = 1
-        for _, l in ipairs(lines) do longest = math.max(longest, #l) end
-        local px = math.floor(math.min((w - 40) / (longest * 6), (h - 40) / (#lines * 9)))
+        return lines
+    end
+    local function paint(bb, x, y, w, h)
+        local dark = s.style >= 4
+        K.fill(bb, x, y, w, h, dark and K.rgb(0x10, 0x10, 0x1C) or K.WHITE)
+        -- sideways: lay the banner out along the long edge, then rotate it a quarter turn clockwise
+        local VW, VH = w, h
+        if s.side then VW, VH = h, w end
+        local function px_fill(vx, vy, vw, vh, c)
+            if s.side then K.fill(bb, x + w - (vy - y) - vh, y + (vx - x), vh, vw, c)
+            else K.fill(bb, vx, vy, vw, vh, c) end
+        end
+        local words = {}
+        for wd in s.text:upper():gmatch("%S+") do words[#words + 1] = wd end
+        -- try every line width and keep the one that gives the biggest pixels
+        local best, lines, px = -1, {}, 1
+        for maxch = 1, math.max(1, #s.text) do
+            local ls = layout(words, maxch)
+            local longest = 1
+            for _, l in ipairs(ls) do longest = math.max(longest, #l) end
+            local p = math.floor(math.min((VW - 40) / (longest * 6), (VH - 40) / (#ls * 9)))
+            if p > best then best, lines, px = p, ls, p end
+        end
+        px = math.max(1, px)
         local total = 0
         for li, l in ipairs(lines) do
             local lw = #l * 6 * px
-            local ox, oy = x + (w - lw) / 2, y + (h - #lines * 9 * px) / 2 + (li - 1) * 9 * px
+            local ox, oy = x + math.floor((VW - lw) / 2), y + math.floor((VH - #lines * 9 * px) / 2) + (li - 1) * 9 * px
             local i = 0
             for ch in l:gmatch(".") do
                 local g = F[ch] or F["?"]
                 for r = 1, 7 do for c = 0, 4 do
                     if math.floor(g[r] / 2 ^ (4 - c)) % 2 == 1 then
                         local t = (total + c / 5) / math.max(1, #s.text)
-                        K.fill(bb, ox + (i * 6 + c) * px, oy + (r - 1) * px, px - 1, px - 1, colour(t, r))
+                        px_fill(ox + (i * 6 + c) * px, oy + (r - 1) * px, px - 1, px - 1, colour(t, r))
                     end
                 end end
                 i = i + 1; total = total + 1
@@ -60,6 +75,7 @@ _G.KT_APPS.pixelbanner = function(on_close)
     end
     G = K.game{ title = "Pixel Banner", color = K.C.purple, paint = paint, on_close = on_close, rows = {
         { { text = "Text…", callback = function() K.input("Banner text (A–Z, 0–9, ! ? . -)", "", function(t) if t ~= "" then s.text = t:sub(1, 40); save(); G.redraw(true) end end, s.text) end },
+          { text = "Sideways", callback = function() s.side = not s.side; save(); G.set(s.side and "Sideways — turn the Kobo a quarter turn to the left" or STYLES[s.style]); G.redraw(true) end },
           { text = "Style ▶", callback = function() s.style = s.style % #STYLES + 1; save(); G.set(STYLES[s.style]); G.redraw(true) end } } } }
     G.set(STYLES[s.style]); G.show()
 end
