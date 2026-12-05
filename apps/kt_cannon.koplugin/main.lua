@@ -72,11 +72,31 @@ _G.KT_APPS.cannon = function(on_close)
         tank(me, K.C.blue, 1, angle)
         tank(cpu, K.C.red, -1, 45)
         for i = 2, #trail, 2 do K.circle(bb, x + trail[i][1], y + trail[i][2], 3, K.C.orange) end
+        if turn == 1 then
+            -- aim guide: the first part of the arc, without wind (judging the wind is the game)
+            local a = math.rad(angle)
+            local vx, vy = math.cos(a) * power * 0.35, -math.sin(a) * power * 0.35
+            local px, py = me.x, me.y - 20
+            for k = 1, 90 do
+                vy = vy + 0.12
+                px, py = px + vx * 0.5, py + vy * 0.5
+                if px > W or py > H or py >= groundAt(px) then break end
+                if k % 9 == 0 then K.circle(bb, x + px, y + py, 5, K.C.navy) end
+            end
+        end
         K.drawTextL(bb, string.format("Angle %d°   Power %d", angle, power), 30, x + 20, y + 20, K.BLACK, true)
         K.drawTextL(bb, msg or "", 26, x + 20, y + 64, K.C.navy)
-        local wx = x + w - 220
+        -- wind: an arrow centred right of the label (it points either way, so it can't cover the text)
+        local wx = x + w - 270
         K.drawTextL(bb, "Wind", 24, wx, y + 20, K.BLACK)
-        K.line(bb, wx + 70, y + 36, wx + 70 + wind * 30, y + 36, 6, K.C.purple)
+        local cx, wy = wx + 160, y + 36
+        local ex = cx + wind * 30
+        K.line(bb, cx, wy, ex, wy, 6, K.C.purple)
+        K.circle(bb, cx, wy, 5, K.BLACK)
+        if math.abs(wind) >= 0.2 then
+            local d = wind > 0 and 1 or -1
+            K.poly(bb, { ex + d * 14, wy, ex - d * 4, wy - 12, ex - d * 4, wy + 12 }, K.C.purple)
+        end
     end
     local function myShot()
         if turn ~= 1 then return end
