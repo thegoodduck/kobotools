@@ -741,4 +741,5 @@ return {
     { name = "creek", label = "Creek", desc = "Logic puzzle: shade squares so corner numbers count them and the white squares stay joined", cat = "Games" },
     { name = "blackhole", label = "Black Hole", desc = "Patience: play all 52 cards into the hole, one rank up or down, from 17 fans of three", cat = "Games" },
     { name = "osmosis", label = "Osmosis", desc = "Patience: four suit rows; a card joins its row once its rank has reached the row above", cat = "Games" },
+    { name = "bisley", label = "Bisley", desc = "Patience: Aces build up and Kings build down in suit until they meet; 13 columns build in suit", cat = "Games" },
 }
