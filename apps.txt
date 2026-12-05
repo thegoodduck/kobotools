@@ -722,3 +722,4 @@ simplesimon|Simple Simon|Open spider patience: ten columns, build down by rank, 
 germanwhist|German Whist|Two-player whist: win the face-up stock card, then the last 13 tricks|Games|2026-12-05
 harehounds|Hare and Hounds|Three hounds that never step back try to trap the hare. AI or 2 players|Games|2026-12-05
 sixgolf|Six-Card Golf|The card game Golf vs the computer: lowest score over nine holes, column pairs count zero|Games|2026-12-05
+pentominoes|Pentominoes|Fit all twelve pentominoes into a box: 6x10, 5x12, 4x15, 3x20 or 8x8 with a hole; hints|Games|2026-12-05
