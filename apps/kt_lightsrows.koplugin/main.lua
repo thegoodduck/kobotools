@@ -41,7 +41,10 @@ _G.KT_APPS.lightsrows = function(on_close)
         status(); G.redraw(won)
     end
     seed = K.seed(); setup()
-    G = K.game{ title = "Lights Row", color = K.C.orange, paint = paint, tap = tap, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "lightsrows",
+        get = function() if won then return nil end return { on = on, m = moves, lv = level } end,
+        set = function(t) if t.lv ~= level or type(t.on) ~= "table" or #t.on ~= N then return false end on, moves, won = t.on, tonumber(t.m) or 0, false end },
+        title = "Lights Row", color = K.C.orange, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "Next ▶", callback = function() if won then level = level + 1 end seed = K.seed(); setup(); status(); G.redraw(true) end },
           { text = "Restart", callback = function() K.seed(seed); setup(); status(); G.redraw(true) end },
           { text = "Rules", callback = function() K.viewer("Lights Row", "Tapping a lamp switches it and the lamps on either side (on becomes off, off becomes on). Light every lamp. Each level adds a lamp.") end } } } }

@@ -70,7 +70,10 @@ _G.KT_APPS.chesspuzzles = function(on_close)
         status(); G.redraw()
     end
     reset()
-    G = K.game{ title = "Knight & Queens", color = K.C.brown, square = true, paint = paint, tap = tap, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "chesspuzzles",
+        get = function() if (mode == "knight" and #path == 64) or (mode ~= "knight" and #queens == N) or (#path == 0 and #queens == 0) then return nil end return { m = mode, v = visited, p = path, q = queens } end,
+        set = function(t) if t.m ~= mode or type(t.v) ~= "table" or type(t.p) ~= "table" or type(t.q) ~= "table" then return false end visited, path, queens = t.v, t.p, t.q end },
+        title = "Knight & Queens", color = K.C.brown, square = true, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "Knight's Tour", callback = function() mode = "knight"; st:saveSetting("mode", mode); st:flush(); reset(); status(); G.redraw(true) end },
           { text = "8 Queens", callback = function() mode = "queens"; st:saveSetting("mode", mode); st:flush(); reset(); status(); G.redraw(true) end },
           { text = "Undo", callback = function()

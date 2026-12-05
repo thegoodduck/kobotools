@@ -40,7 +40,10 @@ _G.KT_APPS.colorlights = function(on_close)
         status(); G.redraw(solved())
     end
     setup()
-    G = K.game{ title = "Colour Lights", color = K.C.red, square = true, paint = paint, tap = tap, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "colorlights",
+        get = function() if solved() then return nil end return { g = g, m = moves, lv = level } end,
+        set = function(t) if t.lv ~= level or type(t.g) ~= "table" or #t.g ~= N then return false end for r = 1, N do if type(t.g[r]) ~= "table" or #t.g[r] ~= N then return false end end g, moves = t.g, tonumber(t.m) or 0 end },
+        title = "Colour Lights", color = K.C.red, square = true, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "Next ▶", callback = function() if solved() then level = level + 1 end setup(); status(); G.redraw(true) end },
           { text = "Restart level", callback = function() setup(); status(); G.redraw(true) end },
           { text = "Rules", callback = function() K.viewer("Colour Lights", "Each tap advances the tapped cell and its four neighbours one step: red → green → blue → red. Turn the whole board red.") end } } } }
