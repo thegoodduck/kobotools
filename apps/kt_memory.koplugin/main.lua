@@ -214,9 +214,9 @@ local SIZE_ORDER = { "2x4", "3x4", "4x4", "4x6" }
 local function draw_sym(bb, k, cx, cy, s, fg, bg)
     -- colour-aware drawing via ktkit when available (KOReader's paint* would grey colours)
     local KK = package.loaded["ktkit"]
-    local function R(_, x, y, w, h, c) if KK then KK.fill(bb, x, y, w, h, c) else R(bb, x, y, w, h, c) end end
-    local function C(_, x, y, r, c, t) if KK then KK.circle(bb, x, y, r, c, t) else C(bb, x, y, r, c, t) end end
-    local function Ln(_, x1, y1, x2, y2, t, c) if KK then KLn(bb, x1, y1, x2, y2, t, c) else Ln(bb, x1, y1, x2, y2, t, c) end end
+    local function R(_, x, y, w, h, c) if KK then KK.fill(bb, x, y, w, h, c) else bb:paintRect(x, y, w, h, c) end end
+    local function C(_, x, y, r, c, t) if KK then KK.circle(bb, x, y, r, c, t) else bb:paintCircle(x, y, r, c, t or r) end end
+    local function Ln(_, x1, y1, x2, y2, t, c) if KK then KK.line(bb, x1, y1, x2, y2, t, c) else K.line(bb, x1, y1, x2, y2, t, c) end end
     local t = math.max(3, math.floor(s / 4))
     if k == 1 then -- disc
         C(bb, cx, cy, s, fg)
