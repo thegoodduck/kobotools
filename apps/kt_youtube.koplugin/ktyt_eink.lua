@@ -309,6 +309,55 @@ function Dec:decode(data, color, keep)
     return bb, true
 end
 
+-- Nearest-neighbour upscale of a decoded frame to (dw, dh) into a recycled buffer of `pool` (a second
+-- decoder object, so its size never thrashes the decode pool). Exact 2x (the usual half-size capture)
+-- writes each pixel twice per row and copies the row once more: ~1 store per output pixel.
+function E.upscale(src, dw, dh, pool, keep)
+    local sw, sh = src:getWidth(), src:getHeight()
+    if sw == dw and sh == dh then return src end
+    local t = src:getType()
+    local dst = pool:buffer(dw, dh, t, keep)
+    local bpp = (t == BB.TYPE_BBRGB32) and 4 or 1
+    local ss, ds = src.stride, dst.stride
+    local sp, dp = ffi.cast("uint8_t *", src.data), ffi.cast("uint8_t *", dst.data)
+    if dw == sw * 2 and dh == sh * 2 then
+        if bpp == 4 then
+            for y = 0, sh - 1 do
+                local s32 = ffi.cast("uint32_t *", sp + y * ss)
+                local d32 = ffi.cast("uint32_t *", dp + 2 * y * ds)
+                for x = 0, sw - 1 do local v = s32[x]; d32[2 * x] = v; d32[2 * x + 1] = v end
+                ffi.copy(dp + (2 * y + 1) * ds, dp + 2 * y * ds, dw * 4)
+            end
+        else
+            for y = 0, sh - 1 do
+                local s8, d8 = sp + y * ss, dp + 2 * y * ds
+                for x = 0, sw - 1 do local v = s8[x]; d8[2 * x] = v; d8[2 * x + 1] = v end
+                ffi.copy(dp + (2 * y + 1) * ds, d8, dw)
+            end
+        end
+        return dst
+    end
+    local xmap = ffi.new("int32_t[?]", dw)
+    for x = 0, dw - 1 do xmap[x] = math.min(sw - 1, math.floor(x * sw / dw)) * bpp end
+    local prev_sy = -1
+    for y = 0, dh - 1 do
+        local sy = math.min(sh - 1, math.floor(y * sh / dh))
+        local drow = dp + y * ds
+        if sy == prev_sy then ffi.copy(drow, drow - ds, dw * bpp)
+        else
+            local srow = sp + sy * ss
+            if bpp == 4 then
+                local d32 = ffi.cast("uint32_t *", drow)
+                for x = 0, dw - 1 do d32[x] = ffi.cast("uint32_t *", srow + xmap[x])[0] end
+            else
+                for x = 0, dw - 1 do drow[x] = srow[xmap[x]] end
+            end
+        end
+        prev_sy = sy
+    end
+    return dst
+end
+
 function Dec:free()
     for k, l in pairs(self.pool) do
         for _, b in ipairs(l) do b:free() end

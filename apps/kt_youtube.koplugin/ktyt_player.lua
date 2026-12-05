@@ -660,20 +660,30 @@ function S:eval(expr, cb, ctx)
 end
 
 -- Geometry: viewport = video rectangle in device pixels; Chromium scales/rotates the embed into it.
+-- geo.cap (0 < cap <= 1): Chromium renders + JPEG-encodes the video at cap x the panel size and the
+-- app scales the decoded frame back up (E.upscale). A 240p/360p source has fewer pixels than even a
+-- half-size capture, so cap = 0.5 costs no detail and cuts Chromium's compositing, its JPEG encode and
+-- our decode to a quarter.
+local function capSize(geo)
+    local c = geo.cap or 1
+    return math.floor(geo.vw * c + 0.5), math.floor(geo.vh * c + 0.5)
+end
+P.capSize = capSize
 function S:applyGeometry(geo, force)
     local same = self.geo and not force and self.geo.vw == geo.vw and self.geo.vh == geo.vh and self.geo.rot == geo.rot
-        and self.geo.filter == geo.filter and self.geo.calsig == geo.calsig
+        and self.geo.filter == geo.filter and self.geo.calsig == geo.calsig and self.geo.cap == geo.cap
     self.geo = geo
     if not self.session then return end
+    local vw, vh = capSize(geo)
     if not same then
-        self.cdp:send("Emulation.setDeviceMetricsOverride", { width = geo.vw, height = geo.vh, deviceScaleFactor = 1,
-            mobile = false, screenWidth = geo.vw, screenHeight = geo.vh }, nil, self.session)
+        self.cdp:send("Emulation.setDeviceMetricsOverride", { width = vw, height = vh, deviceScaleFactor = 1,
+            mobile = false, screenWidth = vw, screenHeight = vh }, nil, self.session)
     end
     local lay
     if geo.rot == 90 or geo.rot == 270 then
-        lay = { vw = geo.vw, vh = geo.vh, cw = geo.cw, ch = geo.ch, sx = geo.vh / geo.cw, sy = geo.vw / geo.ch, rot = geo.rot, filter = geo.filter, cal = geo.cal }
+        lay = { vw = vw, vh = vh, cw = geo.cw, ch = geo.ch, sx = vh / geo.cw, sy = vw / geo.ch, rot = geo.rot, filter = geo.filter, cal = geo.cal }
     else
-        lay = { vw = geo.vw, vh = geo.vh, cw = geo.cw, ch = geo.ch, sx = geo.vw / geo.cw, sy = geo.vh / geo.ch, rot = 0, filter = geo.filter, cal = geo.cal }
+        lay = { vw = vw, vh = vh, cw = geo.cw, ch = geo.ch, sx = vw / geo.cw, sy = vh / geo.ch, rot = 0, filter = geo.filter, cal = geo.cal }
     end
     if self.state == "ready" or self.state == "loading" then
         self:eval("window.kt && kt.layout(" .. rapidjson.encode(lay) .. ")")
@@ -701,7 +711,7 @@ function S:startScreencast(quality, restart)
     self.sc_quality = quality or 70
     self.frame = nil
     self.cdp:send("Page.startScreencast", { format = "jpeg", quality = self.sc_quality,
-        maxWidth = self.geo.vw, maxHeight = self.geo.vh, everyNthFrame = 1 }, nil, self.session)
+        maxWidth = (capSize(self.geo)), maxHeight = select(2, capSize(self.geo)), everyNthFrame = 1 }, nil, self.session)
     self.screencasting = true
 end
 function S:stopScreencast()

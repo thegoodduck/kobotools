@@ -1425,6 +1425,14 @@ function App.openSettings()
             { icon = "◐", icon_bg = RED, text = "Refresh mode: " .. mode.name, sub = mode.about, fn = function() App.chooseMode() end },
             { icon = "◑", icon_bg = K.C.purple or K.C.blue, text = "Colour calibration", sub = "Saturation, contrast, gamma, warmth, tint, hue; tap Tune in the player to adjust live", fn = function() App.tune(nil) end },
             { icon = "Q", icon_bg = K.C.blue, text = "Video quality: " .. qn, sub = "Lower = smoother on the Kobo's CPU (decoding is software)", fn = function() App.chooseQuality() end },
+            { icon = "▤", icon_bg = K.C.green or K.C.blue, text = "Capture size: " .. ({ auto = "Automatic", half = "Half (fastest)", full = "Full" })[s:get("capture", "auto")],
+              sub = "Half: Chromium draws a quarter of the pixels, frames are scaled up here. Same detail up to 360p, more fps", fn = function()
+                local keys = { "auto", "half", "full" }
+                K.choose("Capture size", { "Automatic (half, full for 480p)", "Half (fastest)", "Full (sharpest at 480p)" }, function(i)
+                    s:set("capture", keys[i]); s:flush()
+                    if App.player and App.player.visible then App.player:applyCapture() end
+                    App.refreshTop()
+                end) end },
             { icon = "▣", icon_bg = K.C.brown, text = "Codec: " .. (s:get("codec", "h264") == "h264" and "H.264 (fastest decoding)" or "Automatic (VP9/AV1)"),
               sub = "H.264 needs the least CPU; switch to Automatic if a video won't play", fn = function()
                 local c = s:get("codec", "h264") == "h264" and "auto" or "h264"
@@ -1495,10 +1503,18 @@ function App.chooseMode(cb)
         App.refreshTop()
     end)
 end
+-- Fraction of the panel size Chromium renders the video at (see ktyt_player capSize).
+function App.captureScale()
+    local c = App.store:get("capture", "auto")
+    if c == "full" then return 1 end
+    if c == "half" then return 0.5 end
+    return App.store:get("quality", "small") == "large" and 1 or 0.5
+end
 function App.chooseQuality(cb)
     local keys = { "tiny", "small", "medium", "large" }
     K.choose("Video quality", { "144p (lightest, blurriest)", "240p (recommended)", "360p", "480p (heavy for the Kobo)" }, function(i)
         App.store:set("quality", keys[i]); App.store:flush()
+        if App.player and App.player.visible and App.player.item then App.player:applyCapture() end -- auto capture follows quality
         if cb then cb(keys[i]) end
         App.refreshTop()
     end)
@@ -1677,6 +1693,7 @@ function PlayerView:init()
     self.visible = false
     self.engine = E.new()
     self.decoder = E.newDecoder()
+    self.upscaler = E.newDecoder() -- its own buffer pool (see E.upscale)
     self.since_hq = 0
 end
 function PlayerView:getSize() return Geom:new{ w = self.W, h = self.H } end
@@ -1699,6 +1716,7 @@ function PlayerView:geometry()
     local st = App.awbStrength(mode)
     if not self.awb or self.awb.strength ~= st then self.awb = AWB.new(st) end
     g.filter, g.cal, g.calsig = App.calibFilter(mode, self.awb:gains())
+    g.cap = App.captureScale()
     return g
 end
 
@@ -1738,6 +1756,12 @@ function PlayerView:open(it, list, idx)
     App.schedule(0.05)
 end
 
+function PlayerView:applyCapture()
+    self.geo = self:geometry()
+    App.session:applyGeometry(self.geo, true)
+    App.session:startScreencast(self:mode().jpeg, true)
+end
+
 function PlayerView:videoRect() local g = self.geo; return g.x, g.y, g.vw, g.vh end
 
 function PlayerView:close()
@@ -1749,6 +1773,7 @@ function PlayerView:close()
     UIManager:close(self)
     self:dropFrame()
     self.engine:dropShown()
+    self.upscaler:free()
     self.decoder:free() -- give the frame buffers back while browsing (Chromium needs the RAM)
     App.browser:refresh("full")
 end
@@ -1774,6 +1799,11 @@ function PlayerView:frameTick()
         local x, y, w, h = self:videoRect()
         local t_dec = E.now()
         local ok, img = pcall(self.decoder.decode, self.decoder, data, not mode.grey, self.frame_bb)
+        if ok and img and (img:getWidth() < w - 8 or img:getHeight() < h - 8) then
+            -- reduced-size capture: back up to the video rectangle
+            local ok2, up = pcall(E.upscale, img, w, h, self.upscaler, self.frame_bb)
+            if ok2 then img = up else ok, img = false, up end
+        end
         if ok and img then
             -- timing stats (logged every 60 frames; shown in the player's status line)
             local st2 = self.perf or { n = 0, dec = 0, pres = 0 }
@@ -1818,7 +1848,7 @@ function PlayerView:frameTick()
                 logger.info(string.format("kt_youtube awb: gains %.3f %.3f %.3f (frame %.0f %.0f %.0f)", gn[1], gn[2], gn[3], lm[1], lm[2], lm[3]))
                 S:setCal(App.calTable(mode, gn))
             end
-            if self.frame_bb and not self.decoder:owns(self.frame_bb) then self.frame_bb:free() end
+            if self.frame_bb and not self.decoder:owns(self.frame_bb) and not self.upscaler:owns(self.frame_bb) then self.frame_bb:free() end
             self.frame_bb = img
             self.frame_off = { ox, oy }
             self.paused_hq = false
@@ -1869,14 +1899,18 @@ function PlayerView:onStatus(st)
     else
         self.stall_t = nil -- only 20 s of *continuous* buffering counts (paused / ended / cued reset it)
     end
-    local recoverable = (st.e == 5) or stalled
+    -- YouTube also cuts a stream by reporting "ended" (state 0) long before the end: that is not the
+    -- end of the video, it is the same cutoff (seen on the device: "stream ended" at ~90 s)
+    local premature = st.s == 0 and st.d and st.d > 15 and (self.good_t or 0) < st.d - 8
+    local recoverable = (st.e == 5) or stalled or premature
     if recoverable and (self.recover_n or 0) < 3 and not self.recovering then
         self.recover_n = (self.recover_n or 0) + 1
         self.recovering = true
         self.stall_t = nil
         local at = math.max(0, math.floor((self.good_t or st.t or 0) - 1))
         self.recover_at = at
-        logger.warn("kt_youtube: stream broke (e=" .. tostring(st.e) .. ", stalled=" .. tostring(stalled) .. ") at", at, "try", self.recover_n)
+        logger.warn("kt_youtube: stream broke (e=" .. tostring(st.e) .. ", stalled=" .. tostring(stalled)
+            .. ", premature_end=" .. tostring(premature) .. ") at", at, "of", st.d, "try", self.recover_n)
         K.info("Stream interrupted, reconnecting… (" .. self.recover_n .. "/3)", 2)
         local id, n = self.item.id, self.recover_n
         UIManager:scheduleIn(1, function()
