@@ -300,6 +300,17 @@ function S:followedArtists()
     if not c then return nil, t end
     return t and t.artists and t.artists.items or {}
 end
+-- saved albums: is this one in the library, save / remove it
+function S:albumSaved(id)
+    local c, t = self:call("GET", "/me/albums/contains", { ids = id })
+    if not c then return nil, t end
+    return type(t) == "table" and t[1] == true
+end
+function S:saveAlbum(id, on)
+    local c, t, code = self:call(on and "PUT" or "DELETE", "/me/albums", { ids = id })
+    if not c and code == 403 then return nil, "Saving albums needs a new permission: log out of Spotify (⋯ menu) and log in again once." end
+    return c, t
+end
 function S:me() local c, t = self:call("GET", "/me"); if not c then return nil, t end; return t end
 
 return A

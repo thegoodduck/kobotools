@@ -386,7 +386,22 @@ return function(on_close)
         NetworkMgr:runWhenOnline(function()
             local items = {
                 { text = "▶  Play album", callback = function() playNow(function() return api:play({ context_uri = a.uri }) end) end },
+                { text = "⤮  Shuffle album", callback = function()
+                    playNow(function() api:shuffle(true); return api:play({ context_uri = a.uri }) end) end },
             }
+            -- in your library or not: one tap to change it
+            local saved = a.id and api:albumSaved(a.id)
+            if a.id and saved ~= nil then
+                items[#items + 1] = { text = saved and "♥  In your albums · tap to remove" or "♡  Save to your albums", callback = function()
+                    NetworkMgr:runWhenOnline(function()
+                        local ok, err = api:saveAlbum(a.id, not saved)
+                        if not ok then return K.info(tostring(err), 6) end
+                        saved = not saved
+                        K.info(saved and "♥  Saved to your albums." or "Removed from your albums.", 2)
+                        closeMenus()
+                    end)
+                end }
+            end
             for i, t in ipairs(a.id and api:albumTracks(a.id) or {}) do
                 if type(t) == "table" and t.uri then
                     items[#items + 1] = { text = i .. ".  " .. tostring(t.name), hold_callback = queueHold(t), callback = function()
