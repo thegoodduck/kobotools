@@ -537,8 +537,35 @@ end
 
 -- Full-screen list. o = { title, items, on_close, per_page, font_size, multiline }
 -- Items: { text=, mandatory=, callback=, hold_callback= }
-function K.menu(o)
+-- A Menu whose multi-line rows are never shorter than a normal row: KOReader sizes each row of a
+-- multi-line menu to its text, so a one-line item became a thin strip, too small to tap.
+local KMenu
+local function kmenuClass()
+    if KMenu then return KMenu end
     local Menu = require("ui/widget/menu")
+    KMenu = Menu:extend{}
+    function KMenu:setupItemHeights()
+        Menu.setupItemHeights(self)
+        if #self.item_table == 0 then return end
+        local minh = math.floor(self.available_height / math.max(1, self.perpage or 10))
+        local pages, items, h = {}, {}, 0
+        for i, item in ipairs(self.item_table) do
+            item.height = math.max(item.height or 0, minh)
+            if #items > 0 and h + item.height > self.available_height then
+                pages[#pages + 1] = items
+                items, h = {}, 0
+            end
+            items[#items + 1] = i
+            h = h + item.height
+        end
+        pages[#pages + 1] = items
+        self.page_items = pages
+    end
+    return KMenu
+end
+
+function K.menu(o)
+    local Menu = o.multiline and kmenuClass() or require("ui/widget/menu")
     local m = Menu:new{
         title = o.title, item_table = o.items or {},
         width = Screen:getWidth(), height = Screen:getHeight(),
