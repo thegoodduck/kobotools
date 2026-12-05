@@ -734,4 +734,5 @@ return {
     { name = "untangle", label = "Untangle", desc = "Move the points until no two lines cross", cat = "Games" },
     { name = "seahaven", label = "Seahaven Towers", desc = "Ten columns built down in suit, four free cells", cat = "Games" },
     { name = "flowergarden", label = "Flower Garden", desc = "Six beds built down in any suit and a 16-card bouquet to play from", cat = "Games" },
+    { name = "seega", label = "Seega", desc = "Egyptian board game: place pieces two at a time, then step and trap enemy pieces", cat = "Games" },
 }
