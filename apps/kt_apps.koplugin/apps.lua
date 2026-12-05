@@ -745,4 +745,5 @@ return {
     { name = "bigtwo", label = "Big Two", desc = "Chinese climbing card game: beat the table with singles, pairs, threes or poker hands; vs 3 CPUs", cat = "Games" },
     { name = "sueca", label = "Sueca", desc = "Portuguese partnership card game: you and North vs two CPUs; trumps, follow suit, 120 points", cat = "Games" },
     { name = "cassino", label = "Cassino", desc = "Classic fishing card game: take cards that add up to yours, build or trail; vs the computer to 21", cat = "Games" },
+    { name = "codeword", label = "Codeword", desc = "A crossword with no clues: every letter is a number; crack the code from a few given letters", cat = "Games" },
 }
