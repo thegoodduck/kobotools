@@ -17,7 +17,7 @@ _G.KT_APPS.hebcal = function(on_close)
             local today = K.today()
             for _, it in ipairs(a.items) do if (it.date or ""):sub(1, 10) >= today then items[#items + 1] = it end end
             page = 1
-            G.set((b and b.hebrew and (b.hebrew .. " · ") or "") .. (b and b.hd and (b.hd .. " " .. (b.hm or "") .. " " .. (b.hy or "")) or "")); G.redraw(true)
+            G.set((b and b.hd and (b.hd .. " " .. (b.hm or "") .. " " .. (b.hy or "")) or "") .. (b and b.hebrew and ("  ·  " .. b.hebrew) or "")); G.redraw(true)
         end)
     end
     local function paint(bb, x, y, w, h)
