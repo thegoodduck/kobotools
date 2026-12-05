@@ -252,8 +252,11 @@ local function compute(key, v)
         end
         return 0
     elseif key == "large" then
-        if (cnt[1] + cnt[2] + cnt[3] + cnt[4] + cnt[5] == 5) or (cnt[2] + cnt[3] + cnt[4] + cnt[5] + cnt[6] == 5) then
-            return 40
+        -- five different faces in a row: 1-2-3-4-5 or 2-3-4-5-6
+        for s = 1, 2 do
+            local ok = true
+            for f = s, s + 4 do if cnt[f] ~= 1 then ok = false end end
+            if ok then return 40 end
         end
         return 0
     elseif key == "yahtzee" then
@@ -323,6 +326,20 @@ _G.KT_APPS.yahtzee = function(on_close)
         games = st:readSetting("games") or 0
     end
     resetGame()
+    -- resume an unfinished game
+    local sv = st and st:readSetting("game")
+    if type(sv) == "table" and type(sv.vals) == "table" and #sv.vals == 5 and type(sv.scores) == "table" then
+        for i = 1, 5 do vals[i] = tonumber(sv.vals[i]) or 0; held[i] = sv.held and sv.held[i] == true or false end
+        rolls_left, turn, rolled, scores = tonumber(sv.rolls_left) or 3, tonumber(sv.turn) or 1, sv.rolled == true, sv.scores
+    end
+    local function saveGame()
+        if not st then return end
+        pcall(function()
+            if over then st:delSetting("game")
+            else st:saveSetting("game", { vals = vals, held = held, rolls_left = rolls_left, turn = turn, rolled = rolled, scores = scores }) end
+            st:flush()
+        end)
+    end
 
     local function updateStatus()
         local t = totals()
@@ -334,6 +351,7 @@ _G.KT_APPS.yahtzee = function(on_close)
         else
             status.set(string.format("Turn %d/%d   Rolls left %d   Score %d", turn, TURNS, rolls_left, t))
         end
+        saveGame()
         local label = over and "Roll" or string.format("Roll (%d)", rolls_left)
         K.setBtn(rollBtn, label, (not over) and rolls_left > 0)
     end

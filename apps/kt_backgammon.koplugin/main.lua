@@ -14,6 +14,16 @@ _G.KT_APPS.backgammon = function(on_close)
         pts[1], pts[12], pts[17], pts[19] = -2, -5, -3, -5
         bar, off = { 0, 0 }, { 0, 0 } -- [1] white, [2] red
         dice, turn, sel, msg = {}, 1, nil, "Roll to start"
+        st:delSetting("game"); st:flush()
+    end
+    -- the game in progress is saved after every move, so closing the app loses nothing
+    local function save() st:saveSetting("game", { pts = pts, bar = bar, off = off, dice = dice, turn = turn }); st:flush() end
+    local function restore()
+        local g = st:readSetting("game")
+        if type(g) ~= "table" or type(g.pts) ~= "table" or #g.pts ~= 24 then return false end
+        pts, bar, off, dice, turn = g.pts, g.bar or { 0, 0 }, g.off or { 0, 0 }, g.dice or {}, g.turn == -1 and -1 or 1
+        sel, msg = nil, #dice > 0 and "Game resumed — your move" or "Game resumed — roll"
+        return true
     end
     local function sideIdx(s) return s == 1 and 1 or 2 end
     local function own(s, i) return s == 1 and i or 25 - i end -- side's own index -> board index
@@ -82,7 +92,7 @@ _G.KT_APPS.backgammon = function(on_close)
         end
         dice = {}
         msg = "Computer moved (" .. table.concat(log, ", ") .. ") — your roll"
-        if not checkWin() then turn = 1 end
+        if not checkWin() then turn = 1; save() end
         G.redraw()
     end
     local function endTurnIfDone()
@@ -90,7 +100,7 @@ _G.KT_APPS.backgammon = function(on_close)
             if #dice > 0 then msg = "No legal moves left" end
             dice = {}
             if checkWin() then G.redraw(true) return end
-            turn = -1
+            turn = -1; save()
             G.redraw()
             require("ui/uimanager"):scheduleIn(1.2, cpuTurn)
         end
@@ -154,23 +164,24 @@ _G.KT_APPS.backgammon = function(on_close)
             for _, d in ipairs(dice) do
                 if target and dest(1, sel, d) == target then
                     apply(1, sel, target); useDie(d); sel = nil; msg = nil
-                    G.redraw(); endTurnIfDone(); return
+                    save(); G.redraw(); endTurnIfDone(); return
                 end
             end
         end
         if hit == 25 and bar[1] > 0 then sel = 25 elseif hit >= 1 and hit <= 24 and pts[hit] > 0 then sel = hit else sel = nil end
         G.redraw()
     end
-    setup()
+    if not restore() then setup() end
     G = K.game{ title = "Backgammon", color = K.C.brown, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "Roll", bg = K.C.lbrown, callback = function()
             if turn ~= 1 or #dice > 0 then return end
-            roll(); msg = "Tap a white checker, then a highlighted point"
-            if not anyMove(1) then msg = "Rolled " .. table.concat(dice, ", ") .. " — no moves"; G.redraw(); dice = {}; turn = -1; require("ui/uimanager"):scheduleIn(1.5, cpuTurn); return end
+            roll(); msg = "Tap a white checker, then a highlighted point"; save()
+            if not anyMove(1) then msg = "Rolled " .. table.concat(dice, ", ") .. " — no moves"; G.redraw(); dice = {}; turn = -1; save(); require("ui/uimanager"):scheduleIn(1.5, cpuTurn); return end
             G.redraw() end },
           { text = "New game", callback = function() setup(); G.redraw(true) end },
           { text = "Rules", callback = function() K.viewer("Backgammon", "You are white, moving from point 24 down to 1 and bearing off from your home (1–6). Roll, then move one checker per die (doubles give four moves). You can't land on a point holding two or more red checkers; landing on a single red checker hits it to the bar. Checkers on the bar must re-enter first. Once all 15 are home, bear them off with exact (or higher, from the back) rolls. First to bear off all wins.") end } } } }
     G.set(string.format("Wins %d – losses %d", stats.w, stats.l)); G.show()
+    if turn == -1 then require("ui/uimanager"):scheduleIn(1.2, cpuTurn) end
 end
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 return WidgetContainer:extend{ name = "kt_backgammon", is_doc_only = false }

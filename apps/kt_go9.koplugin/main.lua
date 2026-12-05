@@ -82,6 +82,16 @@ _G.KT_APPS.go9 = function(on_close)
     local function status()
         local s1, s2 = score()
         G.set(string.format("%s to play   captures ⚫%d ⚪%d   area ⚫%d ⚪%.1f", turn == 1 and "Black" or "White", caps[1], caps[2], s1, s2))
+        -- every status update saves the game (with the last few undo steps), so it survives closing the app
+        local h = {}
+        for i = math.max(1, #hist - 9), #hist do h[#h + 1] = hist[i] end
+        st:saveSetting("game", { b = b, turn = turn, ko = ko, passes = passes, caps = caps, hist = h }); st:flush()
+    end
+    local function restore()
+        local g = st:readSetting("game")
+        if type(g) ~= "table" or type(g.b) ~= "table" or #g.b ~= N then return false end
+        b, turn, ko, passes, caps, hist = g.b, g.turn == 2 and 2 or 1, g.ko, g.passes or 0, g.caps or { 0, 0 }, g.hist or {}
+        return true
     end
     local function cpuMove()
         local best, bs = nil, -1e9
@@ -128,7 +138,7 @@ _G.KT_APPS.go9 = function(on_close)
             if vsCpu then require("ui/uimanager"):scheduleIn(0.6, function() cpuMove(); status(); G.redraw() end) end
         else G.set("Illegal move (occupied, suicide or ko)") end
     end
-    setup()
+    if not restore() then setup() end
     G = K.game{ title = "Go 9×9", color = K.C.brown, square = true, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "Pass", callback = function()
             passes = passes + 1; turn = 3 - turn
@@ -144,6 +154,7 @@ _G.KT_APPS.go9 = function(on_close)
             vsCpu = not vsCpu; st:saveSetting("cpu", vsCpu); st:flush()
             G.buttons[1][4]:setText(vsCpu and "vs CPU" or "2 players", G.buttons[1][4].width); setup(); status(); G.redraw(true) end } } } }
     status(); G.show()
+    if vsCpu and turn == 2 then require("ui/uimanager"):scheduleIn(0.6, function() cpuMove(); status(); G.redraw() end) end
 end
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 return WidgetContainer:extend{ name = "kt_go9", is_doc_only = false }
