@@ -57,7 +57,10 @@ _G.KT_APPS.picslide = function(on_close)
             end
         end
     end
-    local function tap(tx, ty)
+    local U = K.undo(function() return { tiles = tiles, blank = blank, moves = moves } end, 300,
+        function(t) tiles, blank, moves = t.tiles, t.blank, t.moves end)
+    local tap
+    tap = U.wrap(function(tx, ty)
         if won then return end
         local gr = K.grid(G.bw, G.bh, N, N)
         local r, c = gr.hit(tx, ty)
@@ -75,11 +78,15 @@ _G.KT_APPS.picslide = function(on_close)
         else return end
         if solved() then won = true; level = level + 1; st:saveSetting("level", level); st:flush(); level = level - 1 end
         status(); G.redraw(won)
-    end
+    end)
     setup()
     G = K.game{ title = "Picture Slide", color = K.C.teal, paint = paint, tap = tap, square = true, on_close = on_close, rows = {
-        { { text = "Next ▶", callback = function() if won then level = level + 1 end setup(); status(); G.redraw(true) end },
-          { text = "Reshuffle", callback = function() setup(); status(); G.redraw(true) end },
+        { { text = "Next ▶", callback = function() if won then level = level + 1 end setup(); U.reset(); status(); G.redraw(true) end },
+          { text = "↶ Undo", callback = function()
+              if won then return end
+              if U.pop() then status() else G.set("Nothing to undo") end
+              G.redraw() end },
+          { text = "Reshuffle", callback = function() setup(); U.reset(); status(); G.redraw(true) end },
           { text = "Rules", callback = function() K.viewer("Picture Slide", "Slide tiles into the dark gap to rebuild the picture. Tap any tile in the gap's row or column to slide the whole line. The little numbers show each tile's home order. Grids grow every two levels, up to 6×6.") end } } } }
     status(); G.show()
 end
