@@ -193,6 +193,7 @@ function SZ:shuffle()
     end
     self.t = t
     self.moves = 0
+    self.hist = {}
     if self:solved() then self:shuffle() return end
     self:save()
 end
@@ -206,6 +207,8 @@ function SZ:tapCell(cx, cy)   -- 0-based col,row
     local bx, by = (blank - 1) % n, math.floor((blank - 1) / n)
     if cx ~= bx and cy ~= by then return end
     if cx == bx and cy == by then return end
+    local before = {}
+    for i = 1, n * n do before[i] = self.t[i] end
     -- slide the chain between tapped tile and blank
     local dx = (cx == bx) and 0 or ((bx > cx) and 1 or -1)
     local dy = (cy == by) and 0 or ((by > cy) and 1 or -1)
@@ -217,6 +220,9 @@ function SZ:tapCell(cx, cy)   -- 0-based col,row
     end
     self.t[cy * n + cx + 1] = 0
     self.moves = self.moves + 1
+    self.hist = self.hist or {}
+    self.hist[#self.hist + 1] = { t = before, moves = self.moves - 1 }
+    if #self.hist > 300 then table.remove(self.hist, 1) end
     local won = self:solved()
     if won then
         local b = self.best[tostring(n)]
@@ -274,6 +280,12 @@ function SZ:drawGame(bb)
     end)
     self:bottomBar(bb, {
         { "New Game", function() self:shuffle(); self.newbest = false; self:refresh("full") end },
+        { "Undo", function()
+            local h = self.hist and table.remove(self.hist)
+            if not h or self:solved() then return end
+            self.t, self.moves = h.t, h.moves
+            self:save(); self:refresh("ui")
+        end },
         { "Exit", function() self:close() end },
     }, 110)
 end
