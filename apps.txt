@@ -704,3 +704,4 @@ makruk|Makruk|Thai chess: short-stepping Met and Khon, pawns on the third row th
 briscola|Briscola|Italian trick-taking for two: no need to follow suit, trumps win, aces and threes are worth the most|Games|2026-12-05
 aquapuzzle|Aquarium Puzzle|Fill the tanks with water so every row and column holds the given number of water squares|Games|2026-12-05
 thermometers|Thermometers|Fill thermometers from the bulb up, without gaps, to match the number of filled squares in every row and column|Games|2026-12-05
+tablut|Tablut|Lapland Viking chess on 9×9: the Swedes run their king to the edge, the Muscovites try to trap him; AI or 2 players|Games|2026-12-05
