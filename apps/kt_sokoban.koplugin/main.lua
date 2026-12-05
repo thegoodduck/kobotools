@@ -266,7 +266,26 @@ function Soko:onInit()
     self.set = ktSettings("sokoban")
     self.solved = self.set:readSetting("solved") or {}
     self.menu = false
+    local g = self.set:readSetting("game") -- the level in progress: replay its moves
     self:load(tonumber(self.set:readSetting("level")) or 1)
+    if type(g) == "table" and g.lv == self.lv and type(g.path) == "string" then
+        local D = { u = "up", d = "down", l = "left", r = "right" }
+        self.replaying = true -- (no file write per replayed move)
+        for ch in g.path:gmatch(".") do if not D[ch] or not self:step(D[ch]) then break end end
+        self.replaying = false
+        self.resumed = #self.hist > 0
+        self:keepPath()
+    end
+end
+
+-- the moves made in this level, one letter each (state.lua "game"; gone once solved or restarted)
+function Soko:keepPath()
+    if self.replaying then return end
+    local t = {}
+    for i, h in ipairs(self.hist) do t[i] = h.dir:sub(1, 1) end
+    if self.won or #t == 0 then self.set:delSetting("game")
+    else self.set:saveSetting("game", { lv = self.lv, path = table.concat(t) }) end
+    self.set:flush()
 end
 
 function Soko:save()
@@ -313,6 +332,7 @@ function Soko:load(n)
     self.moves, self.pushes = 0, 0
     self.won = false
     self.menu = false
+    self.set:delSetting("game") -- a fresh start of a level
     self:save()
 end
 
@@ -349,6 +369,7 @@ function Soko:step(dir)
         if not prev or self.moves < prev then self.solved[self.lv] = self.moves end
         self:save()
     end
+    self:keepPath()
     return true
 end
 
@@ -367,6 +388,7 @@ function Soko:undo()
     self.pl = from
     self.moves = self.moves - 1
     self.won = false
+    self:keepPath()
 end
 
 function Soko:solvedCount()
