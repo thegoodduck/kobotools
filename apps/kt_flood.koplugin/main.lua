@@ -79,6 +79,12 @@ _G.KT_APPS.flood = function(on_close)
     local colorRow = {}
     for i = 1, 6 do colorRow[i] = { text = " ", bg = palette[i], callback = function() if i <= NC then pick(i) end end } end
     G = K.game{
+        keep = { app = "flood",
+            get = function() if won ~= nil then return nil end return { g = grid, s = start, m = moves, lv = level } end,
+            set = function(t)
+                if t.lv ~= level or type(t.g) ~= "table" or #t.g ~= N * N or type(t.s) ~= "table" or #t.s ~= N * N then return false end
+                grid, start, moves, hist, won = t.g, t.s, tonumber(t.m) or 0, {}, nil
+            end },
         title = "Flood It", color = K.C.teal, square = true, paint = paint, tap = tap, on_close = on_close,
         rows = {
             colorRow,

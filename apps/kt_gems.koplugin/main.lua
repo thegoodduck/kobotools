@@ -111,7 +111,10 @@ _G.KT_APPS.gems = function(on_close)
         status(); G.redraw()
     end
     seed = K.seed(); setup()
-    G = K.game{ title = "Gem Swap", color = K.C.pink, square = true, paint = paint, tap = tap, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "gems",
+        get = function() if score >= target or moves <= 0 then return nil end return { g = g, sc = score, mv = moves, lv = level, seed = seed } end,
+        set = function(t) if t.lv ~= level or type(t.g) ~= "table" or #t.g ~= N then return false end for r = 1, N do if type(t.g[r]) ~= "table" or #t.g[r] ~= N then return false end end g, score, moves, sel = t.g, tonumber(t.sc) or 0, tonumber(t.mv) or 1, nil if t.seed then seed = t.seed end end },
+        title = "Gem Swap", color = K.C.pink, square = true, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "Next ▶", callback = function() if score >= target then level = level + 1 end seed = K.seed(); setup(); status(); G.redraw(true) end },
           { text = "Retry", callback = function() K.seed(seed); setup(); status(); G.redraw(true) end },
           { text = "Hint", callback = function()

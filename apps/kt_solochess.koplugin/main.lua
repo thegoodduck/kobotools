@@ -103,7 +103,10 @@ _G.KT_APPS.solochess = function(on_close)
         status(); G.redraw(left() == 1)
     end
     setup()
-    G = K.game{ title = "Solo Chess", color = K.C.green, paint = paint, tap = tap, square = true, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "solochess",
+        get = function() if left() <= 1 then return nil end local function flat(b) local f = {} for r = 1, N do for c = 1, N do f[(r - 1) * N + c] = b[r][c] or "" end end return f end return { b = flat(board), s = flat(start), lv = level } end,
+        set = function(t) if t.lv ~= level or type(t.b) ~= "table" or #t.b ~= N * N or type(t.s) ~= "table" or #t.s ~= N * N then return false end local function grid(f) local b = {} for r = 1, N do b[r] = {} for c = 1, N do local p = f[(r - 1) * N + c] if p ~= "" then if not GLYPH[p] then error("bad piece") end b[r][c] = p end end end return b end board, start, sel, hist = grid(t.b), grid(t.s), nil, {} end },
+        title = "Solo Chess", color = K.C.green, paint = paint, tap = tap, square = true, on_close = on_close, rows = {
         { { text = "Undo", callback = function() if #hist > 0 then board = table.remove(hist); sel = nil; status(); G.redraw() end end },
           { text = "Restart", callback = function() board = copyB(start); hist = {}; sel = nil; status(); G.redraw() end },
           { text = "Next ▶", callback = function() if left() == 1 then level = level + 1 end setup(); status(); G.redraw(true) end },

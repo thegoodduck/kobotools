@@ -109,7 +109,10 @@ _G.KT_APPS.quarto = function(on_close)
         end
     end
     setup()
-    G = K.game{ title = "Quarto", color = K.C.brown, paint = paint, tap = tap, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "quarto",
+        get = function() if phase == "over" then return nil end if turn ~= 1 then return false end local b = {} for i = 1, 16 do b[i] = board[i] or -1 end return { b = b, a = avail, g = given, p = phase } end,
+        set = function(t) if type(t.b) ~= "table" or #t.b ~= 16 or type(t.a) ~= "table" or (t.p ~= "give" and t.p ~= "place") or (t.p == "place" and type(t.g) ~= "number") then return false end board = {} for i = 1, 16 do if t.b[i] >= 0 then board[i] = t.b[i] end end avail, given, phase, turn = t.a, t.g, t.p, 1 end },
+        title = "Quarto", color = K.C.brown, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "New game", callback = function() setup(); status(); G.redraw(true) end },
           { text = "Rules", callback = function() K.viewer("Quarto", "16 pieces differ in four traits: big/small, orange/navy, round/square, solid/hollow. You choose which piece your opponent must place. Get four in a row (row, column or diagonal) that share at least one trait to win. Start: give the computer a piece from the tray.") end } } } }
     status(); G.show()
