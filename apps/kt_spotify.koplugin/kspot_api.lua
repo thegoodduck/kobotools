@@ -204,7 +204,12 @@ function S:call(method, path, query, json_body)
 end
 
 -- ------------------------------------------------------------------ player shortcuts
-function S:state() local c, t = self:call("GET", "/me/player", { additional_types = "track,episode" }); if c == 204 then return {} end; return t, c == nil and t or nil end
+function S:state()
+    local c, t = self:call("GET", "/me/player", { additional_types = "track,episode" })
+    if not c then return nil, t end      -- t is the error message
+    if c == 204 or type(t) ~= "table" then return {} end -- 204: nothing playing anywhere
+    return t
+end
 function S:play(body, device) return self:call("PUT", "/me/player/play", device and { device_id = device } or nil, body) end
 function S:pause() return self:call("PUT", "/me/player/pause") end
 function S:next() return self:call("POST", "/me/player/next") end

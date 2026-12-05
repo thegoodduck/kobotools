@@ -75,11 +75,20 @@ _G.KT_APPS.spotify = function(on_close)
         if ok and bb then cover.bb = bb end
     end
 
+    local showPlayer, showSetup -- defined below
     -- one round trip to Spotify; errors go to the status line, never thrown
     local function refreshState(after)
         NetworkMgr:runWhenOnline(function()
             local t, err = api:state()
-            if closed then return end
+            if closed or not G or G.kind ~= "player" then return end -- player no longer on screen
+            if not t and not api:loggedIn() and G and not setup then
+                -- refresh token revoked/expired: straight back to the phone setup
+                local old = G
+                G = nil
+                UIManager:close(old.root)
+                K.info(tostring(err or "Spotify login expired.") .. "\nLog in again from your phone.", 4)
+                return showSetup()
+            end
             if t then st = t; msg = nil; pcall(loadCover) else msg = err end
             if G then G.set(msg or (st.device and ("on " .. st.device.name .. (st.device.volume_percent and ("  ·  vol " .. st.device.volume_percent .. "%") or "")) or "Nothing playing")); G.redraw() end
             if after then after() end
@@ -98,7 +107,7 @@ _G.KT_APPS.spotify = function(on_close)
 
     -- periodic refresh while open: every 5 s (progress bar, track changes from other devices)
     local function tick()
-        if closed or not G then return end
+        if closed or not G or G.kind ~= "player" then return end -- stops with the player screen
         if os.time() >= poll_at then poll_at = os.time() + 5; refreshState() end
         UIManager:scheduleIn(5, tick)
     end
@@ -147,7 +156,6 @@ _G.KT_APPS.spotify = function(on_close)
     end
 
     -- ---------------------------------------------------------------- player screen
-    local showPlayer, showSetup
     function showPlayer()
         stopSetup()
         local function volume(d)
@@ -157,10 +165,10 @@ _G.KT_APPS.spotify = function(on_close)
         G = K.game{
             title = "Spotify", color = GREEN, on_close = quit,
             rows = {
-                { { text = "⏮", callback = function() act(function() return api:prev() end) end },
+                { { text = "◀◀", callback = function() act(function() return api:prev() end) end },
                   { text = "▶ / ❚❚", callback = function()
                       act(function() if st.is_playing then return api:pause() end return api:play() end) end },
-                  { text = "⏭", callback = function() act(function() return api:next() end) end } },
+                  { text = "▶▶", callback = function() act(function() return api:next() end) end } },
                 { { text = "Vol −", callback = function() volume(-10) end },
                   { text = "Vol +", callback = function() volume(10) end },
                   { text = "Shuffle", callback = function() act(function() return api:shuffle(not st.shuffle_state) end) end },
@@ -220,6 +228,7 @@ _G.KT_APPS.spotify = function(on_close)
                 end
             end,
         }
+        G.kind = "player"
         G.show()
         G.set("Loading…")
         poll_at = 0
@@ -254,8 +263,8 @@ _G.KT_APPS.spotify = function(on_close)
                     return
                 end
                 yy = yy + K.drawWrapped(bb, "1. Put your phone on the same Wi-Fi.  2. Scan this code (or type the address) and follow the page.", 26, x + pad, yy, w - 2 * pad, K.DARK) + 24
-                local ok, qr = pcall(function() return require("ffi/qrencode").qrcode(url) end)
-                if ok and qr then
+                local ok, made, qr = pcall(function() return require("ffi/qrencode").qrcode(url) end) -- returns true, matrix
+                if ok and made and type(qr) == "table" then
                     local n = #qr
                     local m = math.floor(math.min(w - 2 * pad, h - (yy - y) - 140) * 0.8 / n)
                     local qx = x + math.floor((w - m * n) / 2)

@@ -1588,8 +1588,8 @@ function App.paintAccount(br, bb, v, x, y, w, h)
         K.rrect(bb, bx, yy, bw, math.floor(140 * u), LIGHT, 20)
         K.drawText(bb, f.user_code or "", math.floor(82 * u), bx, yy, bw, math.floor(140 * u), BLACK, true)
         yy = yy + math.floor(164 * u)
-        local ok, qr = pcall(function() return require("ffi/qrencode").qrcode(f.verification_url or "https://www.google.com/device") end)
-        if ok and qr then
+        local ok, made, qr = pcall(function() return require("ffi/qrencode").qrcode(f.verification_url or "https://www.google.com/device") end) -- returns true, matrix
+        if ok and made and type(qr) == "table" then
             local n = #qr
             local size = math.floor(300 * u)
             local m = math.floor(size / n)
