@@ -122,6 +122,8 @@ _G.KT_APPS.gallery = function(on_close)
         self:update()
     end
     function Viewer:scheduleNext()
+        -- a slideshow runs untouched: keep AutoSuspend from sleeping the Kobo mid-show
+        if not self.awake then self.awake = true; pcall(function() require("ktkit").keepAwake(true) end) end
         self._tick = function()
             if not self.slideshow then return end
             local n = self._images_list_nb
@@ -138,6 +140,7 @@ _G.KT_APPS.gallery = function(on_close)
         self.slideshow = false
         if self._tick then UIManager:unschedule(self._tick) end
         self._tick = nil
+        if self.awake then self.awake = false; pcall(function() require("ktkit").keepAwake(false) end) end
     end
     function Viewer:onCloseWidget()
         self:stopSlideshow()

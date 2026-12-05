@@ -18,7 +18,7 @@ _G.KT_APPS.photoframe = function(on_close)
         list = d
         K.shuffle(list)
         build()
-        K.imageViewer{ title = "Photo Frame", color = K.C.teal, bg = K.WHITE, on_close = on_close, sources = sources }
+        K.imageViewer{ title = "Photo Frame", color = K.C.teal, bg = K.WHITE, on_close = on_close, sources = sources, auto = 300 }
     end)
 end
 local WidgetContainer = require("ui/widget/container/widgetcontainer")

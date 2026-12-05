@@ -1289,18 +1289,47 @@ function K.imageViewer(o)
             G.set(src[1]); G.redraw(true)
         end)
     end
-    G = K.game{ title = o.title, color = o.color, on_close = o.on_close, on_exit = free,
+    -- o.auto = seconds: a photo-frame style auto-advance, cycled from its button (off / 1 / 5 / 15 min);
+    -- keeps the Kobo awake while on (nobody taps a photo frame)
+    local AUTO = { 0, 60, 300, 900 }
+    local auto, auto_task = o.auto, nil
+    local function autoLabel() return (auto and auto > 0) and ("Auto " .. math.floor(auto / 60) .. "m") or "Auto off" end
+    local function setAuto(v)
+        local was = auto_task ~= nil
+        if auto_task then UIManager:unschedule(auto_task); auto_task = nil end
+        auto = v
+        if auto and auto > 0 then
+            auto_task = function()
+                idx = idx % #o.sources + 1; load()
+                UIManager:scheduleIn(auto, auto_task)
+            end
+            UIManager:scheduleIn(auto, auto_task)
+            if not was then K.keepAwake(true) end
+        elseif was then K.keepAwake(false) end
+        if G and G.buttons and G.buttons[1] and G.buttons[1][5] then pcall(K.setBtn, G.buttons[1][5], autoLabel()) end
+    end
+    local row = { { text = "◀", callback = function() idx = (idx - 2) % #o.sources + 1; load() end },
+            { text = "Refresh", callback = load },
+            { text = "▶", callback = function() idx = idx % #o.sources + 1; load() end },
+            { text = "Choose…", callback = function() local n = {} for i, s in ipairs(o.sources) do n[i] = s[1] end K.choose(o.title, n, function(i) idx = i; load() end) end } }
+    if o.auto then
+        row[#row + 1] = { text = autoLabel(), callback = function()
+            local k = 1
+            for i, v in ipairs(AUTO) do if v == (auto or 0) then k = i end end
+            setAuto(AUTO[k % #AUTO + 1])
+            K.info(auto > 0 and ("Next photo every " .. math.floor(auto / 60) .. " min.") or "Auto-advance off.", 2)
+        end }
+    end
+    G = K.game{ title = o.title, color = o.color, on_close = o.on_close, on_exit = function() setAuto(0); free() end,
         paint = function(bb, x, y, w, h)
             K.fill(bb, x, y, w, IH, o.bg or K.BLACK)
             if img then bb:blitFrom(img, x + math.floor((w - img:getWidth()) / 2), y + math.floor((IH - img:getHeight()) / 2), 0, 0, img:getWidth(), img:getHeight()) end
             K.drawWrapped(bb, caption, 24, x + 10, y + IH + 10, w - 20, K.DARK, false, 1.2)
         end,
-        rows = { { { text = "◀", callback = function() idx = (idx - 2) % #o.sources + 1; load() end },
-            { text = "Refresh", callback = load },
-            { text = "▶", callback = function() idx = idx % #o.sources + 1; load() end },
-            { text = "Choose…", callback = function() local n = {} for i, s in ipairs(o.sources) do n[i] = s[1] end K.choose(o.title, n, function(i) idx = i; load() end) end } } } }
+        rows = { row } }
     G.set(o.sources[1][1]); G.show()
     load()
+    if o.auto then setAuto(o.auto) end
     return G
 end
 
