@@ -718,4 +718,5 @@ return {
     { name = "janggi", label = "Janggi", desc = "Korean chess: palace diagonals, striding elephants, jumping cannons; vs computer or 2 players", cat = "Games" },
     { name = "doppelblock", label = "Doppelblock", desc = "Shade two squares per row and column; clues are the sums between them", cat = "Games" },
     { name = "microbes", label = "Microbes", desc = "Grow next door or jump two; landing converts enemy cells around you. AI or 2 players", cat = "Games" },
+    { name = "simplesimon", label = "Simple Simon", desc = "Open spider patience: ten columns, build down by rank, clear K-A suits", cat = "Games" },
 }
