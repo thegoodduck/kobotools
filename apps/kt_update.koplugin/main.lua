@@ -58,7 +58,7 @@ _G.KT_APPS.update = function(on_close)
             { Authorization = "Bearer " .. cc.token })
     end
 
-    local menu, plan, install
+    local menu, plan, install, ghItems
     local link_st = LuaSettings:open(KT.dataDir("link") .. "/state.lua")
     local function linkItem()
         local on = link_st:readSetting("enabled") ~= false
@@ -114,6 +114,7 @@ _G.KT_APPS.update = function(on_close)
                 end
             end
             items[#items + 1] = { text = "Check again", callback = check }
+            for _, it in ipairs(ghItems()) do items[#items + 1] = it end
             items[#items + 1] = linkItem()
             K.refill(menu, "Updates", items)
         end)
@@ -155,12 +156,180 @@ _G.KT_APPS.update = function(on_close)
         end)
     end
 
-    menu = K.menu{ title = "Updates", items = {
-        { text = "Check for updates", callback = check },
-        { text = "Last install: " .. (st:readSetting("last") or "never") },
-        linkItem(),
-    }, on_close = on_close }
-    UIManager:scheduleIn(0.5, check)
+    -- ---------------------------------------------------------------- update from GitHub (no PC)
+    -- Downloads the repository's tarball over Wi-Fi (public repo, or private with a read-only token), unpacks it in /tmp and
+    -- installs every app file and the launcher list that differs, with the same checks as above
+    -- (only our own plugin folders, write to .ktnew then rename).
+    local function ghRepo() return st:readSetting("gh_repo") or "thegoodduck/kobotools" end
+    local function ghRef() return st:readSetting("gh_ref") or "master" end
+    local GH_TMP = "/tmp/kt-ghupdate"
+
+    local function ghToken() local t = st:readSetting("gh_token"); return t and t ~= "" and t or nil end
+
+    -- One GET. With path: body to that file; without: body dropped. Returns code, headers or nil, err.
+    local function get(url, path, headers)
+        local ok, code, hdrs = pcall(function()
+            local http = url:match("^http://") and require("socket.http") or require("ssl.https")
+            local ltn12 = require("ltn12")
+            local socketutil = require("socketutil")
+            local f
+            if path then f = io.open(path, "wb"); if not f then error("can't write " .. path) end end
+            local h = { ["User-Agent"] = "kobotools-update", ["Accept-Encoding"] = "identity" }
+            for k, v in pairs(headers or {}) do h[k] = v end
+            socketutil:set_timeout(20, 300)
+            local r, c, rh = http.request{ url = url, method = "GET", headers = h, redirect = false,
+                sink = f and ltn12.sink.file(f) or ltn12.sink.null() }
+            socketutil:reset_timeout()
+            if r == nil then error("network error: " .. tostring(c)) end
+            return c, rh
+        end)
+        if not ok then pcall(function() require("socketutil"):reset_timeout() end); return nil, (tostring(code):gsub("^[^\n]-%.lua:%d+: ", "")) end
+        return code, hdrs
+    end
+
+    -- Downloads the tarball to path; true or an error message.
+    -- Public repo: codeload directly. With a token (private repo): the API answers with a short-lived
+    -- codeload address (302), fetched without the token.
+    local function download(url, path)
+        local tok = ghToken()
+        if tok and not st:readSetting("gh_url") then
+            local c, h = get("https://api.github.com/repos/" .. ghRepo() .. "/tarball/" .. ghRef(), nil,
+                { Authorization = "Bearer " .. tok, Accept = "application/vnd.github+json" })
+            if not c then return h end
+            if c == 401 then return "GitHub refused the token (401): it may have expired. Set a new one." end
+            if c == 404 then return "not found: check the branch \"" .. ghRef() .. "\" and that the token can read " .. ghRepo() .. "." end
+            local loc = type(h) == "table" and (h.location or h.Location)
+            if not loc or (c ~= 302 and c ~= 301 and c ~= 307) then return "GitHub answered HTTP " .. tostring(c) end
+            url = loc
+        end
+        local c, err
+        for _ = 1, 4 do -- follow a few redirects (mirrors, renamed repositories)
+            c, err = get(url, path)
+            if not c then return err end
+            local loc = (c == 301 or c == 302 or c == 307 or c == 308) and type(err) == "table" and (err.location or err.Location)
+            if not loc then break end
+            url = loc
+        end
+        if c == 404 then
+            return tok and ("not found (HTTP 404) for branch \"" .. ghRef() .. "\".")
+                or ("not found: the repository is private (or the branch \"" .. ghRef() .. "\" doesn't exist). Make it public on GitHub, or set a GitHub token below.")
+        end
+        if c ~= 200 then return "HTTP " .. tostring(c) end
+        return true
+    end
+
+    -- every file under dir (relative paths)
+    local function walk(dir, rel, out)
+        for name in lfs.dir(dir) do
+            if name ~= "." and name ~= ".." then
+                local p, r = dir .. "/" .. name, rel and (rel .. "/" .. name) or name
+                local mode = lfs.attributes(p, "mode")
+                if mode == "directory" then walk(p, r, out) elseif mode == "file" then out[#out + 1] = r end
+            end
+        end
+        return out
+    end
+
+    local function ghUpdate()
+        -- gh_url (optional, for a mirror): any http(s) address of a .tar.gz of the repository
+        local url = st:readSetting("gh_url") or ("https://codeload.github.com/" .. ghRepo() .. "/tar.gz/" .. ghRef())
+        K.work("Downloading " .. ghRepo() .. " (" .. ghRef() .. ")…", function()
+            os.execute("rm -rf " .. GH_TMP .. " && mkdir -p " .. GH_TMP)
+            local res = download(url, GH_TMP .. "/src.tgz")
+            if res ~= true then return nil, res end
+            os.execute("cd " .. GH_TMP .. " && tar xzf src.tgz && rm -f src.tgz")
+            local top
+            for name in lfs.dir(GH_TMP) do
+                if name ~= "." and name ~= ".." and lfs.attributes(GH_TMP .. "/" .. name, "mode") == "directory" then top = GH_TMP .. "/" .. name end
+            end
+            if not top or lfs.attributes(top .. "/apps", "mode") ~= "directory" then
+                os.execute("rm -rf " .. GH_TMP)
+                return nil, "could not unpack the download (or it isn't kobotools)"
+            end
+            -- what would change
+            local todo = {}
+            local function consider(src, dev)
+                local lp = safe(dev) and local_path(dev)
+                if not lp then return end
+                local f = io.open(src, "rb"); if not f then return end
+                local data = f:read("*a"); f:close()
+                local sum = sha2.sha1(data)
+                if localSha(lp) ~= sum then todo[#todo + 1] = { path = lp, data = data, sha1 = sum, dev = dev } end
+            end
+            for name in lfs.dir(top .. "/apps") do
+                if name:match("^kt_[a-z0-9]+%.koplugin$") then
+                    for _, r in ipairs(walk(top .. "/apps/" .. name, nil, {})) do consider(top .. "/apps/" .. name .. "/" .. r, "plugins/" .. name .. "/" .. r) end
+                end
+            end
+            consider(top .. "/apps.txt", "kobotools/apps.txt")
+            -- install
+            local done, failed, apps = 0, {}, {}
+            for _, t in ipairs(todo) do
+                util.makePath((t.path:match("^(.*)/[^/]*$")))
+                local tmp = t.path .. ".ktnew"
+                local f = io.open(tmp, "wb")
+                local okw = f and f:write(t.data)
+                if f then f:close() end
+                if okw and os.rename(tmp, t.path) then
+                    local a = lfs.attributes(t.path)
+                    hashes[t.path] = { size = a and a.size, mod = a and a.modification, sha1 = t.sha1 }
+                    done = done + 1
+                    apps[appName(t.dev)] = true
+                else
+                    os.remove(tmp); failed[#failed + 1] = t.dev
+                end
+            end
+            os.execute("rm -rf " .. GH_TMP)
+            st:saveSetting("hashes", hashes); st:saveSetting("last", os.date("%Y-%m-%d %H:%M") .. " (GitHub " .. ghRef() .. ")"); st:flush()
+            os.execute("sync")
+            local names = {}
+            for a in pairs(apps) do names[#names + 1] = a end
+            table.sort(names)
+            return { done = done, failed = failed, names = names }
+        end, function(r, err)
+            if not r then return K.info("Update from GitHub failed: " .. tostring(err), 8) end
+            local msg
+            if r.done == 0 and #r.failed == 0 then msg = "Everything is already up to date with " .. ghRepo() .. " (" .. ghRef() .. ")."
+            else
+                msg = string.format("Installed %d file%s", r.done, r.done == 1 and "" or "s")
+                    .. (#r.names > 0 and (" in: " .. table.concat(r.names, ", ", 1, math.min(#r.names, 40)) .. (#r.names > 40 and " …" or "")) or "") .. "."
+                if #r.failed > 0 then msg = msg .. "\n\nFailed (" .. #r.failed .. "):\n" .. table.concat(r.failed, "\n", 1, math.min(#r.failed, 12)) end
+                msg = msg .. "\n\nClose Updates to go back to the launcher: new apps appear there, and every app starts with its new version."
+            end
+            K.viewer("Updates", msg)
+        end)
+    end
+    ghItems = function()
+        return {
+            { text = "⇩ Update from GitHub: " .. ghRepo() .. " @ " .. ghRef(), callback = function()
+                K.confirm("Download " .. ghRepo() .. " (" .. ghRef() .. ", about 2 MB) and install every changed app?", ghUpdate)
+            end },
+            { text = "GitHub branch: " .. ghRef() .. "  (tap to change)", callback = function()
+                K.input("GitHub branch or tag", "master", function(t)
+                    t = tostring(t or ""):gsub("%s", "")
+                    if t == "" or not t:match("^[%w%._/%-]+$") or t:find("%.%.") then return K.info("That isn't a branch name.") end
+                    st:saveSetting("gh_ref", t); st:flush()
+                    K.info("Branch set to " .. t .. ". Reopen Updates to see it in the menu.", 3)
+                end, ghRef())
+            end },
+            { text = "GitHub token (private repo only): " .. (ghToken() and "set" or "not set"), callback = function()
+                K.input("GitHub token (read-only, Contents: read). Empty = none", "", function(t)
+                    t = tostring(t or ""):gsub("%s", "")
+                    if t ~= "" and not t:match("^[%w_]+$") then return K.info("That doesn't look like a GitHub token.") end
+                    if t ~= "" then st:saveSetting("gh_token", t) else st:delSetting("gh_token") end; st:flush()
+                    K.info(t ~= "" and "Token saved on this Kobo. Reopen Updates." or "Token removed.", 3)
+                end)
+            end },
+        }
+    end
+
+    local items = ghItems()
+    table.insert(items, { text = "Check the PC for updates (cc-bridge)", callback = check })
+    table.insert(items, { text = "Last install: " .. (st:readSetting("last") or "never") })
+    table.insert(items, linkItem())
+    menu = K.menu{ title = "Updates", items = items, on_close = on_close }
+    -- only ask the PC on its own if a PC is set up; otherwise GitHub is the way
+    if bridge() then UIManager:scheduleIn(0.5, check) end
 end
 
 return WidgetContainer:extend{ name = "kt_update", is_doc_only = false }
