@@ -692,4 +692,5 @@ return {
     { name = "xiangqi", label = "Xiangqi", desc = "Chinese chess: generals in palaces, cannons that jump to capture, a river across the board. AI or 2 players", cat = "Games" },
     { name = "shogi", label = "Shogi", desc = "Japanese chess: captured pieces change sides and drop back in, promotion near the far side. AI or 2 players", cat = "Games" },
     { name = "ohhell", label = "Oh Hell", desc = "Bid exactly how many tricks you will take against three computer players. Hands shrink to one card and grow back", cat = "Games" },
+    { name = "baghchal", label = "Bagh-Chal", desc = "Tigers and goats from Nepal: 4 tigers hunt by jumping, 20 goats try to hem them in. AI or 2 players", cat = "Games" },
 }
