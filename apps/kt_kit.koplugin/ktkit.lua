@@ -778,6 +778,50 @@ function K.copy(t)
     for k, v in pairs(t) do c[k] = K.copy(v) end
     return c
 end
+-- deep equality of plain Lua values (tables compared by contents)
+function K.same(a, b)
+    if a == b then return true end
+    if type(a) ~= "table" or type(b) ~= "table" then return false end
+    for k, v in pairs(a) do if not K.same(v, b[k]) then return false end end
+    for k in pairs(b) do if a[k] == nil then return false end end
+    return true
+end
+
+-- ---------------------------------------------------------------- undo for puzzles
+-- local U = K.undo(function() return { grid, marks } end)   -- the game's state tables (current ones)
+-- tap = U.wrap(tap); Clear = U.wrap(clear)   -- records the state before fn if fn changed it
+-- U.pop() -> true after restoring the previous state in place (same tables, so the game's closures see it)
+-- A new level that builds new tables makes the old history stale: pop() then drops it and returns false.
+function K.undo(live, max)
+    local U, stack = {}, {}
+    local function ids() local t = live(); local out = {} for i, v in ipairs(t) do out[i] = v end return out end
+    function U.wrap(fn)
+        return function(...)
+            local before, who = K.copy(live()), ids()
+            local r = { fn(...) }
+            if not K.same(before, live()) then
+                stack[#stack + 1] = { snap = before, ids = who }
+                if #stack > (max or 300) then table.remove(stack, 1) end
+            end
+            return unpack(r)
+        end
+    end
+    function U.pop()
+        local e = table.remove(stack)
+        if not e then return false end
+        local cur = live()
+        for i, t in ipairs(cur) do if e.ids[i] ~= t then stack = {} return false end end
+        for i, t in ipairs(cur) do
+            for k in pairs(t) do t[k] = nil end
+            for k, v in pairs(e.snap[i]) do t[k] = K.copy(v) end
+        end
+        return true
+    end
+    function U.reset() stack = {} end
+    function U.count() return #stack end
+    return U
+end
+
 function K.seed() math.randomseed(os.time() + math.floor(os.clock() * 1000)) end
 -- English word list (SCOWL, see WORDS_LICENSE.txt): lowercase a-z, 3-8 letters.
 -- K.words() -> { set = {word=true}, list = {...}, byLen = {[n] = {...}} }, loaded once.
@@ -1007,7 +1051,8 @@ end
 
 -- ---------------------------------------------------------------- drawing canvas
 -- RGB canvas widget with stroke callbacks.
--- cb = { start(x, y), move(x0, y0, x1, y1) -> optional dirty {x,y,w,h}, finish(), tap(x, y) }
+-- cb = { start(x, y), move(x0, y0, x1, y1) -> optional dirty {x,y,w,h}, finish(), tap(x, y), undo = steps }
+-- With cb.undo, pad:undo() steps back one stroke/tap/clear (pad:snapshot() before other canvas changes).
 -- pad.canvas is the Blitbuffer; pad.root must be set to the shown top widget for partial refreshes.
 function K.drawpad(w, h, bg, cb)
     local canvas = Blitbuffer.new(w, h, Blitbuffer.TYPE_BBRGB32)
@@ -1027,6 +1072,20 @@ function K.drawpad(w, h, bg, cb)
         PadHold = { GestureRange:new{ ges = "hold", range = rng } },
     }
     local last
+    -- optional undo (cb.undo = how many steps): the canvas is copied before each stroke/tap and clear
+    local hist = {}
+    function b:snapshot()
+        if not cb.undo or not canvas then return end
+        hist[#hist + 1] = canvas:copy()
+        if #hist > cb.undo then hist[1]:free(); table.remove(hist, 1) end
+    end
+    function b:undo()
+        local c = table.remove(hist)
+        if not c or not canvas then return false end
+        canvas:blitFrom(c, 0, 0, 0, 0, w, h); c:free()
+        return true
+    end
+    function b:canUndo() return #hist > 0 end
     local function rel(p) return K.clamp(p.x - b.dimen.x, 0, w - 1), K.clamp(p.y - b.dimen.y, 0, h - 1) end
     function b:dirty(x, y, ww, hh)
         if not self.root then return end
@@ -1038,6 +1097,7 @@ function K.drawpad(w, h, bg, cb)
     function b:onPadTouch(_, ges)
         local x, y = rel(ges.pos)
         last = { x, y }
+        self:snapshot()
         local r = safe(cb.start, x, y)
         if type(r) == "table" then self:dirty(r[1], r[2], r[3], r[4]) end
         return true
@@ -1068,7 +1128,7 @@ function K.drawpad(w, h, bg, cb)
         bb:blitFrom(canvas, x, y, 0, 0, w, h)
         if cb.overlay then pcall(cb.overlay, bb, x, y) end
     end
-    function b:clear(c) canvas:paintRectRGB32(0, 0, w, h, (c or bg or WHITE):getColorRGB32()) end
+    function b:clear(c) self:snapshot(); canvas:paintRectRGB32(0, 0, w, h, (c or bg or WHITE):getColorRGB32()) end
     function b:save(app, prefix)
         local dir = K.dataDir(app)
         local path = dir .. "/" .. (prefix or app) .. "-" .. os.date("%Y%m%d-%H%M%S") .. ".png"
@@ -1076,7 +1136,11 @@ function K.drawpad(w, h, bg, cb)
         if ok then K.info("Saved:\n" .. path, 4) else K.info("Save failed: " .. tostring(err)) end
         return ok and path
     end
-    function b:onCloseWidget() if canvas then canvas:free(); canvas = nil end end
+    function b:onCloseWidget()
+        for _, c in ipairs(hist) do c:free() end
+        hist = {}
+        if canvas then canvas:free(); canvas = nil end
+    end
     return b
 end
 -- thick colour stroke segment into a bb, returns dirty rect

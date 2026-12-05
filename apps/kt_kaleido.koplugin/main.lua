@@ -20,7 +20,7 @@ _G.KT_APPS.kaleido = function(on_close)
         end
         return pts
     end
-    pad = K.drawpad(S, S, K.WHITE, {
+    pad = K.drawpad(S, S, K.WHITE, { undo = 4,
         move = function(x0, y0, x1, y1)
             local a, b = sym(x0, y0), sym(x1, y1)
             for i = 1, #a do K.stroke(pad.canvas, a[i][1], a[i][2], b[i][1], b[i][2], width, COLS[col]) end
@@ -32,7 +32,7 @@ _G.KT_APPS.kaleido = function(on_close)
     G = K.game{ title = "Kaleidoscope", color = K.C.teal, board_widget = pad, on_close = on_close, rows = {
         { { text = "Colour", callback = function() col = col % #COLS + 1; status() end }, { text = "Pen size", callback = function() width = width == 6 and 12 or (width == 12 and 3 or 6); status() end },
           { text = "6 / 8 / 12", callback = function() folds = folds == 6 and 8 or (folds == 8 and 12 or 6); status() end } },
-        { { text = "Clear", callback = function() pad:clear(); G.redraw(true) end }, { text = "Black bg", callback = function() pad:clear(K.BLACK); G.redraw(true) end },
+        { { text = "Clear", callback = function() pad:clear(); G.redraw(true) end }, { text = "↶ Undo", callback = function() if pad:undo() then G.redraw(true) else G.set("Nothing to undo"); G.redraw() end end }, { text = "Black bg", callback = function() pad:clear(K.BLACK); G.redraw(true) end },
           { text = "Save PNG", callback = function() pad:save("kaleido") end } } } }
     status(); G.show()
 end

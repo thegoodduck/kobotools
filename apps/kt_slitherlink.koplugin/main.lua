@@ -136,12 +136,14 @@ _G.KT_APPS.slitherlink = function(on_close)
         status(); G.redraw(won)
     end
     setup()
-    G = K.game{ title = "Slitherlink", color = K.C.blue, paint = paint, tap = tap, square = true, on_close = on_close, rows = {
-        { { text = "Next ▶", callback = function() if won then level = level + 1 end setup(); status(); G.redraw(true) end },
-          { text = "Clear", callback = function()
+    local U = K.undo(function() return { H, V } end)
+    G = K.game{ title = "Slitherlink", color = K.C.blue, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
+        { { text = "Next ▶", callback = function() U.reset(); if won then level = level + 1 end setup(); status(); G.redraw(true) end },
+          { text = "Clear", callback = U.wrap(function()
               for j = 0, R do for i = 0, C - 1 do H[j][i] = 0 end end
               for j = 0, R - 1 do for i = 0, C do V[j][i] = 0 end end
-              won = false; status(); G.redraw() end },
+              won = false; status(); G.redraw() end) },
+          { text = "↶ Undo", callback = function() if won then G.set("Solved! Tap Next for a new puzzle"); return G.redraw() end if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },
           { text = "Rules", callback = function() K.viewer("Slitherlink", "Connect neighbouring dots with lines to make ONE closed loop that never crosses or branches.\n\nEach number tells how many of the four sides of its square are part of the loop. Squares without a number can have any count.\n\nTap between two dots to draw a line, tap again for a ✕ (no line here), and again to clear.\n\nNumbers turn green when satisfied and red when they have too many lines. The grid grows as you level up.") end } } } }
     status(); G.show()
 end

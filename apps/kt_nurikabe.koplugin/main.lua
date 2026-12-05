@@ -126,9 +126,11 @@ _G.KT_APPS.nurikabe = function(on_close)
         status(); G.redraw(won)
     end
     setup()
-    G = K.game{ title = "Nurikabe", color = K.C.navy, paint = paint, tap = tap, square = true, on_close = on_close, rows = {
-        { { text = "Next ▶", callback = function() if won then level = level + 1 end setup(); status(); G.redraw(true) end },
-          { text = "Clear", callback = function() for r = 1, N do for c = 1, N do s[r][c] = 0 end end won = false; status(); G.redraw() end },
+    local U = K.undo(function() return { s } end)
+    G = K.game{ title = "Nurikabe", color = K.C.navy, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
+        { { text = "Next ▶", callback = function() U.reset(); if won then level = level + 1 end setup(); status(); G.redraw(true) end },
+          { text = "Clear", callback = U.wrap(function() for r = 1, N do for c = 1, N do s[r][c] = 0 end end won = false; status(); G.redraw() end) },
+          { text = "↶ Undo", callback = function() if won then G.set("Solved! Tap Next for a new puzzle"); return G.redraw() end if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },
           { text = "Rules", callback = function() K.viewer("Nurikabe", "Shade squares to make the sea (dark blue). The unshaded squares form islands.\n\n• Each island contains exactly one number, equal to the number of squares in that island.\n• All sea squares connect into one sea.\n• No 2×2 block may be all sea.\n\nTap a square to make it sea, tap again for an island dot (a reminder), and again to clear. Grids grow every two levels.") end } } } }
     status(); G.show()
 end

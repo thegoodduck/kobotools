@@ -20,11 +20,11 @@ _G.KT_APPS.handwriting = function(on_close)
             K.drawTextL(c, SETS[cur], math.floor(lh * 0.42), 20, base - math.floor(lh * 0.62), i == 0 and K.GRAY or K.GRAY_E)
         end
     end
-    pad = K.drawpad(W, H, K.WHITE, { move = function(x0, y0, x1, y1) return K.stroke(pad.canvas, x0, y0, x1, y1, 5, COLS[col]) end })
+    pad = K.drawpad(W, H, K.WHITE, { undo = 4, move = function(x0, y0, x1, y1) return K.stroke(pad.canvas, x0, y0, x1, y1, 5, COLS[col]) end })
     G = K.game{ title = "Handwriting", color = K.C.blue, board_widget = pad, on_close = on_close, rows = {
         { { text = "◀", callback = function() cur = (cur - 2) % #SETS + 1; guides(); G.redraw(true) end }, { text = "▶", callback = function() cur = cur % #SETS + 1; guides(); G.redraw(true) end },
           { text = "Own text…", callback = function() K.input("Practice text", "", function(t) if t ~= "" then SETS[#SETS + 1] = t; cur = #SETS; guides(); G.redraw(true) end end) end } },
-        { { text = "Pen colour", callback = function() col = col % #COLS + 1 end }, { text = "Clear", callback = function() guides(); G.redraw(true) end }, { text = "Save", callback = function() pad:save("handwriting") end } } } }
+        { { text = "Pen colour", callback = function() col = col % #COLS + 1 end }, { text = "Clear", callback = function() pad:snapshot(); guides(); G.redraw(true) end }, { text = "↶ Undo", callback = function() if pad:undo() then G.redraw(true) else G.set("Nothing to undo"); G.redraw() end end }, { text = "Save", callback = function() pad:save("handwriting") end } } } }
     guides(); G.set("Trace the grey letters on the first line, then copy below"); G.show()
 end
 local WidgetContainer = require("ui/widget/container/widgetcontainer")

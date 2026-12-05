@@ -18,7 +18,7 @@ _G.KT_APPS.dotart = function(on_close)
         return { x - size - 40, y - size - 40, 2 * size + 80, 2 * size + 80 }
     end
     local acc = 0
-    pad = K.drawpad(W, H, K.WHITE, {
+    pad = K.drawpad(W, H, K.WHITE, { undo = 4,
         start = function(x, y) return dot(x, y) end,
         move = function(x0, y0, x1, y1)
             acc = acc + math.sqrt((x1 - x0) ^ 2 + (y1 - y0) ^ 2)
@@ -29,7 +29,7 @@ _G.KT_APPS.dotart = function(on_close)
     G = K.game{ title = "Dot Art", color = K.C.pink, board_widget = pad, on_close = on_close, rows = {
         { { text = "Colour", callback = function() col = (col + 1) % (#K.SEQ + 1); status() end }, { text = "Size", callback = function() size = size == 18 and 32 or (size == 32 and 8 or 18); status() end },
           { text = "Spray", callback = function() scatter = not scatter; status() end } },
-        { { text = "Clear", callback = function() pad:clear(); G.redraw(true) end }, { text = "Dark canvas", callback = function() pad:clear(K.C.navy); G.redraw(true) end },
+        { { text = "Clear", callback = function() pad:clear(); G.redraw(true) end }, { text = "↶ Undo", callback = function() if pad:undo() then G.redraw(true) else G.set("Nothing to undo"); G.redraw() end end }, { text = "Dark canvas", callback = function() pad:clear(K.C.navy); G.redraw(true) end },
           { text = "Save PNG", callback = function() pad:save("dotart") end } } } }
     status(); G.show()
 end

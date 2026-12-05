@@ -70,9 +70,11 @@ _G.KT_APPS.shikaku = function(on_close)
         status(); G.redraw(solved())
     end
     setup()
-    G = K.game{ title = "Shikaku", color = K.C.orange, square = true, paint = paint, tap = tap, on_close = on_close, rows = {
-        { { text = "Next ▶", callback = function() if solved() then level = level + 1 end setup(); status(); G.redraw(true) end },
-          { text = "Clear", callback = function() rects, corner = {}, nil; status(); G.redraw() end },
+    local U = K.undo(function() return { rects } end)
+    G = K.game{ title = "Shikaku", color = K.C.orange, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+        { { text = "Next ▶", callback = function() U.reset(); if solved() then level = level + 1 end setup(); status(); G.redraw(true) end },
+          { text = "Clear", callback = U.wrap(function() for i = #rects, 1, -1 do rects[i] = nil end corner = nil; status(); G.redraw() end) },
+          { text = "↶ Undo", callback = function() if U.pop() then corner = nil; status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },
           { text = "Rules", callback = function() K.viewer("Shikaku", "Split the whole grid into rectangles. Each rectangle contains exactly one number, and that number equals its area (cells). Tap one corner then the opposite corner to draw a rectangle; tap a rectangle to remove it.") end } } } }
     status(); G.show()
 end

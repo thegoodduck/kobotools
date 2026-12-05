@@ -93,13 +93,15 @@ _G.KT_APPS.bimaru = function(on_close)
         status(); G.redraw(ok)
     end
     setup()
-    G = K.game{ title = "Bimaru", color = K.C.navy, square = true, paint = paint, tap = tap, on_close = on_close, rows = {
-        { { text = "Next ▶", callback = function() if solved() then level = level + 1 end setup(); status(); G.redraw(true) end },
+    local U = K.undo(function() return { g } end)
+    G = K.game{ title = "Bimaru", color = K.C.navy, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+        { { text = "Next ▶", callback = function() U.reset(); if solved() then level = level + 1 end setup(); status(); G.redraw(true) end },
           { text = "Fill water", callback = function()
             for r = 1, N do local n = 0 for c = 1, N do if g[r][c] == 1 then n = n + 1 end end if n == rc[r] then for c = 1, N do if g[r][c] == 0 then g[r][c] = 2 end end end end
             for c = 1, N do local n = 0 for r = 1, N do if g[r][c] == 1 then n = n + 1 end end if n == cc[c] then for r = 1, N do if g[r][c] == 0 then g[r][c] = 2 end end end end
             status(); G.redraw() end },
-          { text = "Clear", callback = function() for r = 1, N do for c = 1, N do if not hints[r * 100 + c] then g[r][c] = 0 end end end status(); G.redraw() end },
+          { text = "Clear", callback = U.wrap(function() for r = 1, N do for c = 1, N do if not hints[r * 100 + c] then g[r][c] = 0 end end end status(); G.redraw() end) },
+          { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },
           { text = "Rules", callback = function() K.viewer("Bimaru", "A fleet of ships (lengths shown above) hides in the grid. Ships are straight lines, never touching each other, not even diagonally. Numbers give how many ship cells are in each row and column. Black cells are given. Tap: ship → water → empty.") end } } } }
     status(); G.show()
 end

@@ -66,9 +66,11 @@ _G.KT_APPS.sumplete = function(on_close)
         status(); G.redraw(won)
     end
     setup()
-    G = K.game{ title = "Sumplete", color = K.C.teal, paint = paint, tap = tap, square = true, on_close = on_close, rows = {
-        { { text = "Next ▶", callback = function() if won then level = level + 1 end setup(); status(); G.redraw(true) end },
-          { text = "Clear", callback = function() for r = 1, N do for c = 1, N do mark[r][c] = 0 end end won = false; status(); G.redraw() end },
+    local U = K.undo(function() return { mark } end)
+    G = K.game{ title = "Sumplete", color = K.C.teal, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
+        { { text = "Next ▶", callback = function() U.reset(); if won then level = level + 1 end setup(); status(); G.redraw(true) end },
+          { text = "Clear", callback = U.wrap(function() for r = 1, N do for c = 1, N do mark[r][c] = 0 end end won = false; status(); G.redraw() end) },
+          { text = "↶ Undo", callback = function() if won then G.set("Solved! Tap Next for a new puzzle"); return G.redraw() end if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },
           { text = "Rules", callback = function() K.viewer("Sumplete", "Cross out numbers so that the numbers left in each row add up to the target on the right, and each column adds up to the target below.\n\nTap a number once to cross it out (red), again to ring it as definitely kept (green), and a third time to clear it.\n\nTarget borders: green = matched, red = too little left, blue = too much left.\n\nEvery 3 levels the grid grows, up to 7×7.") end } } } }
     status(); G.show()
 end

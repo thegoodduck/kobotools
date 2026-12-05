@@ -119,9 +119,11 @@ _G.KT_APPS.dominosa = function(on_close)
         status(); G.redraw(won)
     end
     setup()
-    G = K.game{ title = "Dominosa", color = K.C.brown, paint = paint, tap = tap, on_close = on_close, rows = {
-        { { text = "Next ▶", callback = function() if won then level = level + 1 end setup(); status(); G.redraw(true) end },
-          { text = "Clear", callback = function() for r = 1, R do pair[r] = {} end sel = nil; won = false; status(); G.redraw() end },
+    local U = K.undo(function() return { pair } end)
+    G = K.game{ title = "Dominosa", color = K.C.brown, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+        { { text = "Next ▶", callback = function() U.reset(); if won then level = level + 1 end setup(); status(); G.redraw(true) end },
+          { text = "Clear", callback = U.wrap(function() for r = 1, R do pair[r] = {} end sel = nil; won = false; status(); G.redraw() end) },
+          { text = "↶ Undo", callback = function() if won then G.set("Solved! Tap Next for a new puzzle"); return G.redraw() end if U.pop() then sel = nil; status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },
           { text = "Rules", callback = function() K.viewer("Dominosa", "A full set of dominoes (0|0 up to the highest number) was laid out to fill the grid, then the outlines were erased. Find where every domino lies.\n\nTap a number, then a neighbouring number, to place a domino. Tap a placed domino to remove it. Each domino in the set appears exactly once; duplicates turn red. The checklist below shows which pairs you've found.") end } } } }
     status(); G.show()
 end

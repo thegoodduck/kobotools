@@ -60,23 +60,25 @@ _G.KT_APPS.numbrix = function(on_close)
             if v then K.drawText(bb, v, math.floor(gr.cell * (v >= 10 and 0.42 or 0.5)), x + ax, y + ay, gr.cell, gr.cell, given[r][c] and K.BLACK or K.C.blue, given[r][c]) end
         end end
     end
+    local U = K.undo(function() return { g } end)
     local function tap(tx, ty)
         local gr = K.grid(G.bw, G.bh, N, N)
         local r, c = gr.hit(tx, ty)
         if not r or given[r][c] then return end
-        K.input("Number for this cell (empty = clear)", "1–" .. N * N, function(t)
+        K.input("Number for this cell (empty = clear)", "1–" .. N * N, U.wrap(function(t)
             local v = tonumber(t)
             g[r][c] = (v and v >= 1 and v <= N * N) and math.floor(v) or nil
             if solved() then level = level + 1; st:saveSetting("level", level); st:flush(); level = level - 1 end
             status(); G.redraw(solved())
-        end, g[r][c] and tostring(g[r][c]) or "", true)
+        end), g[r][c] and tostring(g[r][c]) or "", true)
     end
     setup()
     G = K.game{ title = "Numbrix", color = K.C.teal, square = true, paint = paint, tap = tap, on_close = on_close, rows = {
-        { { text = "Next ▶", callback = function() if solved() then level = level + 1 end K.work("Building puzzle…", setup, function() status(); G.redraw(true) end) end },
+        { { text = "Next ▶", callback = function() U.reset(); if solved() then level = level + 1 end K.work("Building puzzle…", setup, function() status(); G.redraw(true) end) end },
           { text = "Hint", callback = function()
             for r = 1, N do for c = 1, N do if not g[r][c] then g[r][c] = sol[r][c]; given[r][c] = true; status(); G.redraw(); return end end end end },
-          { text = "Clear", callback = function() for r = 1, N do for c = 1, N do if not given[r][c] then g[r][c] = nil end end end status(); G.redraw() end },
+          { text = "Clear", callback = U.wrap(function() for r = 1, N do for c = 1, N do if not given[r][c] then g[r][c] = nil end end end status(); G.redraw() end) },
+          { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },
           { text = "Rules", callback = function() K.viewer("Numbrix", "Fill the grid with 1…N² so that consecutive numbers are in cells that touch horizontally or vertically (not diagonally). Some numbers are given.") end } } } }
     status(); G.show()
 end

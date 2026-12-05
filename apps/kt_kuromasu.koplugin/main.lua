@@ -83,9 +83,11 @@ _G.KT_APPS.kuromasu = function(on_close)
         status(); G.redraw(won)
     end
     setup()
-    G = K.game{ title = "Kuromasu", color = K.C.purple, paint = paint, tap = tap, square = true, on_close = on_close, rows = {
-        { { text = "Next ▶", callback = function() if won then level = level + 1 end setup(); status(); G.redraw(true) end },
-          { text = "Clear", callback = function() for r = 1, N do for c = 1, N do s[r][c] = 0 end end won = false; status(); G.redraw() end },
+    local U = K.undo(function() return { s } end)
+    G = K.game{ title = "Kuromasu", color = K.C.purple, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
+        { { text = "Next ▶", callback = function() U.reset(); if won then level = level + 1 end setup(); status(); G.redraw(true) end },
+          { text = "Clear", callback = U.wrap(function() for r = 1, N do for c = 1, N do s[r][c] = 0 end end won = false; status(); G.redraw() end) },
+          { text = "↶ Undo", callback = function() if won then G.set("Solved! Tap Next for a new puzzle"); return G.redraw() end if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },
           { text = "Rules", callback = function() K.viewer("Kuromasu", "Blacken some squares so that:\n\n• Each number equals how many white squares it can see in its row and column, counting itself, until a black square or the edge blocks the view.\n• Black squares never touch side by side.\n• All white squares stay connected.\n• Numbered squares stay white.\n\nNumber colours: green = exactly right, red = sees too few, yellow = too many.") end } } } }
     status(); G.show()
 end

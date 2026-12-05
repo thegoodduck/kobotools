@@ -55,9 +55,11 @@ _G.KT_APPS.kakurasu = function(on_close)
         status(); G.redraw(solved())
     end
     setup()
-    G = K.game{ title = "Kakurasu", color = K.C.blue, square = true, paint = paint, tap = tap, on_close = on_close, rows = {
-        { { text = "Next ▶", callback = function() if solved() then level = level + 1 end setup(); status(); G.redraw(true) end },
-          { text = "Clear", callback = function() for r = 1, N do for c = 1, N do g[r][c] = 0 end end status(); G.redraw() end },
+    local U = K.undo(function() return { g } end)
+    G = K.game{ title = "Kakurasu", color = K.C.blue, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+        { { text = "Next ▶", callback = function() U.reset(); if solved() then level = level + 1 end setup(); status(); G.redraw(true) end },
+          { text = "Clear", callback = U.wrap(function() for r = 1, N do for c = 1, N do g[r][c] = 0 end end status(); G.redraw() end) },
+          { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },
           { text = "Level…", callback = function() K.input("Level 1–20", "", function(t) level = K.clamp(tonumber(t) or level, 1, 20); st:saveSetting("level", level); st:flush(); setup(); status(); G.redraw(true) end, tostring(level), true) end },
           { text = "Rules", callback = function() K.viewer("Kakurasu", "Shade cells (blue). A shaded cell in column c adds c to its row's total; a shaded cell in row r adds r to its column's total (indices shown in grey). Make every row total (right) and column total (bottom) match its clue. Clues turn green when satisfied. Tap again to mark a cell as empty (dot).") end } } } }
     status(); G.show()

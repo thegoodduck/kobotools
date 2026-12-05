@@ -14,12 +14,12 @@ _G.KT_APPS.doodle = function(on_close)
     local col, width = 1, 5
     local COLS = { K.BLACK, K.C.red, K.C.orange, K.C.yellow, K.C.green, K.C.blue, K.C.purple, K.C.brown, K.C.pink }
     local G, pad
-    pad = K.drawpad(W, H, K.WHITE, { move = function(x0, y0, x1, y1) return K.stroke(pad.canvas, x0, y0, x1, y1, width, COLS[col]) end })
+    pad = K.drawpad(W, H, K.WHITE, { undo = 4, move = function(x0, y0, x1, y1) return K.stroke(pad.canvas, x0, y0, x1, y1, width, COLS[col]) end })
     G = K.game{ title = "Daily Doodle", color = K.C.orange, board_widget = pad, on_close = on_close, rows = {
         { { text = "Colour", callback = function() col = col % #COLS + 1; G.set("Today: " .. prompt) end }, { text = "Thick/thin", callback = function() width = width == 5 and 12 or (width == 12 and 2 or 5) end },
           { text = "Eraser", callback = function() col = 1; width = 30; COLS[1] = K.WHITE end }, { text = "Pen", callback = function() COLS[1] = K.BLACK; col = 1; width = 5 end } },
         { { text = "Another prompt", callback = function() prompt = PROMPTS[math.random(#PROMPTS)]; G.set("Prompt: " .. prompt) end },
-          { text = "Clear", callback = function() pad:clear(); G.redraw(true) end }, { text = "Save PNG", callback = function() pad:save("doodle", "doodle-" .. prompt:gsub("%W", "_"):sub(1, 20)) end } } } }
+          { text = "Clear", callback = function() pad:clear(); G.redraw(true) end }, { text = "↶ Undo", callback = function() if pad:undo() then G.redraw(true) else G.set("Nothing to undo"); G.redraw() end end }, { text = "Save PNG", callback = function() pad:save("doodle", "doodle-" .. prompt:gsub("%W", "_"):sub(1, 20)) end } } } }
     G.set("Today: " .. prompt); G.show()
 end
 local WidgetContainer = require("ui/widget/container/widgetcontainer")

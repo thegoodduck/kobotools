@@ -83,9 +83,11 @@ _G.KT_APPS.lightup = function(on_close)
         status(); G.redraw(solved())
     end
     setup()
-    G = K.game{ title = "Light Up", color = K.C.yellow, square = true, paint = paint, tap = tap, on_close = on_close, rows = {
-        { { text = "Next ▶", callback = function() if solved() then level = level + 1 end setup(); status(); G.redraw(true) end },
-          { text = "Clear", callback = function() for r = 1, N do bulb[r], mark[r] = {}, {} end status(); G.redraw() end },
+    local U = K.undo(function() return { bulb, mark } end)
+    G = K.game{ title = "Light Up", color = K.C.yellow, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+        { { text = "Next ▶", callback = function() U.reset(); if solved() then level = level + 1 end setup(); status(); G.redraw(true) end },
+          { text = "Clear", callback = U.wrap(function() for r = 1, N do bulb[r], mark[r] = {}, {} end status(); G.redraw() end) },
+          { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },
           { text = "Rules", callback = function() K.viewer("Light Up (Akari)", "Place light bulbs in white cells. A bulb lights its row and column until a black wall. Every white cell must be lit, and no bulb may shine on another bulb. A number on a wall says exactly how many bulbs touch it (up/down/left/right). Tap: bulb → dot (no bulb) → empty.") end } } } }
     status(); G.show()
 end

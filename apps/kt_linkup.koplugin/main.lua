@@ -161,9 +161,11 @@ _G.KT_APPS.linkup = function(on_close)
         status(); G.redraw(won)
     end
     setup(); rebuildOwner()
-    G = K.game{ title = "Link Up", color = K.C.blue, paint = paint, tap = tap, square = true, on_close = on_close, rows = {
-        { { text = "Next ▶", callback = function() if won then level = level + 1 end setup(); rebuildOwner(); status(); G.redraw(true) end },
-          { text = "Clear", callback = function() for col in pairs(paths) do paths[col] = {} end active = nil; won = false; rebuildOwner(); status(); G.redraw() end },
+    local U = K.undo(function() return { paths } end)
+    G = K.game{ title = "Link Up", color = K.C.blue, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
+        { { text = "Next ▶", callback = function() U.reset(); if won then level = level + 1 end setup(); rebuildOwner(); status(); G.redraw(true) end },
+          { text = "Clear", callback = U.wrap(function() for col in pairs(paths) do paths[col] = {} end active = nil; won = false; rebuildOwner(); status(); G.redraw() end) },
+          { text = "↶ Undo", callback = function() if won then G.set("Solved! Tap Next for a new puzzle"); return G.redraw() end if U.pop() then active = nil; rebuildOwner(); status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },
           { text = "Rules", callback = function() K.viewer("Link Up", "Connect each pair of dots of the same colour with a path. Paths go up, down, left and right, can't cross, and together they must fill every square.\n\nTap a dot to start its path, then tap the next squares one at a time. Tapping a square on an existing path cuts it back to there. Drawing through another colour cuts that path.\n\nGrids grow every two levels, up to 9×9.") end } } } }
     status(); G.show()
 end

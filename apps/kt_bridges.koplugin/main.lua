@@ -126,9 +126,11 @@ _G.KT_APPS.bridges = function(on_close)
         status(); G.redraw(solved())
     end
     setup()
-    G = K.game{ title = "Bridges", color = K.C.blue, square = true, paint = paint, tap = tap, on_close = on_close, rows = {
-        { { text = "Next ▶", callback = function() if solved() then level = level + 1 end setup(); status(); G.redraw(true) end },
-          { text = "Clear", callback = function() br = {}; status(); G.redraw() end },
+    local U = K.undo(function() return { br } end)
+    G = K.game{ title = "Bridges", color = K.C.blue, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+        { { text = "Next ▶", callback = function() U.reset(); if solved() then level = level + 1 end setup(); status(); G.redraw(true) end },
+          { text = "Clear", callback = U.wrap(function() for k in pairs(br) do br[k] = nil end status(); G.redraw() end) },
+          { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },
           { text = "Rules", callback = function() K.viewer("Bridges (Hashi)", "Connect the islands with straight horizontal or vertical bridges. Each island's number says how many bridges touch it. Two islands can share at most two bridges, bridges never cross, and all islands must end up connected. Tap between two islands: 1 bridge → 2 → none. Islands turn green when satisfied.") end } } } }
     status(); G.show()
 end

@@ -103,9 +103,11 @@ _G.KT_APPS.tents = function(on_close)
         status(); G.redraw(ok)
     end
     setup()
-    G = K.game{ title = "Tents & Trees", color = K.C.green, square = true, paint = paint, tap = tap, on_close = on_close, rows = {
-        { { text = "Next ▶", callback = function() if check() then level = level + 1 end setup(); status(); G.redraw(true) end },
-          { text = "Clear", callback = function() for r = 1, N do for c = 1, N do g[r][c] = 0 end end status(); G.redraw() end },
+    local U = K.undo(function() return { g } end)
+    G = K.game{ title = "Tents & Trees", color = K.C.green, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+        { { text = "Next ▶", callback = function() U.reset(); if check() then level = level + 1 end setup(); status(); G.redraw(true) end },
+          { text = "Clear", callback = U.wrap(function() for r = 1, N do for c = 1, N do g[r][c] = 0 end end status(); G.redraw() end) },
+          { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },
           { text = "Show tents", callback = function() for r = 1, N do for c = 1, N do g[r][c] = tents[r][c] and 1 or 0 end end status(); G.redraw() end },
           { text = "Rules", callback = function() K.viewer("Tents & Trees", "Each tree needs its own tent directly next to it (not diagonal). Tents never touch each other, not even diagonally. The numbers say how many tents are in each row and column. Tap a cell: tent → grass marker → empty.") end } } } }
     status(); G.show()
