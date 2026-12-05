@@ -17,6 +17,7 @@ _G.KT_APPS.lander = function(on_close)
         if s.over then return end
         thrust = math.min(thrust, s.fuel)
         s.fuel = s.fuel - thrust - math.abs(side or 0)
+        s.last, s.lastSide = thrust, side or 0
         s.vel = s.vel - s.gravity + thrust * 0.5
         s.vx = s.vx + (side or 0) * 1.5
         s.alt = s.alt + s.vel
@@ -38,22 +39,45 @@ _G.KT_APPS.lander = function(on_close)
     end
     local function paint(bb, x, y, w, h)
         K.fill(bb, x, y, w, h, K.C.navy)
-        for i = 1, 40 do K.circle(bb, x + (i * 97) % w, y + (i * 53) % math.floor(h * 0.6), 2, K.WHITE) end
+        -- stars: a fixed pseudo-random scatter (same every redraw, no lattice)
+        local r = 12345
+        for _ = 1, 45 do
+            r = (r * 1103515245 + 12345) % 2147483648; local sx = r % w
+            r = (r * 1103515245 + 12345) % 2147483648; local sy = r % math.floor(h * 0.7)
+            K.circle(bb, x + sx, y + sy, (r % 3 == 0) and 3 or 2, K.WHITE)
+        end
         local gy = y + h - 120
         K.fill(bb, x, gy, w, 120, K.GRAY)
+        for i, c in ipairs({ { 0.12, 50, 14 }, { 0.3, 90, 30 }, { 0.72, 60, 18 }, { 0.9, 34, 62 }, { 0.55, 26, 70 } }) do
+            K.circle(bb, x + math.floor(w * c[1]), gy + c[3] + 20, math.floor(c[2] / 2), i % 2 == 0 and K.DARK or K.LIGHT)
+        end
         local padx = x + w / 2
         K.fill(bb, padx - 70, gy - 10, 140, 12, K.C.yellow)
         local maxAlt = 1000 + level * 150
-        local ly = gy - 40 - math.floor((h - 260) * math.max(0, s.alt) / maxAlt)
-        local lx = padx + s.x * 2
-        K.poly(bb, { lx - 30, ly + 30, lx + 30, ly + 30, lx + 20, ly - 10, lx - 20, ly - 10 }, K.LIGHT)
-        K.circle(bb, lx, ly - 22, 18, K.C.lblue)
-        K.line(bb, lx - 30, ly + 30, lx - 42, ly + 48, 4, K.WHITE); K.line(bb, lx + 30, ly + 30, lx + 42, ly + 48, 4, K.WHITE)
+        local ly = gy - 60 - math.floor((h - 300) * math.max(0, s.alt) / maxAlt)
+        local lx = math.max(x + 60, math.min(x + w - 60, padx + s.x * 2))
+        if not s.over and (s.last or 0) > 0 then
+            -- exhaust flame, longer for harder thrust
+            local fl = 14 + s.last * 6
+            K.poly(bb, { lx - 16, ly + 45, lx + 16, ly + 45, lx, ly + 45 + fl }, K.C.orange)
+            K.poly(bb, { lx - 8, ly + 45, lx + 8, ly + 45, lx, ly + 45 + fl * 0.6 }, K.C.yellow)
+        end
+        if not s.over and (s.lastSide or 0) ~= 0 then
+            local sx = lx - s.lastSide * 52
+            K.poly(bb, { sx, ly + 6, sx, ly + 22, sx - s.lastSide * 26, ly + 14 }, K.C.orange)
+        end
+        K.poly(bb, { lx - 45, ly + 45, lx + 45, ly + 45, lx + 30, ly - 15, lx - 30, ly - 15 }, K.LIGHT)
+        K.circle(bb, lx, ly - 33, 27, K.C.lblue)
+        K.line(bb, lx - 45, ly + 45, lx - 63, ly + 72, 5, K.WHITE); K.line(bb, lx + 45, ly + 45, lx + 63, ly + 72, 5, K.WHITE)
+        if s.over and s.alt <= 0 and s.vel <= -8 then
+            for i = 0, 7 do local a = i * math.pi / 4
+                K.line(bb, lx, ly + 20, lx + math.floor(math.cos(a) * 90), ly + 20 + math.floor(math.sin(a) * 70), 6, K.C.orange) end
+        end
         -- gauges
         K.drawTextL(bb, string.format("Fuel %d", s.fuel), 26, x + 16, y + 16, K.C.yellow, true)
         K.fill(bb, x + 16, y + 52, math.floor(260 * s.fuel / 300), 16, K.C.orange)
         K.drawTextL(bb, string.format("Speed %.1f", s.vel), 26, x + w - 260, y + 16, s.vel < -8 and K.C.red or K.C.lime, true)
-        for i = 1, math.min(5, #s.log) do K.drawTextL(bb, s.log[i], 20, x + 16, y + 90 + (i - 1) * 30, K.LIGHT) end
+        for i = 1, math.min(5, #s.log) do K.drawTextL(bb, s.log[i], 24, x + 16, y + 90 + (i - 1) * 34, K.LIGHT) end
     end
     setup()
     G = K.game{ title = "Lunar Lander", color = K.C.navy, paint = paint, on_close = on_close, rows = {
