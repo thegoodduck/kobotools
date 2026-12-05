@@ -1833,9 +1833,10 @@ function PlayerView:frameTick()
             pf.pres = pf.pres + (E.now() - pf.t_pres)
             pf.n = pf.n + 1
             if pf.n >= 60 then
-                logger.info(string.format("kt_youtube perf: %s %dx%d decode %.1f ms, present %.1f ms, %.2f fps",
-                    mode.key, iw, ih, pf.dec / pf.n * 1000, pf.pres / pf.n * 1000, self.engine:fps()))
+                logger.info(string.format("kt_youtube perf: %s %dx%d decode %.1f ms, present %.1f ms (driver wait %.1f), %.2f fps",
+                    mode.key, iw, ih, pf.dec / pf.n * 1000, pf.pres / pf.n * 1000, (self.engine.sub_wait or 0) / pf.n * 1000, self.engine:fps()))
                 self.perf = nil
+                self.engine.sub_wait = 0
             end
             -- Kaleido drift: non-flashing updates leave residual charge, so colours skew more and more
             -- as frames pass. A periodic flashing colour refresh (GCC16) resets the panel.

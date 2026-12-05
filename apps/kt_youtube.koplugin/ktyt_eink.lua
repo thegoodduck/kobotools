@@ -143,7 +143,7 @@ Engine.__index = Engine
 
 function E.new()
     local e = setmetatable({ markers = {}, last_marker = nil, last_submit = 0, last_present = 0, times = {},
-        frames = 0, mtk = isMTK(), band_i = 0, tiles = nil, layout_key = nil }, Engine)
+        frames = 0, mtk = isMTK(), band_i = 0, tiles = nil, layout_key = nil, unsent = {} }, Engine)
     if e.mtk then
         local ok, data = pcall(ffi.new, "struct hwtcon_update_data")
         if ok then e.data = data else e.mtk = false end
@@ -183,9 +183,13 @@ function Engine:rawSubmit(x, y, w, h, wfm, full, cfa, dmode)
             if self.errors <= 5 then logger.warn("kt_youtube: HWTCON_SEND_UPDATE failed errno", ffi.errno()) end
             return nil
         end
-        -- Like KOReader/Nickel on MTK: wait until the driver has *taken* this update (fast, ~ms) before we
-        -- draw the next frame into the framebuffer, so a band can't pick up half of the following frame.
-        if fb.mech_wait_update_submission then pcall(fb.mech_wait_update_submission, fb, marker) end
+        -- The driver must have *taken* this update before we draw the next frame into the framebuffer
+        -- (or a region could pick up half of the following frame). Waiting right here serialised us with
+        -- the driver's CFA/dither processing once per rectangle (up to 40 per Flow frame); instead the
+        -- marker is queued and flushSub() waits for all of them just before the framebuffer is written
+        -- again, so the next frame's decode overlaps the driver's work. Rectangles of one frame never
+        -- overlap, so they need no wait between them.
+        if fb.mech_wait_update_submission then self.unsent[#self.unsent + 1] = marker end
         return marker
     end
     -- Generic KOReader path (other e-readers, desktop emulator)
@@ -201,6 +205,15 @@ end
 local WFM_TIME = { [W.A2] = 0.13, [W.DU] = 0.27 }
 local function wfmTime(wfm) return WFM_TIME[wfm] or 0.47 end
 
+-- wait until the driver has taken every update sent so far (call before writing Screen.bb again)
+function Engine:flushSub()
+    local u = self.unsent
+    if #u == 0 then return end
+    local t0 = now()
+    for i = 1, #u do pcall(Screen.mech_wait_update_submission, Screen, u[i]); u[i] = nil end
+    self.sub_wait = (self.sub_wait or 0) + (now() - t0)
+end
+
 function Engine:waitMarker(m)
     if self.mtk and m then pcall(Screen.mech_wait_update_complete, Screen, m) end
 end
@@ -208,6 +221,7 @@ end
 -- wait for every outstanding update (pause / layout changes)
 function Engine:waitIdle()
     local t0 = now()
+    self:flushSub()
     for k, m in pairs(self.markers) do self:waitMarker(m); self.markers[k] = nil end
     for _, r in ipairs(self.regions or {}) do r.busy_until = 0 end
     if self.grid then for i = 1, self.grid.nc * self.grid.nr do self.grid.busy[i] = 0 end end
@@ -550,6 +564,7 @@ end
 -- rect = video rectangle; opts.hq: force one full-quality update of everything.
 function Engine:present(img, prev, ox, oy, x, y, w, h, mode, opts)
     opts = opts or {}
+    self:flushSub()
     self:layout(x, y, w, h, mode)
     local t = now()
     local hqw = (mode.color and E.hasColor()) and W.GLRC16 or W.GLR16
