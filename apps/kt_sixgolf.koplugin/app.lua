@@ -294,7 +294,21 @@ return function(on_close)
         end
     end
     newGame()
-    G = K.game{ title = "Six-Card Golf", color = K.rgb(0x2C, 0x6E, 0x3C), paint = paint, tap = tap, on_close = on_close,
+    G = K.game{ keep = { app = "sixgolf",
+            get = function()
+                if closed or phase == "cpu" or phase == "place" or phase == "flip" then return false end
+                if phase == "over" then return nil end
+                return { stock = stock, discard = discard, grid = grid, hole = hole, totals = totals, ender = ender, phase = phase, turns = turns }
+            end,
+            set = function(t)
+                if type(t.grid) ~= "table" or #t.grid ~= 2 or type(t.stock) ~= "table" or type(t.discard) ~= "table" or type(t.totals) ~= "table" then return false end
+                stock, discard, grid, totals = t.stock, t.discard, t.grid, t.totals
+                hole, ender, turns = tonumber(t.hole) or 1, t.ender, tonumber(t.turns) or 0
+                phase = (t.phase == "flip2" or t.phase == "holeover") and t.phase or "pick"
+                turn, drawn, from = 1, nil, nil
+                msg = "Game resumed"
+            end },
+        title = "Six-Card Golf", color = K.rgb(0x2C, 0x6E, 0x3C), paint = paint, tap = tap, on_close = on_close,
         on_exit = function() closed = true end, rows = {
         { { text = "New game", callback = function() newGame(); status(); G.redraw(true) end },
           { text = "Stats", callback = function() K.info(string.format("Games won %d, lost %d, tied %d", stats.won, stats.lost, stats.drawn)) end } } } }
