@@ -731,4 +731,5 @@ return {
     { name = "ecarte", label = "Ecarte", desc = "The 32-card French duel: exchange or play, then take three of five tricks", cat = "Games" },
     { name = "hasami", label = "Hasami Shogi", desc = "The Japanese sandwich game: trap enemy pieces between two of yours", cat = "Games" },
     { name = "sternhalma", label = "Chinese Checkers", desc = "Race ten pegs across the star with steps and chains of jumps", cat = "Games" },
+    { name = "untangle", label = "Untangle", desc = "Move the points until no two lines cross", cat = "Games" },
 }
