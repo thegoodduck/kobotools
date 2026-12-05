@@ -305,24 +305,49 @@ return function(on_close)
     end
     local function pickPlaylist()
         NetworkMgr:runWhenOnline(function()
-            local list, err = api:playlists()
-            if not list then return K.info(err) end
-            local items = {}
-            for _, p in ipairs(list) do
-                if type(p) == "table" and p.uri then
-                    items[#items + 1] = { text = tostring(p.name) .. ((p.tracks and p.tracks.total) and ("  ·  " .. p.tracks.total) or ""),
-                        callback = function() openPlaylist(p) end }
-                end
+            local lists, total, raw = {}, 0, 0
+            local function load()
+                -- page by what Spotify sent (deleted playlists come back as nulls)
+                local list, t = api:playlists(raw)
+                if not list then return nil, t end
+                total = t
+                raw = raw + #list
+                for _, p in ipairs(list) do if type(p) == "table" and p.uri then lists[#lists + 1] = p end end
+                return #list
             end
-            if #items == 0 then return K.info("No playlists on this account.") end
-            menu{ title = "Playlists", items = items }
+            local n, err = load()
+            if not n then return K.info(err) end
+            if #lists == 0 then return K.info("No playlists on this account.") end
+            local m
+            local function build()
+                local items = {}
+                for _, p in ipairs(lists) do
+                    items[#items + 1] = { text = tostring(p.name) .. ((p.tracks and p.tracks.total) and ("  ·  " .. p.tracks.total) or ""),
+                        callback = function() openPlaylist(p) end,
+                        hold_callback = function() playNow(function() return api:play({ context_uri = p.uri }) end) end }
+                end
+                if raw < total then
+                    items[#items + 1] = { text = "More…  (" .. raw .. " of " .. total .. ")", callback = function()
+                        NetworkMgr:runWhenOnline(function()
+                            local first = #lists + 1
+                            local got, e = load()
+                            if not got then return K.info(e) end
+                            if got == 0 then total = raw end
+                            m:switchItemTable(nil, build(), math.min(first, #lists))
+                        end)
+                    end }
+                end
+                return items
+            end
+            menu{ title = "Playlists · " .. total .. " · hold to play", items = build() }
+            m = menus[#menus]
         end)
     end
     -- add the playing song to one of your own (or collaborative) playlists
     local function addToPlaylist(it)
         NetworkMgr:runWhenOnline(function()
             local me = api:me()
-            local list, err = api:playlists()
+            local list, err = api:allPlaylists()
             if not list then return K.info(err) end
             local items = {}
             for _, p in ipairs(list) do

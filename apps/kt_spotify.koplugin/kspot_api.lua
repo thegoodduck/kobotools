@@ -223,7 +223,22 @@ function S:addQueue(uri) return self:call("POST", "/me/player/queue", { uri = ur
 function S:seek(ms) return self:call("PUT", "/me/player/seek", { position_ms = math.max(0, math.floor(ms)) }) end
 function S:devices() local c, t = self:call("GET", "/me/player/devices"); if not c then return nil, t end; return t and t.devices or {} end
 function S:transfer(id, play) return self:call("PUT", "/me/player", nil, { device_ids = { id }, play = play and true or false }) end
-function S:playlists() local c, t = self:call("GET", "/me/playlists", { limit = 50 }); if not c then return nil, t end; return t and t.items or {} end
+-- 50 playlists from offset; also returns the total
+function S:playlists(offset)
+    local c, t = self:call("GET", "/me/playlists", { limit = 50, offset = offset or 0 })
+    if not c then return nil, t end
+    return t and t.items or {}, t and tonumber(t.total) or 0
+end
+-- every playlist (up to 500), for picking one to add a song to
+function S:allPlaylists()
+    local all = {}
+    repeat
+        local list, total = self:playlists(#all)
+        if not list then return nil, total end
+        for _, p in ipairs(list) do all[#all + 1] = p end
+    until #list == 0 or #all >= (total or 0) or #all >= 500
+    return all
+end
 function S:playlistTracks(id)
     local c, t = self:call("GET", "/playlists/" .. urlencode(id) .. "/tracks",
         { limit = 100, fields = "items(track(name,uri,artists(name)))" })
