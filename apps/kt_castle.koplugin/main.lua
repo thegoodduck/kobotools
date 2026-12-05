@@ -37,6 +37,16 @@ _G.KT_APPS.castle = function(on_close)
             for k, c in ipairs(rows[i]) do
                 local cx = left and (rx + (k - 1) * step) or (rx + half - 20 - cardw - (k - 1) * step)
                 K.card(bb, cx, ry + 8, cardw, rh - 16, c.r, c.s, true, sel == i and k == n)
+                if not left and k < n then
+                    -- right-hand rows fan towards the middle, so only each card's right edge shows:
+                    -- give it a second index there (rank over suit), like a real card's other corner
+                    local sw = math.floor(step)
+                    local px = math.max(18, math.min(math.floor(cardw * 0.3), math.floor(sw * 0.7)))
+                    local col = K.suitColor(c.s)
+                    local bx = cx + cardw - sw - 2
+                    K.drawText(bb, ({ "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K" })[c.r], px, bx, ry + 12, sw, px + 4, col, true)
+                    K.drawText(bb, K.SUITS[c.s], px, bx, ry + 14 + px, sw, px + 4, col)
+                end
             end
         end
     end
