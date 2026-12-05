@@ -16,8 +16,24 @@ _G.KT_APPS.foodfacts = function(on_close)
             K.work("Looking up…", function() return K.getJSON("https://world.openfoodfacts.org/api/v2/product/" .. t:gsub("%D", "") .. ".json?fields=" .. FIELDS) end, function(d)
                 if d and d.product then showProduct(d.product) else K.info("Product not found") end end) end, "", true) end },
         { text = "Search by name…", callback = function() K.input("Product name", "e.g. muesli", function(t)
-            K.work("Searching…", function() return K.getJSON("https://world.openfoodfacts.org/cgi/search.pl?search_simple=1&json=1&page_size=30&fields=" .. FIELDS .. "&search_terms=" .. K.urlencode(t)) end, function(d)
-                if not d or not d.products or #d.products == 0 then K.info("Nothing found") return end
+            K.work("Searching…", function()
+                local d = K.getJSON("https://world.openfoodfacts.org/cgi/search.pl?search_simple=1&json=1&page_size=30&fields=" .. FIELDS .. "&search_terms=" .. K.urlencode(t))
+                if d and d.products then return d end
+                -- the classic search is often overloaded (503); the newer search service answers instead
+                local s2 = K.getJSON("https://search.openfoodfacts.org/search?page_size=30&fields=" .. FIELDS .. "&q=" .. K.urlencode(t))
+                if s2 and type(s2.hits) == "table" then
+                    for _, p in ipairs(s2.hits) do
+                        if type(p.brands) == "table" then
+                            local b = {} for _, x in ipairs(p.brands) do b[#b + 1] = tostring(x):gsub("^%a%a:", "") end
+                            p.brands = table.concat(b, ", ")
+                        end
+                        if type(p.product_name) == "table" then p.product_name = p.product_name[1] end
+                        if p.nutriscore_grade == "unknown" or p.nutriscore_grade == "not-applicable" then p.nutriscore_grade = nil end
+                    end
+                    return { products = s2.hits }
+                end
+            end, function(d)
+                if not d or not d.products or #d.products == 0 then K.info("Nothing found (or Open Food Facts is busy — try again)") return end
                 local its = {}
                 for _, p in ipairs(d.products) do its[#its + 1] = { text = (p.product_name or "?") .. " — " .. (p.brands or ""), mandatory = "Nutri " .. (p.nutriscore_grade or "?"):upper(), callback = function() showProduct(p) end } end
                 K.menu{ title = "Results: " .. t, items = its }
