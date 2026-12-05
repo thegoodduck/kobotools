@@ -31,15 +31,26 @@ _G.KT_APPS.update = function(on_close)
         if not cc or (cc.host or "") == "" or (cc.token or "") == "" then return nil end
         return cc
     end
+    -- the launcher's shell scripts and the YouTube engine's start script (repo path -> device path name);
+    -- only replaced if already installed, and by rename, so a running script keeps its old copy
+    local SCRIPTS = { ["kobotools/kt-launch.sh"] = true, ["kobotools/claude-apps-kbmenu.sh"] = true, ["chromium/chromium.sh"] = true }
+    local SCRIPT_SRC = { ["kobotools/kt-launch.sh"] = "launcher/kt-launch.sh",
+        ["kobotools/claude-apps-kbmenu.sh"] = "launcher/claude-apps-kbmenu.sh", ["chromium/chromium.sh"] = "chromium/chromium.sh" }
+    local chromium_dir = "/mnt/onboard/.adds/chromium"
+    if lfs.attributes(chromium_dir, "mode") ~= "directory" then chromium_dir = nil end
     local function local_path(dev)
         local rest = dev:match("^plugins/(.+)$")
         if rest then return plugins_dir .. "/" .. rest end
         if dev == "kobotools/apps.txt" and launcher_dir then return launcher_dir .. "/apps.txt" end
+        if SCRIPTS[dev] then
+            local dir = dev:match("^chromium/") and chromium_dir or launcher_dir
+            if dir then return dir .. "/" .. dev:match("[^/]+$") end
+        end
     end
     -- only ever write inside our own plugin folders or the launcher's list
     local function safe(dev)
         if dev:find("%.%.") then return false end
-        return dev:match("^plugins/kt_[a-z0-9]+%.koplugin/[%w_.+%-/]+$") ~= nil or dev == "kobotools/apps.txt"
+        return dev:match("^plugins/kt_[a-z0-9]+%.koplugin/[%w_.+%-/]+$") ~= nil or dev == "kobotools/apps.txt" or SCRIPTS[dev] == true
     end
     local function localSha(path)
         local a = lfs.attributes(path)
@@ -67,7 +78,10 @@ _G.KT_APPS.update = function(on_close)
             K.info("Link to PC is now " .. (on and "off" or "ON") .. ". It applies from the next app you open.", 3)
         end }
     end
-    local function appName(dev) return dev:match("^plugins/kt_([a-z0-9]+)%.koplugin/") or "launcher list" end
+    local function appName(dev)
+        return dev:match("^plugins/kt_([a-z0-9]+)%.koplugin/") or (dev:match("^chromium/") and "YouTube engine")
+            or (dev == "kobotools/apps.txt" and "launcher list") or "launcher"
+    end
 
     local function check()
         local cc = bridge()
@@ -136,6 +150,7 @@ _G.KT_APPS.update = function(on_close)
                         local okw = f:write(data)
                         f:close()
                         if okw and os.rename(tmp, t.path) then
+                            if t.dev:match("%.sh$") then os.execute("chmod 755 '" .. t.path .. "'") end
                             local a = lfs.attributes(t.path)
                             hashes[t.path] = { size = a and a.size, mod = a and a.modification, sha1 = t.sha1 }
                             done = done + 1
@@ -167,7 +182,7 @@ _G.KT_APPS.update = function(on_close)
     local function ghToken() local t = st:readSetting("gh_token"); return t and t ~= "" and t or nil end
 
     -- One GET. With path: body to that file; without: body dropped. Returns code, headers or nil, err.
-    local function get(url, path, headers)
+    local function httpGet(url, path, headers)
         local ok, code, hdrs = pcall(function()
             local http = url:match("^http://") and require("socket.http") or require("ssl.https")
             local ltn12 = require("ltn12")
@@ -193,7 +208,7 @@ _G.KT_APPS.update = function(on_close)
     local function download(url, path)
         local tok = ghToken()
         if tok and not st:readSetting("gh_url") then
-            local c, h = get("https://api.github.com/repos/" .. ghRepo() .. "/tarball/" .. ghRef(), nil,
+            local c, h = httpGet("https://api.github.com/repos/" .. ghRepo() .. "/tarball/" .. ghRef(), nil,
                 { Authorization = "Bearer " .. tok, Accept = "application/vnd.github+json" })
             if not c then return h end
             if c == 401 then return "GitHub refused the token (401): it may have expired. Set a new one." end
@@ -204,7 +219,7 @@ _G.KT_APPS.update = function(on_close)
         end
         local c, err
         for _ = 1, 4 do -- follow a few redirects (mirrors, renamed repositories)
-            c, err = get(url, path)
+            c, err = httpGet(url, path)
             if not c then return err end
             local loc = (c == 301 or c == 302 or c == 307 or c == 308) and type(err) == "table" and (err.location or err.Location)
             if not loc then break end
@@ -262,6 +277,10 @@ _G.KT_APPS.update = function(on_close)
                 end
             end
             consider(top .. "/apps.txt", "kobotools/apps.txt")
+            for dev, src in pairs(SCRIPT_SRC) do
+                local lp = local_path(dev)
+                if lp and lfs.attributes(lp, "mode") == "file" then consider(top .. "/" .. src, dev) end
+            end
             -- install
             local done, failed, apps = 0, {}, {}
             for _, t in ipairs(todo) do
@@ -271,6 +290,7 @@ _G.KT_APPS.update = function(on_close)
                 local okw = f and f:write(t.data)
                 if f then f:close() end
                 if okw and os.rename(tmp, t.path) then
+                    if t.dev:match("%.sh$") then os.execute("chmod 755 '" .. t.path .. "'") end
                     local a = lfs.attributes(t.path)
                     hashes[t.path] = { size = a and a.size, mod = a and a.modification, sha1 = t.sha1 }
                     done = done + 1
