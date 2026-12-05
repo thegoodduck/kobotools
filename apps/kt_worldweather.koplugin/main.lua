@@ -224,9 +224,23 @@ _G.KT_APPS.worldweather = function(on_close)
         local ty = oy + MAPH + 20
         for k = 0, 12 do local t = -20 + k * 5; K.fill(bb, x + 60 + k * 70, ty, 70, 24, tcol(t)); K.drawText(bb, tostring(t), 16, x + 60 + k * 70, ty + 26, 70, 22, K.DARK) end
         if hot and cold then K.drawWrapped(bb, string.format("Hottest: %s %s °C · Coldest: %s %s °C", CITIES[hot][1], K.fmt(temps[hot], 1), CITIES[cold][1], K.fmt(temps[cold], 1)), 26, x + 30, ty + 70, w - 60, K.BLACK, true) end
+        -- every city, hottest first, in as many columns as it takes to fit the space left
         local list = {}
-        for i, c in ipairs(CITIES) do if temps[i] then list[#list + 1] = c[1] .. " " .. K.fmt(temps[i], 0) .. "°" end end
-        K.drawWrapped(bb, table.concat(list, " · "), 18, x + 30, ty + 130, w - 60, K.DARK)
+        for i in ipairs(CITIES) do if temps[i] then list[#list + 1] = i end end
+        table.sort(list, function(a, b) return temps[a] > temps[b] end)
+        local ly, rh = ty + 120, 36
+        local rows = math.max(1, math.floor((y + h - ly - 6) / rh))
+        local cols = math.max(1, math.ceil(#list / rows))
+        rows = math.ceil(#list / cols)
+        local cw = math.floor((w - 40) / cols)
+        local fs = cols > 3 and 20 or 24
+        for n, i in ipairs(list) do
+            local c, r = math.floor((n - 1) / rows), (n - 1) % rows
+            local cx, cy = x + 20 + c * cw, ly + r * rh
+            K.rrect(bb, cx, cy + 3, 58, rh - 6, tcol(temps[i]), 8)
+            K.drawText(bb, K.fmt(temps[i], 0) .. "°", fs, cx, cy + 3, 58, rh - 6, K.BLACK, true)
+            K.drawTextL(bb, CITIES[i][1], fs, cx + 66, cy + math.floor((rh - fs * 1.4) / 2), K.BLACK)
+        end
     end
     G = K.game{ title = "World Weather Map", color = K.C.cyan, paint = paint, on_close = on_close, rows = { { { text = "Refresh", callback = load } } } }
     G.set("Loading…"); G.show()
