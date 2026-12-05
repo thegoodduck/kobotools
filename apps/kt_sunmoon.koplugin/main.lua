@@ -415,16 +415,22 @@ local function put(bb, s, px, x, y, o)
     tw:free()
 end
 
--- moon disc: lit part black, dark part grey; side = +1 lit on the right, -1 on the left
+-- moon disc: lit part bright, dark part night blue (grey on b/w); side = +1 lit on the right, -1 on the left
 local function drawMoon(bb, cx, cy, r, E, side)
+    local ok, KK = pcall(require, "ktkit")
+    local function fill(x, y, w, h, col, grey)
+        if ok then KK.fill(bb, x, y, w, 1, col) else bb:paintRect(x, y, w, h, grey) end
+    end
+    local DARK = ok and KK.rgb(0x30, 0x38, 0x60) or nil
+    local LIT = ok and KK.C.lyellow or nil
     local c = cosd(E)
     for dy = -r, r do
         local xr = math.floor(math.sqrt(r * r - dy * dy) + 0.5)
-        bb:paintRect(cx - xr, cy + dy, 2 * xr + 1, 1, Blitbuffer.COLOR_GRAY_7)
+        fill(cx - xr, cy + dy, 2 * xr + 1, 1, DARK, Blitbuffer.COLOR_GRAY_4)
         local t = math.floor(c * xr + (c >= 0 and 0.5 or -0.5))
         local x0, x1
         if side > 0 then x0, x1 = t, xr else x0, x1 = -xr, -t end
-        if x1 >= x0 then bb:paintRect(cx + x0, cy + dy, x1 - x0 + 1, 1, BLACK) end
+        if x1 >= x0 then fill(cx + x0, cy + dy, x1 - x0 + 1, 1, LIT, WHITE) end
     end
     bb:paintCircle(cx, cy, r, BLACK, math.max(3, math.floor(r / 40)))
 end
