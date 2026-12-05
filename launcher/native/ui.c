@@ -302,7 +302,16 @@ void ui_mark_saved(UI *ui, const char *datadir)
         snprintf(path, sizeof path, "%s/%s/game.lua", datadir, ui->apps[i].name);
         FILE *f = fopen(path, "r");
         ui->apps[i].saved = f != NULL;
-        if (f) fclose(f);
+        if (f) { fclose(f); continue; }
+        // older apps keep the game under a "game" key in state.lua
+        snprintf(path, sizeof path, "%s/%s/state.lua", datadir, ui->apps[i].name);
+        f = fopen(path, "r");
+        if (!f) continue;
+        static char buf[65536];
+        size_t n = fread(buf, 1, sizeof buf - 1, f);
+        fclose(f);
+        buf[n] = 0;
+        ui->apps[i].saved = strstr(buf, "[\"game\"] = {") != NULL;
     }
 }
 

@@ -258,7 +258,8 @@ function D.run(g)
     local function score() return st:readSetting(scoreKey(), { 0, 0, 0 }) end
 
     local function save()
-        st:saveSetting("game", { S = S, mode = mode, v = g.version or 1, res = res })
+        -- a finished game isn't kept (resume skips it anyway, and the launcher would offer to "Continue" it)
+        if res then st:delSetting("game") else st:saveSetting("game", { S = S, mode = mode, v = g.version or 1 }) end
         st:flush()
     end
     local function statusText()
