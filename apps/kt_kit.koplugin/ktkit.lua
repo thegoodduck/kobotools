@@ -492,9 +492,10 @@ end
 function K.info(text, timeout)
     UIManager:show(InfoMessage:new{ text = tostring(text), timeout = timeout or 4 })
 end
-function K.confirm(text, ok_cb, ok_text, cancel_cb)
+function K.confirm(text, ok_cb, ok_text, cancel_cb, cancel_text)
     local ConfirmBox = require("ui/widget/confirmbox")
-    UIManager:show(ConfirmBox:new{ text = text, ok_text = ok_text or "OK", ok_callback = ok_cb, cancel_callback = cancel_cb })
+    UIManager:show(ConfirmBox:new{ text = text, ok_text = ok_text or "OK", ok_callback = ok_cb, cancel_callback = cancel_cb,
+        cancel_text = cancel_text })
 end
 function K.input(title, hint, cb, initial, numeric, multiline)
     local InputDialog = require("ui/widget/inputdialog")
