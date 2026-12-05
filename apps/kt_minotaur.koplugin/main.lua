@@ -106,9 +106,12 @@ _G.KT_APPS.minotaur = function(on_close)
     G = {}
     setup()
     startTh, startMi = K.copy(th), K.copy(mi)
+    local U = K.undo(function() return { th = th, mi = mi, moves = moves, state = state } end, 300, function(t) th, mi, moves, state = t.th, t.mi, t.moves, t.state end)
+    setup = (function(f) return function(...) U.reset(); return f(...) end end)(setup) -- new level: fresh history
+    move = U.wrap(move)
     G = K.game{ title = "Minotaur Maze", color = K.C.brown, square = true, paint = paint, tap = tap, on_close = on_close,
         on_swipe = function(d) if d == "north" then move(DIRS[1]) elseif d == "south" then move(DIRS[2]) elseif d == "west" then move(DIRS[3]) elseif d == "east" then move(DIRS[4]) end end,
-        rows = { { { text = "Wait", callback = function() move({ 0, 0 }) end },
+        rows = { { { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end }, { text = "Wait", callback = function() move({ 0, 0 }) end },
             { text = "Restart", callback = function() th, mi = K.copy(startTh), K.copy(startMi); moves, state = 0, "play"; status(); G.redraw(true) end },
             { text = "Next ▶", callback = function() if state == "won" then level = level + 1 end setup(); startTh, startMi = K.copy(th), K.copy(mi); status(); G.redraw(true) end },
             { text = "Rules", callback = function() K.viewer("Minotaur Maze", "You are T (blue). Reach the EXIT. After each of your moves, the Minotaur (M, red) takes two steps toward you — trying a horizontal step first, then vertical — but walls stop it. Use walls to trap it. You may also wait a turn (tap yourself or Wait).") end } } } }

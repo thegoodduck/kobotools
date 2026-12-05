@@ -52,8 +52,10 @@ _G.KT_APPS.loopover = function(on_close)
         end
     end
     setup()
-    G = K.game{ title = "Loopover", color = K.C.purple, square = true, paint = paint, tap = tap, on_close = on_close, rows = {
-        { { text = "Next ▶", callback = function() if solved() then level = level + 1 end setup(); status(); G.redraw(true) end },
+    local U = K.undo(function() return { g = g, moves = moves } end, 300, function(t) g, moves = t.g, t.moves end)
+    setup = (function(f) return function(...) U.reset(); return f(...) end end)(setup) -- new level: fresh history
+    G = K.game{ title = "Loopover", color = K.C.purple, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+        { { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end }, { text = "Next ▶", callback = function() if solved() then level = level + 1 end setup(); status(); G.redraw(true) end },
           { text = "Reshuffle", callback = function() setup(); status(); G.redraw(true) end },
           { text = "Rules", callback = function() K.viewer("Loopover", "Each row should hold one colour, numbered 1…N from left to right. Tap the arrows to shift a whole row or column by one; tiles wrap around the edges.") end } } } }
     status(); G.show()

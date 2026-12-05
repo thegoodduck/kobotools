@@ -148,8 +148,10 @@ _G.KT_APPS.lasers = function(on_close)
         status(hit); G.redraw(won)
     end
     setup(); scrambleCheck()
-    G = K.game{ title = "Laser Mirrors", color = K.C.red, paint = paint, tap = tap, square = true, on_close = on_close, rows = {
-        { { text = "Next ▶", callback = function() if won then level = level + 1 end setup(); scrambleCheck(); local _, hit = trace(); status(hit); G.redraw(true) end },
+    local U = K.undo(function() return { mir = mir, moves = moves, won = won } end, 300, function(t) mir, moves, won = t.mir, t.moves, t.won end)
+    setup = (function(f) return function(...) U.reset(); return f(...) end end)(setup) -- new level: fresh history
+    G = K.game{ title = "Laser Mirrors", color = K.C.red, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
+        { { text = "↶ Undo", callback = function() if U.pop() then local _, hit = trace(); status(hit); G.redraw() else G.set("Nothing to undo"); G.redraw() end end }, { text = "Next ▶", callback = function() if won then level = level + 1 end setup(); scrambleCheck(); local _, hit = trace(); status(hit); G.redraw(true) end },
           { text = "Reset", callback = function() setup(); scrambleCheck(); local _, hit = trace(); status(hit); G.redraw(true) end },
           { text = "Rules", callback = function() K.viewer("Laser Mirrors", "The laser fires from the red box on the left. Tap a mirror to flip it between / and \\. Light up every diamond crystal with the beam.\n\nBrown squares are walls that stop the beam. Not every mirror is needed — some are decoys.\n\nEach level adds crystals, mirrors and walls, and the grid grows every two levels.") end } } } }
     do local _, hit = trace(); status(hit) end

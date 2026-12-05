@@ -90,8 +90,10 @@ _G.KT_APPS.twisttiles = function(on_close)
         status(); G.redraw(won)
     end
     setup()
-    G = K.game{ title = "Twist Tiles", color = K.C.orange, paint = paint, tap = tap, square = true, on_close = on_close, rows = {
-        { { text = "Next ▶", callback = function() if won then level = level + 1 end setup(); status(); G.redraw(true) end },
+    local U = K.undo(function() return { rot = rot, moves = moves, won = won } end, 300, function(t) rot, moves, won = t.rot, t.moves, t.won end)
+    setup = (function(f) return function(...) U.reset(); return f(...) end end)(setup) -- new level: fresh history
+    G = K.game{ title = "Twist Tiles", color = K.C.orange, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
+        { { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end }, { text = "Next ▶", callback = function() if won then level = level + 1 end setup(); status(); G.redraw(true) end },
           { text = "Peek", callback = function() local saved = rot; rot = {} for r = 1, N do rot[r] = {} for c = 1, N do rot[r][c] = 0 end end won = true; G.redraw(true); rot = saved; won = false; G.set("That's the picture — tap any tile to continue") end },
           { text = "Rules", callback = function() K.viewer("Twist Tiles", "The picture has been cut into squares and each square turned. Tap a square to rotate it a quarter turn clockwise until the whole picture is restored.\n\nPeek shows the finished picture for a moment. Every level adds more tiles (up to 8×8) and cycles through four pictures.") end } } } }
     status(); G.show()

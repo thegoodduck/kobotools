@@ -78,9 +78,12 @@ _G.KT_APPS.iceslide = function(on_close)
         if math.abs(dx) > math.abs(dy) then move(dx > 0 and DIRS[4] or DIRS[3]) else move(dy > 0 and DIRS[2] or DIRS[1]) end
     end
     setup()
+    local U = K.undo(function() return { px = px, py = py, moves = moves } end, 300, function(t) px, py, moves = t.px, t.py, t.moves end)
+    setup = (function(f) return function(...) U.reset(); return f(...) end end)(setup) -- new level: fresh history
+    move = U.wrap(move)
     G = K.game{ title = "Ice Slide", color = K.C.cyan, square = true, paint = paint, tap = tap, on_close = on_close,
         on_swipe = function(d) if d == "north" then move(DIRS[1]) elseif d == "south" then move(DIRS[2]) elseif d == "west" then move(DIRS[3]) elseif d == "east" then move(DIRS[4]) end end,
-        rows = { { { text = "Restart", callback = function() local l = level; setup(); level = l; status(); G.redraw(true) end },
+        rows = { { { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end }, { text = "Restart", callback = function() local l = level; setup(); level = l; status(); G.redraw(true) end },
             { text = "Next ▶", callback = function() if px == gx and py == gy then level = level + 1 end setup(); status(); G.redraw(true) end },
             { text = "Rules", callback = function() K.viewer("Ice Slide", "Tap on a side of the red puck (or swipe) to push it. It slides until it hits a rock or the edge — or stops on the star. Reach the star in as few moves as possible (par = best possible).") end } } } }
     status(); G.show()

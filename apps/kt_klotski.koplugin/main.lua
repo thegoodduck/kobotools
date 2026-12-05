@@ -62,8 +62,10 @@ _G.KT_APPS.klotski = function(on_close)
         end
     end
     setup()
-    G = K.game{ title = "Klotski", color = K.C.brown, paint = paint, tap = tap, on_close = on_close, rows = {
-        { { text = "◀ Puzzle", callback = function() lvl = (lvl - 2) % #LEVELS + 1; st:saveSetting("lvl", lvl); st:flush(); setup(); status(); G.redraw(true) end },
+    local U = K.undo(function() return { blocks = blocks, moves = moves } end, 300, function(t) blocks, moves = t.blocks, t.moves end)
+    setup = (function(f) return function(...) U.reset(); return f(...) end end)(setup) -- new level: fresh history
+    G = K.game{ title = "Klotski", color = K.C.brown, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+        { { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end }, { text = "◀ Puzzle", callback = function() lvl = (lvl - 2) % #LEVELS + 1; st:saveSetting("lvl", lvl); st:flush(); setup(); status(); G.redraw(true) end },
           { text = "Puzzle ▶", callback = function() lvl = lvl % #LEVELS + 1; st:saveSetting("lvl", lvl); st:flush(); setup(); status(); G.redraw(true) end },
           { text = "Restart", callback = function() setup(); status(); G.redraw(true) end },
           { text = "Rules", callback = function() K.viewer("Klotski", "Slide the blocks (no lifting!) to move the big red block to the green exit at the bottom. Tap a block, then tap an empty square right next to it to slide it one step.") end } } } }
