@@ -751,9 +751,14 @@ return function(on_close)
                     return
                 end
                 K.drawText(bb, it.name or "", 36, x + pad, ty, w - 2 * pad, 50, K.BLACK, true)
-                K.drawText(bb, artists(it), 28, x + pad, ty + 56, w - 2 * pad, 40, K.DARK)
+                -- the artist and album lines open their pages (a › says so)
+                local ar1 = type(it.artists) == "table" and type(it.artists[1]) == "table" and it.artists[1].uri and it.artists[1] or nil
+                local alb = type(it.album) == "table" and it.album.uri and it.album or nil
+                if alb and type(alb.artists) ~= "table" then alb.artists = it.artists end
+                K.drawText(bb, artists(it) .. (ar1 and "  ›" or ""), 28, x + pad, ty + 56, w - 2 * pad, 40, K.DARK)
                 local album = it.album and it.album.name or ""
-                if album ~= "" then K.drawText(bb, album, 24, x + pad, ty + 98, w - 2 * pad, 36, K.GRAY) end
+                if album ~= "" then K.drawText(bb, album .. (alb and "  ›" or ""), 24, x + pad, ty + 98, w - 2 * pad, 36, K.GRAY) end
+                G.links = { artist = ar1 and { y1 = ty + 50, y2 = ty + 96, obj = ar1 }, album = alb and { y1 = ty + 96, y2 = ty + 122, obj = alb } }
                 -- progress bar (tap it to seek)
                 local by = ty + 150
                 local bw = w - 2 * pad
@@ -784,6 +789,11 @@ return function(on_close)
                 if r and tx >= r.x and tx <= r.x + r.w and ty >= r.y and ty <= r.y + r.h and lyr.data and lyr.data.plain then
                     lyr.data.page = lyr.data.next_page or 1
                     return lyricsRefresh()
+                end
+                local ln = G and G.links
+                if ln then
+                    if ln.artist and ty >= ln.artist.y1 and ty < ln.artist.y2 then return openArtist(ln.artist.obj) end
+                    if ln.album and ty >= ln.album.y1 and ty < ln.album.y2 then return openAlbum(ln.album.obj) end
                 end
                 local sb = G and G.seekbar
                 if sb and ty < sb.y - 160 then G.set("Refreshing…"); G.redraw(); return refreshState() end
