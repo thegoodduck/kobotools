@@ -172,7 +172,7 @@ return function(on_close)
         local opts = myturn and options(1) or {}
         local text = msg or ""
         if myturn then text = #opts == 0 and "You can't play anything" or "Your turn — tap a raised card" end
-        K.drawText(bb, text, 28, x, y + htop - 80 - (myturn and #opts == 0 and 140 or 0), w, 40, K.C.lyellow, true)
+        K.drawText(bb, text, 28, x, y + htop - 80 - (myturn and #opts == 0 and 100 or 0), w, 40, K.C.lyellow, true)
         if myturn and #opts == 0 then
             local b = passButton(w, htop)
             K.rbox(bb, x + b.x, y + b.y, b.w, b.h, K.C.lyellow, K.BLACK, 3, 20)
