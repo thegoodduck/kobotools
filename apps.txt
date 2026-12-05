@@ -143,7 +143,7 @@ lines|Colour Lines|Move balls to make lines of five; classic 9x9 strategy game|G
 blocks|Block Puzzle|Place coloured pieces on a 10x10 board and clear rows and columns|Games
 takuzu|Takuzu|Binary logic puzzle: fill red and blue, no three in a row, balanced lines|Games
 skyscrapers|Skyscrapers|Place towers 1–N so each row/column has each height once and edge clues match|Games
-farkle|Farkle|Push-your-luck dice game against the computer, first to 5000|Games
+farkle|Farkle|Push-your-luck dice against the computer, first to 5000: watch its rolls, scoring table, resumes|Games
 snakes|Snakes & Ladders|Classic colour board for 2–4 players or computers|Games
 go9|Go 9x9|The ancient board game on a 9x9 board, vs computer or a friend|Games
 tripeaks|TriPeaks|Solitaire: clear three peaks by playing cards one higher or lower|Games

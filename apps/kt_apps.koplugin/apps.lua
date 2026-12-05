@@ -143,7 +143,7 @@ return {
     { name = "blocks", label = "Block Puzzle", desc = "Place coloured pieces on a 10x10 board and clear rows and columns", cat = "Games" },
     { name = "takuzu", label = "Takuzu", desc = "Binary logic puzzle: fill red and blue, no three in a row, balanced lines", cat = "Games" },
     { name = "skyscrapers", label = "Skyscrapers", desc = "Place towers 1–N so each row/column has each height once and edge clues match", cat = "Games" },
-    { name = "farkle", label = "Farkle", desc = "Push-your-luck dice game against the computer, first to 5000", cat = "Games" },
+    { name = "farkle", label = "Farkle", desc = "Push-your-luck dice against the computer, first to 5000: watch its rolls, scoring table, resumes", cat = "Games" },
     { name = "snakes", label = "Snakes & Ladders", desc = "Classic colour board for 2–4 players or computers", cat = "Games" },
     { name = "go9", label = "Go 9x9", desc = "The ancient board game on a 9x9 board, vs computer or a friend", cat = "Games" },
     { name = "tripeaks", label = "TriPeaks", desc = "Solitaire: clear three peaks by playing cards one higher or lower", cat = "Games" },
