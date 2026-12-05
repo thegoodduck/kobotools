@@ -8,6 +8,7 @@ _G.KT_APPS.halma = function(on_close)
     local diff = st:readSetting("diff", 2)
     local N = 8
     local B, sel, G, over, moves, targetsCache
+    local thinking = false -- the computer's move is scheduled
     local function camp(p, r, c) if p == 1 then return (N - r) + (N - c) <= 3 end return (r - 1) + (c - 1) <= 3 end
     local function reset()
         B = {}
@@ -88,15 +89,18 @@ _G.KT_APPS.halma = function(on_close)
                         status(); G.redraw(true) return
                     end
                     status(); G.redraw()
-                    UIManager:scheduleIn(0.5, function() aiMove(); status(); G.redraw(over ~= false) end)
+                    thinking = true; UIManager:scheduleIn(0.5, function() thinking = false; aiMove(); status(); G.redraw(over ~= false) end)
                     return
                 end
             end
         end
     end
     reset()
-    G = K.game{ title = "Halma", color = K.C.blue, paint = paint, tap = tap, square = true, on_close = on_close, rows = {
-        { { text = "New game", callback = function() reset(); status(); G.redraw(true) end },
+    -- take back: the position before your last move (and the computer's answer)
+    local U = K.undo(function() return { B = B, moves = moves, over = over } end, 300, function(t) B, moves, over, sel = t.B, t.moves, t.over, nil end)
+    reset = (function(f) return function(...) U.reset(); return f(...) end end)(reset)
+    G = K.game{ title = "Halma", color = K.C.blue, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
+        { { text = "↶ Take back", callback = function() if thinking then G.set("Wait for the computer…"); return G.redraw() end if U.pop() then status(); G.redraw() else G.set("Nothing to take back"); G.redraw() end end }, { text = "New game", callback = function() reset(); status(); G.redraw(true) end },
           { text = "Level…", callback = function() K.choose("Computer", { "Easy (wanders)", "Normal (greedy racer)" }, function(i) diff = i; st:saveSetting("diff", i); st:flush(); status() end) end },
           { text = "Rules", callback = function() K.viewer("Halma", "Move all ten of your blue pieces into the red corner at the top-left before the computer fills your corner.\n\nOn your turn, either step one square in any direction, or jump over any piece (yours or the computer's) to the empty square beyond — and keep jumping as long as you can. Green dots show steps, purple dots show jump destinations.\n\nJumps don't capture anything: building 'ladders' of pieces is the key strategy.") end } } } }
     status(); G.show()

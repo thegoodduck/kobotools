@@ -77,8 +77,11 @@ _G.KT_APPS.domineering = function(on_close)
         UIManager:scheduleIn(0.4, function() aiMove(); status(); G.redraw(over ~= false) end)
     end
     reset()
-    G = K.game{ title = "Domineering", color = K.C.red, paint = paint, tap = tap, square = true, on_close = on_close, rows = {
-        { { text = "New game", callback = function() reset(); status(); G.redraw(true) end },
+    -- take back: the position before your last move (and the computer's answer)
+    local U = K.undo(function() return { B = B, turn = turn, over = over } end, 300, function(t) B, turn, over = t.B, t.turn, t.over end)
+    reset = (function(f) return function(...) U.reset(); return f(...) end end)(reset)
+    G = K.game{ title = "Domineering", color = K.C.red, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
+        { { text = "↶ Take back", callback = function() if turn == 2 then G.set("Wait for the computer…"); return G.redraw() end if U.pop() then status(); G.redraw() else G.set("Nothing to take back"); G.redraw() end end }, { text = "New game", callback = function() reset(); status(); G.redraw(true) end },
           { text = "Board…", callback = function() K.choose("Board", { "5×5", "6×6", "7×7", "8×8" }, function(i) N = i + 4; st:saveSetting("n", N); st:flush(); reset(); status(); G.redraw(true) end) end },
           { text = "Level…", callback = function() K.choose("Computer strength", { "Easy", "Medium", "Hard" }, function(i) depth = i; st:saveSetting("depth", i); st:flush(); status() end) end },
           { text = "Rules", callback = function() K.viewer("Domineering", "Take turns placing dominoes on empty squares. You always place them vertically (covering two squares, one above the other); the computer always places them horizontally.\n\nThe first player who cannot place a domino loses. Tap the top square of where your domino should go. A classic of combinatorial game theory.") end } } } }

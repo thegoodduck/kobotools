@@ -104,8 +104,11 @@ _G.KT_APPS.konane = function(on_close)
         end
     end
     reset()
-    G = K.game{ title = "Konane", color = K.C.brown, paint = paint, tap = tap, square = true, on_close = on_close, rows = {
-        { { text = "New game", callback = function() reset(); status(); G.redraw(true) end },
+    -- take back: the position before your last move (and the computer's answer)
+    local U = K.undo(function() return { B = B, turn = turn, over = over } end, 300, function(t) B, turn, over, sel = t.B, t.turn, t.over, nil end)
+    reset = (function(f) return function(...) U.reset(); return f(...) end end)(reset)
+    G = K.game{ title = "Konane", color = K.C.brown, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
+        { { text = "↶ Take back", callback = function() if turn == 2 then G.set("Wait for the computer…"); return G.redraw() end if U.pop() then status(); G.redraw() else G.set("Nothing to take back"); G.redraw() end end }, { text = "New game", callback = function() reset(); status(); G.redraw(true) end },
           { text = "Level…", callback = function() K.choose("Computer strength", { "Easy", "Medium", "Hard" }, function(i) depth = i; st:saveSetting("depth", i); st:flush(); status() end) end },
           { text = "Board…", callback = function() K.choose("Board", { "6×6", "8×8" }, function(i) N = i == 1 and 6 or 8; reset(); status(); G.redraw(true) end) end },
           { text = "Rules", callback = function() K.viewer("Konane", "An ancient Hawaiian game. The board starts full of alternating black and white stones, with two removed from the middle.\n\nOn your turn, jump one of your stones over an adjacent opponent stone (up, down, left or right — never diagonally) into an empty point, removing the jumped stone. You may continue jumping in the same straight line.\n\nThere are no draws: the first player who cannot move loses. You play black.") end } } } }

@@ -186,8 +186,11 @@ _G.KT_APPS.foxgeese = function(on_close)
         if side == "geese" then UIManager:scheduleIn(0.3, function() aiMove(); status(); G.redraw() end) end
     end
     reset()
-    G = K.game{ title = "Fox & Geese", color = K.C.brown, paint = paint, tap = tap, square = true, on_close = on_close, rows = {
-        { { text = "New game", callback = newGame },
+    -- take back: the position before your last move (and the computer's answer)
+    local U = K.undo(function() return { B = B, fox = fox, turn = turn, over = over, msg = msg } end, 300, function(t) B, fox, turn, over, msg, sel = t.B, t.fox, t.turn, t.over, t.msg, nil end)
+    reset = (function(f) return function(...) U.reset(); return f(...) end end)(reset)
+    G = K.game{ title = "Fox & Geese", color = K.C.brown, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
+        { { text = "↶ Take back", callback = function() if turn ~= side then G.set("Wait for the computer…"); return G.redraw() end if U.pop() then status(); G.redraw() else G.set("Nothing to take back"); G.redraw() end end }, { text = "New game", callback = newGame },
           { text = "Play as…", callback = function() K.choose("Play as", { "Geese (trap the fox)", "Fox (eat the geese)" }, function(i) side = i == 1 and "geese" or "fox"; st:saveSetting("side", side); st:flush(); newGame() end) end },
           { text = "Level…", callback = function() K.choose("Difficulty", { "Easy", "Medium", "Hard" }, function(i) depth = i; st:saveSetting("depth", i); st:flush(); status() end) end },
           { text = "Rules", callback = function() K.viewer("Fox & Geese", "An old European hunt game.\n\nThe fox moves one step along any line, and captures by jumping over a goose to an empty point straight beyond it.\n\nGeese move one step forwards (up) or sideways, never backwards, and cannot jump.\n\nThe geese win by trapping the fox so it cannot move. The fox wins by capturing geese until fewer than 6 remain.\n\nThe fox moves first. Tap a piece, then a highlighted point.") end } } } }

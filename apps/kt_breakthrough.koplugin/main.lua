@@ -112,8 +112,11 @@ _G.KT_APPS.breakthrough = function(on_close)
         end
     end
     reset()
-    G = K.game{ title = "Breakthrough", color = K.C.indigo or K.C.navy, paint = paint, tap = tap, square = true, on_close = on_close, rows = {
-        { { text = "New game", callback = function() reset(); status(); G.redraw(true) end },
+    -- take back: the position before your last move (and the computer's answer)
+    local U = K.undo(function() return { B = B, turn = turn, over = over } end, 300, function(t) B, turn, over, sel = t.B, t.turn, t.over, nil end)
+    reset = (function(f) return function(...) U.reset(); return f(...) end end)(reset)
+    G = K.game{ title = "Breakthrough", color = K.C.indigo or K.C.navy, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
+        { { text = "↶ Take back", callback = function() if turn == 2 then G.set("Wait for the computer…"); return G.redraw() end if U.pop() then status(); G.redraw() else G.set("Nothing to take back"); G.redraw() end end }, { text = "New game", callback = function() reset(); status(); G.redraw(true) end },
           { text = "Level…", callback = function() K.choose("Computer strength", { "Easy", "Medium", "Hard" }, function(i) depth = i; st:saveSetting("depth", i); st:flush(); status() end) end },
           { text = "Board…", callback = function() K.choose("Board size", { "6×6 (quick)", "7×7", "8×8 (classic)" }, function(i) N = i + 5; st:saveSetting("n", N); st:flush(); reset(); status(); G.redraw(true) end) end },
           { text = "Rules", callback = function() K.viewer("Breakthrough", "Each pawn moves one square forward — straight or diagonally — into an empty square. Captures are diagonal only, forwards. You can't capture straight ahead.\n\nThe first to get a pawn to the far row wins (or capture all the opponent's pawns). You are blue and move up the board.") end } } } }

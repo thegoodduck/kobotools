@@ -150,8 +150,11 @@ _G.KT_APPS.brandubh = function(on_close)
     end
     local function newGame() reset(); status(); G.redraw(true); if side ~= "att" then UIManager:scheduleIn(0.5, function() aiMove(); status(); G.redraw() end) end end
     reset()
-    G = K.game{ title = "Brandubh", color = K.C.brown, paint = paint, tap = tap, square = true, on_close = on_close, rows = {
-        { { text = "New game", callback = newGame },
+    -- take back: the position before your last move (and the computer's answer)
+    local U = K.undo(function() return { B = B, turn = turn, over = over } end, 300, function(t) B, turn, over, sel = t.B, t.turn, t.over, nil end)
+    reset = (function(f) return function(...) U.reset(); return f(...) end end)(reset)
+    G = K.game{ title = "Brandubh", color = K.C.brown, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
+        { { text = "↶ Take back", callback = function() if turn ~= side then G.set("Wait for the computer…"); return G.redraw() end if U.pop() then status(); G.redraw() else G.set("Nothing to take back"); G.redraw() end end }, { text = "New game", callback = newGame },
           { text = "Play as…", callback = function() K.choose("Play as", { "Defenders (escort the king)", "Attackers (capture the king)" }, function(i) side = i == 1 and "def" or "att"; st:saveSetting("side", side); st:flush(); newGame() end) end },
           { text = "Level…", callback = function() K.choose("Computer strength", { "Easy", "Medium", "Hard" }, function(i) depth = i; st:saveSetting("depth", i); st:flush(); status() end) end },
           { text = "Rules", callback = function() K.viewer("Brandubh", "A 'tafl' game played in Ireland a thousand years ago.\n\nAll pieces move like rooks: any distance in a straight line. Only the king may stop on the centre throne or the four corner squares.\n\nCapture an enemy piece by sandwiching it between two of yours (corners and the empty throne count as hostile).\n\nDefenders (white + king) win if the king reaches a corner. Attackers (dark) win by surrounding the king. Attackers move first.") end } } } }
