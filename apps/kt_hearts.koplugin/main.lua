@@ -69,7 +69,7 @@ _G.KT_APPS.hearts = function(on_close)
             local sum = 0
             for _, t in ipairs(trick) do sum = sum + pts(t.c); if t.c.s == suit and val(t.c) > val(win.c) then win = t end end
             round[win.p] = round[win.p] + sum
-            msg = NAMES[win.p] .. " takes the trick" .. (sum > 0 and (" (+" .. sum .. ")") or "")
+            msg = (win.p == 1 and "You take" or (NAMES[win.p] .. " takes")) .. " the trick" .. (sum > 0 and (" (+" .. sum .. ")") or "")
             G.redraw()
             require("ui/uimanager"):scheduleIn(1.5, function()
                 trick = {}
@@ -160,7 +160,10 @@ _G.KT_APPS.hearts = function(on_close)
     end
     scores = { 0, 0, 0, 0 }
     deal()
-    G = K.game{ title = "Hearts", color = K.C.red, paint = paint, tap = tap, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "hearts",
+        get = function() if turn ~= 1 or #trick >= 4 then return false end return { hands = hands, trick = trick, leader = leader, scores = scores, round = round, broken = broken } end,
+        set = function(t) if type(t.hands) ~= "table" or #t.hands ~= 4 or type(t.scores) ~= "table" or type(t.round) ~= "table" then return false end hands, trick, leader, turn, scores, round, broken, msg = t.hands, t.trick or {}, t.leader, 1, t.scores, t.round, t.broken == true, "Game resumed — your turn" end },
+        title = "Hearts", color = K.C.red, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "New game", callback = function() scores = { 0, 0, 0, 0 }; deal(); msg = nil; advance() end },
           { text = "Stats", callback = function() K.info(string.format("Games %d, won %d", stats.games, stats.wins)) end },
           { text = "Rules", callback = function() K.viewer("Hearts", "Avoid points: each heart is 1, the queen of spades 13. The 2 of clubs leads the first trick. Follow suit if you can; otherwise play anything (no points on the first trick). Hearts can't be led until one has been played. Take all 26 points to 'shoot the moon' (everyone else gets 26). Lowest score when someone reaches 100 wins. (No passing in this version.)") end } } } }

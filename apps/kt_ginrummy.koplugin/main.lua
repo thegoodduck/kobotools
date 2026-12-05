@@ -147,7 +147,10 @@ _G.KT_APPS.ginrummy = function(on_close)
         require("ui/uimanager"):scheduleIn(1, cpuTurn)
     end
     deal()
-    G = K.game{ title = "Gin Rummy", color = K.C.felt, paint = paint, tap = tap, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "ginrummy",
+        get = function() if turn ~= 1 then return false end return { deck = deck, discard = discard, hands = hands, phase = phase, msg = msg } end,
+        set = function(t) if type(t.hands) ~= "table" or #t.hands ~= 2 or type(t.deck) ~= "table" or type(t.discard) ~= "table" then return false end deck, discard, hands, turn, phase, sel, msg = t.deck, t.discard, t.hands, 1, t.phase == "discard" and "discard" or "draw", nil, t.msg end },
+        title = "Gin Rummy", color = K.C.felt, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "Knock", callback = function()
             if turn ~= 1 or phase ~= "discard" or not sel then K.info("Select the card to discard first, then Knock (deadwood ≤ 10 after discarding).") return end
             local c = table.remove(hands[1], sel); local d = deadwood(hands[1])

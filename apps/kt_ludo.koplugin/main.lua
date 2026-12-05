@@ -147,7 +147,10 @@ _G.KT_APPS.ludo = function(on_close)
         end
     end
     setup(2, true)
-    G = K.game{ title = "Ludo", color = K.C.red, paint = paint, tap = tap, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "ludo",
+        get = function() if turn == 0 then return nil end if players[turn].cpu then return false end return { players = players, tok = tok, turn = turn, die = die, rolled = rolled, msg = msg } end,
+        set = function(t) if type(t.players) ~= "table" or #t.players ~= 4 or type(t.tok) ~= "table" or #t.tok ~= 4 or not t.players[t.turn] then return false end players, tok, turn, die, rolled, msg = t.players, t.tok, t.turn, t.die, t.rolled == true, t.msg end },
+        title = "Ludo", color = K.C.red, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "Roll", bg = K.C.lyellow, callback = function() if turn > 0 and not players[turn].cpu and not rolled then roll() end end },
           { text = "New game", callback = function() K.choose("Players", { "You vs 1 computer", "You vs 3 computers", "2 players", "4 players" }, function(i)
                 if i == 1 then setup(2, true) elseif i == 2 then setup(4, true) elseif i == 3 then setup(2, false) else setup(4, false) end
