@@ -5,7 +5,8 @@ _G.KT_APPS.flood = function(on_close)
     K.seed()
     local st = K.settings("flood")
     local level = st:readSetting("level", 1)
-    local N, NC, grid, moves, limit, won
+    local N, NC, grid, moves, limit, won, start
+    local hist = {} -- grids before each move (Undo)
     local G
 
     local function setup()
@@ -13,7 +14,8 @@ _G.KT_APPS.flood = function(on_close)
         NC = math.min(4 + math.floor((level - 1) / 4), 6)
         grid = {}
         for i = 1, N * N do grid[i] = math.random(NC) end
-        moves, won = 0, nil
+        start = { unpack(grid) }
+        moves, won, hist = 0, nil, {}
         limit = math.floor(N * NC / 3.2 + 3 - level * 0.15)
     end
 
@@ -46,7 +48,9 @@ _G.KT_APPS.flood = function(on_close)
     end
     local function pick(c)
         if won ~= nil then return end
+        local before = { unpack(grid) }
         if not flood(c) then return end
+        hist[#hist + 1] = before
         moves = moves + 1
         if allSame() then
             won = true
@@ -79,7 +83,17 @@ _G.KT_APPS.flood = function(on_close)
         rows = {
             colorRow,
             { { text = "New", callback = function() setup(); status(); G.redraw(true) end },
-              { text = "Retry", callback = function() if won == true then level = math.max(1, level - 1) end setup(); status(); G.redraw(true) end },
+              { text = "↶ Undo", callback = function()
+                  -- after a win the level has moved on: nothing to take back
+                  if won == true or #hist == 0 then G.set("Nothing to undo."); return G.redraw() end
+                  grid = table.remove(hist); moves = moves - 1; won = nil
+                  status(); G.redraw() end },
+              -- the same board again (a won level replays the board just cleared)
+              { text = "Retry", callback = function()
+                  if won == true then level = math.max(1, level - 1); st:saveSetting("level", level); st:flush() end
+                  local same = start
+                  setup(); grid = { unpack(same) }; start = same
+                  status(); G.redraw(true) end },
               { text = "Level 1", callback = function() level = 1; st:saveSetting("level", 1); setup(); status(); G.redraw(true) end } },
         },
     }
