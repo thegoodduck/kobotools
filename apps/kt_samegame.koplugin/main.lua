@@ -314,8 +314,8 @@ function Same:drawGame(bb)
         status = "Score " .. self.score .. "    Best " .. self.best .. "    Left " .. left
     end
     local KK = package.loaded["ktkit"]
-    if KK then KK.fill(bb, 0, 0, self.W, 118, KK.C.purple); K.text(bb, "SAMEGAME", self.W / 2, 58, 56, { bold = true, color = K.WHITE })
-    else K.text(bb, "SAMEGAME", self.W / 2, 62, 56, { bold = true }); bb:paintRect(40, 105, self.W - 80, 4, K.BLACK) end
+    if KK then KK.fill(bb, 0, 0, self.W, 118, KK.C.purple); K.text(bb, "SameGame", self.W / 2, 58, 56, { bold = true, color = K.WHITE })
+    else K.text(bb, "SameGame", self.W / 2, 62, 56, { bold = true }); bb:paintRect(40, 105, self.W - 80, 4, K.BLACK) end
     K.text(bb, status, self.W / 2, 148, 40, {})
     local bx = math.floor((self.W - CELL * COLS) / 2)
     local by = 190

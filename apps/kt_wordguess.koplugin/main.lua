@@ -383,8 +383,8 @@ function WG:drawGame(bb)
     elseif self.done == "lose" then status = "The word was " .. self.word
     else status = (self.mode == "daily" and "Daily puzzle" or "Random puzzle") .. "  -  guess " .. (#self.guesses + 1) .. " of " .. MAXG end
     local KK = package.loaded["ktkit"]
-    if KK then KK.fill(bb, 0, 0, self.W, 118, KK.C.green); K.text(bb, "WORD GUESS", self.W / 2, 58, 56, { bold = true, color = K.WHITE })
-    else K.text(bb, "WORD GUESS", self.W / 2, 62, 56, { bold = true }); bb:paintRect(40, 105, self.W - 80, 4, K.BLACK) end
+    if KK then KK.fill(bb, 0, 0, self.W, 118, KK.C.green); K.text(bb, "Word Guess", self.W / 2, 58, 56, { bold = true, color = K.WHITE })
+    else K.text(bb, "Word Guess", self.W / 2, 62, 56, { bold = true }); bb:paintRect(40, 105, self.W - 80, 4, K.BLACK) end
     K.text(bb, status, self.W / 2, 148, 40, {})
     local cs, gap = 118, 8
     local gx = math.floor((self.W - (5 * cs + 4 * gap)) / 2)

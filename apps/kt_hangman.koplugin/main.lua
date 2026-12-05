@@ -242,7 +242,7 @@ function HM:drawGame(bb)
     if st == "won" then status = "You got it!  Streak: " .. self.streak
     elseif st == "lost" then status = "Out of lives - the word was " .. self.word
     else status = "Wrong guesses: " .. wrong .. " / " .. MAXWRONG .. "   (" .. (MAXWRONG - wrong) .. " left)" end
-    self:header(bb, "HANGMAN", status)
+    self:header(bb, "Hangman", status)
     self:drawGallows(bb, 90, 240, 500, 400, wrong)
     -- score box on the right
     K.text(bb, "Won", 860, 300, 34, { bold = true })

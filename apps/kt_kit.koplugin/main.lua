@@ -110,6 +110,9 @@ end
 -- How to play: games without a rules screen of their own get a "?" in the top-left corner of their
 -- title band (texts in ktrules.lua, keyed by app name). The registry is wrapped so we know which app
 -- is running, even when one app opens another (Find an App) in the same session.
+-- Close: the first games (their own copy of an older toolkit: a K.root without a close tile, or a canvas
+-- Game with :header/:bottomBar) only had "Exit" in their bottom row; they get the same ✕ tile as every
+-- other app, top right of the title band.
 if ok then
     local okr, err = pcall(function()
         local RULES = require("ktrules")
@@ -128,30 +131,58 @@ if ok then
         end })
         local UIManager = require("ui/uimanager")
         local Screen = require("device").screen
+        -- how to close w if it has no ✕ of its own (nil = it has one, or isn't a game screen)
+        local function closer(w)
+            if w.kt_has_x then return end
+            if w.name == "kt_game" and type(w.exit) == "function" then return function() w:exit() end end
+            if type(w.name) == "string" and w.name:match("^kt_.+_screen$") and type(w.close) == "function"
+                and type(w.header) == "function" and type(w.bottomBar) == "function" then
+                return function() w:close() end
+            end
+        end
         local orig_show = UIManager.show
         UIManager.show = function(self, w, ...)
+            if type(w) ~= "table" or w.kt_rules or type(w.name) ~= "string"
+                or not (w.name == "kt_game" or w.name:match("^kt_.+_screen$")) then
+                return orig_show(self, w, ...)
+            end
             local cur = rawget(_G, "KT_CURRENT") or app
             local text = cur and RULES[cur]
-            if text and type(w) == "table" and not w.kt_rules and type(w.name) == "string"
-                and (w.name == "kt_game" or w.name:match("^kt_.+_screen$")) then
+            local close = app and closer(w)
+            if text or close then
                 w.kt_rules = true
                 local u = Screen:getWidth() / 1072
-                local s, bx, by = math.floor(70 * u), math.floor(15 * u), math.floor(15 * u)
+                -- tiles sized to the title band (card games have a slim one), as the kit's own header does
+                local hh = tonumber(w.kt_header) or math.floor(100 * u)
+                local s = math.floor(hh * 0.72)
+                local bx, by = math.floor((hh - s) / 2), math.floor((hh - s) / 2)
                 local op = w.paintTo
                 w.paintTo = function(this, bb, x, y)
                     op(this, bb, x, y)
                     pcall(function()
-                        K.rrect(bb, x + bx, y + by, s, s, K.WHITE, math.floor(s / 5))
-                        K.drawText(bb, "?", math.floor(50 * u), x + bx, y + by, s, s, K.BLACK, true)
+                        if text then
+                            K.rrect(bb, x + bx, y + by, s, s, K.WHITE, math.floor(s / 5))
+                            K.drawText(bb, "?", math.floor(s * 0.7), x + bx, y + by, s, s, K.BLACK, true)
+                        end
+                        if close then
+                            local cx = x + Screen:getWidth() - bx - s
+                            K.rrect(bb, cx, y + by, s, s, K.WHITE, math.floor(s / 5))
+                            K.drawText(bb, "✕", math.floor(s * 0.7), cx, y + by, s, s, K.BLACK, true)
+                        end
                     end)
                 end
                 local oh = w.handleEvent
                 w.handleEvent = function(this, ev)
                     if ev and ev.handler == "onGesture" then
                         local g = ev.args and ev.args[1]
-                        if g and g.ges == "tap" and g.pos and g.pos.x < bx + s + 15 * u and g.pos.y < by + s + 15 * u then
-                            K.viewer("How to play", text)
-                            return true
+                        if g and g.ges == "tap" and g.pos and g.pos.y < by + s + 15 * u then
+                            if text and g.pos.x < bx + s + 15 * u then
+                                K.viewer("How to play", text)
+                                return true
+                            elseif close and g.pos.x > Screen:getWidth() - bx - s - 15 * u then
+                                close()
+                                return true
+                            end
                         end
                     end
                     return oh(this, ev)

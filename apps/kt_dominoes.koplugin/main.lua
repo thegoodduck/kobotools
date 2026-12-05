@@ -474,8 +474,8 @@ end
 function Dom:drawGame(bb)
     local W = self.W
     local KK = package.loaded["ktkit"]
-    if KK then KK.fill(bb, 0, 0, W, 118, KK.C.brown); K.text(bb, "DOMINOES", W / 2, 58, 56, { bold = true, color = K.WHITE })
-    else K.text(bb, "DOMINOES", W / 2, 62, 56, { bold = true }); bb:paintRect(40, 105, W - 80, 4, K.BLACK) end
+    if KK then KK.fill(bb, 0, 0, W, 118, KK.C.brown); K.text(bb, "Dominoes", W / 2, 58, 56, { bold = true, color = K.WHITE })
+    else K.text(bb, "Dominoes", W / 2, 62, 56, { bold = true }); bb:paintRect(40, 105, W - 80, 4, K.BLACK) end
     K.text(bb, "You " .. self.score.me .. "   Opponent " .. self.score.opp .. "   (first to " .. TARGET .. ")", W / 2, 148, 40, {})
 
     -- opponent hand

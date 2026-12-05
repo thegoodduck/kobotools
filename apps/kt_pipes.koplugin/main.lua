@@ -285,8 +285,8 @@ function Pipes:drawGame(bb)
         status = "Moves " .. self.moves .. "    Linked " .. cnt .. "/" .. (n * n) .. (best and ("    Best " .. best) or "")
     end
     local KK = package.loaded["ktkit"]
-    if KK then KK.fill(bb, 0, 0, self.W, 118, KK.C.teal); K.text(bb, "PIPES", self.W / 2, 58, 56, { bold = true, color = K.WHITE })
-    else K.text(bb, "PIPES", self.W / 2, 62, 56, { bold = true }); bb:paintRect(40, 105, self.W - 80, 4, K.BLACK) end
+    if KK then KK.fill(bb, 0, 0, self.W, 118, KK.C.teal); K.text(bb, "Pipes", self.W / 2, 58, 56, { bold = true, color = K.WHITE })
+    else K.text(bb, "Pipes", self.W / 2, 62, 56, { bold = true }); bb:paintRect(40, 105, self.W - 80, 4, K.BLACK) end
     K.text(bb, status, self.W / 2, 148, 40, {})
     local cell = math.floor(960 / n)
     local size = cell * n

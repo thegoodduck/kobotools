@@ -363,7 +363,7 @@ function NG:drawPlay(bb)
     local status
     if self.won then status = "Solved!  It's a " .. p[1] .. "."
     else status = "Puzzle " .. self.cur .. " (" .. n .. "x" .. n .. ")   tap: filled > X > empty" end
-    self:header(bb, "NONOGRAM", status)
+    self:header(bb, "Nonogram", status)
     local cell = (n == 10) and 88 or 130
     local fs = (n == 10) and 34 or 46
     -- clue extents
@@ -423,7 +423,7 @@ end
 function NG:drawPick(bb)
     local done = 0
     for _ in pairs(self.solvedset) do done = done + 1 end
-    self:header(bb, "NONOGRAM", "Choose a puzzle   (" .. done .. " of " .. #PUZZLES .. " solved)")
+    self:header(bb, "Nonogram", "Choose a puzzle   (" .. done .. " of " .. #PUZZLES .. " solved)")
     local cols = 5
     local bw, bh, gap = 190, 112, 12
     local x0 = math.floor((self.W - (cols * bw + (cols - 1) * gap)) / 2)

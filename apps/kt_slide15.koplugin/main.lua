@@ -241,7 +241,7 @@ function SZ:drawGame(bb)
     else
         status = "Moves: " .. self.moves .. "     Best (" .. n .. "x" .. n .. "): " .. (best or "-")
     end
-    self:header(bb, "SLIDE PUZZLE", status)
+    self:header(bb, "Slide Puzzle", status)
     -- size selector
     local sy = 215
     local bw, gap = 200, 20

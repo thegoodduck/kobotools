@@ -52,6 +52,12 @@ _G.KT_APPS.update = function(on_close)
         if dev:find("%.%.") then return false end
         return dev:match("^plugins/kt_[a-z0-9]+%.koplugin/[%w_.+%-/]+$") ~= nil or dev == "kobotools/apps.txt" or SCRIPTS[dev] == true
     end
+    -- install order: main.lua files after everything else, then by path
+    local function installOrder(a, b)
+        local am, bm = a.dev:match("/main%.lua$") and 1 or 0, b.dev:match("/main%.lua$") and 1 or 0
+        if am ~= bm then return am < bm end
+        return a.dev < b.dev
+    end
     local function localSha(path)
         local a = lfs.attributes(path)
         if not a or a.mode ~= "file" then return nil end
@@ -107,7 +113,7 @@ _G.KT_APPS.update = function(on_close)
                 end
             end
             st:saveSetting("hashes", hashes); st:flush()
-            table.sort(todo, function(a, b) return a.dev < b.dev end)
+            table.sort(todo, installOrder)
             return { todo = todo, apps = apps, new_apps = new_apps, version = m.version }
         end, function(res, err)
             if not res then return K.info("Can't reach the PC: " .. tostring(err) .. "\n\nIs cc-bridge running and the Kobo on the same Wi-Fi?", 6) end
@@ -295,7 +301,8 @@ _G.KT_APPS.update = function(on_close)
                     end
                 end
             end
-            -- install
+            -- install (every main.lua last: a stub main.lua must never arrive before its app.lua)
+            table.sort(todo, installOrder)
             local done, failed, apps = 0, {}, {}
             for _, t in ipairs(todo) do
                 util.makePath((t.path:match("^(.*)/[^/]*$")))

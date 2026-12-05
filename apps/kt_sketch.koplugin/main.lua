@@ -167,7 +167,7 @@ function K.root(L, o)
         vg[#vg + 1] = VerticalSpan:new{ width = L.gap }
     end
     local root = InputContainer:new{
-        name = "kt_game",
+        name = "kt_game", kt_header = L.header,
         covers_fullscreen = true,
         dimen = Geom:new{ x = 0, y = 0, w = L.W, h = L.H },
         FrameContainer:new{

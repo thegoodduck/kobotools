@@ -444,8 +444,8 @@ end
 
 function Soko:drawMenu(bb)
     local KK = package.loaded["ktkit"]
-    if KK then KK.fill(bb, 0, 0, self.W, 128, KK.C.green); K.text(bb, "SOKOBAN", self.W / 2, 64, 60, { bold = true, color = K.WHITE })
-    else K.text(bb, "SOKOBAN", self.W / 2, 70, 60, { bold = true }); bb:paintRect(40, 118, self.W - 80, 4, K.BLACK) end
+    if KK then KK.fill(bb, 0, 0, self.W, 128, KK.C.green); K.text(bb, "Sokoban", self.W / 2, 64, 60, { bold = true, color = K.WHITE })
+    else K.text(bb, "Sokoban", self.W / 2, 70, 60, { bold = true }); bb:paintRect(40, 118, self.W - 80, 4, K.BLACK) end
     K.text(bb, "Select level  (" .. self:solvedCount() .. "/" .. #LEVELS .. " solved)", self.W / 2, 175, 40, {})
     local cols, gap = 3, 24
     local w = math.floor((self.W - 80 - gap * (cols - 1)) / cols)
@@ -467,7 +467,7 @@ end
 function Soko:drawGame(bb)
     if self.menu then return self:drawMenu(bb) end
     local status = string.format("Level %d: %s   Moves %d  Pushes %d", self.lv, LEVELS[self.lv][1], self.moves, self.pushes)
-    self:header(bb, "SOKOBAN", status)
+    self:header(bb, "Sokoban", status)
     local areaTop, areaH = 215, 660
     local c = math.min(110, math.floor((self.W - 60) / self.gw), math.floor(areaH / self.gh))
     local bw, bh = c * self.gw, c * self.gh

@@ -413,7 +413,7 @@ function Reversi:disc(bb, cx, cy, r, color)
 end
 
 function Reversi:drawGame(bb)
-    self:header(bb, "REVERSI", self.status)
+    self:header(bb, "Reversi", self.status)
     local cell = 120
     local bx = math.floor((self.W - cell * N) / 2)
     local by = 215

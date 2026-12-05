@@ -270,7 +270,7 @@ function MM:drawGame(bb)
         if self.best then status = status .. "  Best: " .. self.best end
     elseif self.state == "lost" then status = "Out of guesses. The code is shown above."
     else status = "Guess " .. (#self.guesses + 1) .. " of " .. MAXG end
-    self:header(bb, "MASTERMIND", status)
+    self:header(bb, "Mastermind", status)
     -- legend
     local ly = 214
     bb:paintCircle(150, ly, 12, K.BLACK, 12)

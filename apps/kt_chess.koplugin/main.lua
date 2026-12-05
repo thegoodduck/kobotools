@@ -723,7 +723,7 @@ function Chess:drawPiece(bb, p, cx, cy)
 end
 
 function Chess:drawGame(bb)
-    self:header(bb, "CHESS", self.status)
+    self:header(bb, "Chess", self.status)
     local flip = (self.mode == "black")
     local bx = math.floor((self.W - CELL * 8) / 2)
     local by = 215
