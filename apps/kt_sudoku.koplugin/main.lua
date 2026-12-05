@@ -564,7 +564,8 @@ _G.KT_APPS.sudoku = function(on_close)
         return true
     end
 
-    local function enter(d)
+    local enter, erase, hint
+    enter = function(d)
         msg = nil
         if over then return end
         if not sel then msg = "Select a cell first"; updateStatus(); root:refresh(); return end
@@ -583,7 +584,7 @@ _G.KT_APPS.sudoku = function(on_close)
         save(); updateStatus(); root:refresh(over)
     end
 
-    local function erase()
+    erase = function()
         msg = nil
         if over or not sel or isGiven(sel) or hinted[sel] == 1 then return end
         val[sel], pm[sel] = 0, 0
@@ -602,7 +603,7 @@ _G.KT_APPS.sudoku = function(on_close)
         updateStatus(); root:refresh()
     end
 
-    local function hint()
+    hint = function()
         if over then return end
         local i = sel
         if not i or isGiven(i) or val[i] == sol[i] then
@@ -619,6 +620,15 @@ _G.KT_APPS.sudoku = function(on_close)
         msg = nil
         checkWin()
         save(); updateStatus(); root:refresh(over)
+    end
+
+    -- undo: digits, pencil marks and hints (the hint counter stays honest)
+    local U = require("ktkit").undo(function() return { val, pm, hinted } end)
+    enter, erase, hint = U.wrap(enter), U.wrap(erase), U.wrap(hint)
+    local function undo()
+        if over then return end
+        if U.pop() then wrong = {}; msg = nil; save() else msg = "Nothing to undo" end
+        updateStatus(); root:refresh()
     end
 
     local cell = math.floor(L.board / 9)
@@ -708,9 +718,10 @@ _G.KT_APPS.sudoku = function(on_close)
             msg = nil
             save(); updateStatus(); root:refresh()
         end },
-        { text = "Erase", callback = erase },
+        { text = "Erase", callback = function() erase() end },
         { text = "Check", callback = check },
-        { text = "Hint", callback = hint },
+        { text = "Hint", callback = function() hint() end },
+        { text = "↶ Undo", callback = undo },
     }, L.W - 2 * L.side, L.btn, L.gap, 30)
     btn_pencil = row2.buttons[1]
     K.setBtn(btn_pencil, pencilText(), pencil)
