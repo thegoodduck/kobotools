@@ -723,4 +723,5 @@ return {
     { name = "harehounds", label = "Hare and Hounds", desc = "Three hounds that never step back try to trap the hare. AI or 2 players", cat = "Games" },
     { name = "sixgolf", label = "Six-Card Golf", desc = "The card game Golf vs the computer: lowest score over nine holes, column pairs count zero", cat = "Games" },
     { name = "pentominoes", label = "Pentominoes", desc = "Fit all twelve pentominoes into a box: 6x10, 5x12, 4x15, 3x20 or 8x8 with a hole; hints", cat = "Games" },
+    { name = "straights", label = "Straights", desc = "No repeats in a line; every white run holds consecutive numbers. 6x6 to 9x9", cat = "Games" },
 }
