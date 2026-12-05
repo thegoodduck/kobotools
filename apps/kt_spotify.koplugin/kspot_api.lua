@@ -7,7 +7,7 @@ local A = {}
 A.REDIRECT = "http://127.0.0.1:8888/callback"
 A.SCOPES = "user-read-playback-state user-modify-playback-state user-read-currently-playing "
     .. "playlist-read-private playlist-read-collaborative user-library-read user-library-modify user-read-recently-played "
-    .. "playlist-modify-private playlist-modify-public"
+    .. "playlist-modify-private playlist-modify-public user-read-playback-position user-follow-read"
 local ACCOUNTS = "https://accounts.spotify.com"
 local API = "https://api.spotify.com/v1"
 
@@ -281,6 +281,24 @@ function S:addToPlaylist(pid, uri)
     if not c and (code == 404 or code == 410) then c, t, code = self:call("POST", "/playlists/" .. pid .. "/items", nil, { uris = { uri } }) end
     if not c and code == 403 then return nil, "Adding to playlists needs a new permission: log out of Spotify (⋯ menu) and log in again once." end
     return c, t
+end
+-- saved podcasts, and one show's latest episodes (resume points need user-read-playback-position)
+function S:shows()
+    local c, t = self:call("GET", "/me/shows", { limit = 50 })
+    if not c then return nil, t end
+    return t and t.items or {}
+end
+function S:showEpisodes(id, offset)
+    local c, t = self:call("GET", "/shows/" .. urlencode(id) .. "/episodes", { limit = 50, offset = offset or 0, market = "from_token" })
+    if not c then return nil, t end
+    return t and t.items or {}, t and tonumber(t.total) or 0
+end
+-- artists you follow. Older logins lack user-follow-read (403).
+function S:followedArtists()
+    local c, t, code = self:call("GET", "/me/following", { type = "artist", limit = 50 })
+    if not c and (code == 403 or code == 401) then return nil, "Followed artists need a new permission: log out of Spotify (⋯ menu) and log in again once." end
+    if not c then return nil, t end
+    return t and t.artists and t.artists.items or {}
 end
 function S:me() local c, t = self:call("GET", "/me"); if not c then return nil, t end; return t end
 

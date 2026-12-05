@@ -477,6 +477,86 @@ return function(on_close)
             menu{ title = tostring(ar.name) .. " · popular", items = items }
         end)
     end
+    -- artists you follow: tap to open, hold to play
+    local function pickFollowed()
+        NetworkMgr:runWhenOnline(function()
+            local list, err = api:followedArtists()
+            if not list then return K.info(err, 6) end
+            local items = {}
+            for _, ar in ipairs(list) do
+                if type(ar) == "table" and ar.uri then
+                    items[#items + 1] = { text = "◆ " .. tostring(ar.name), callback = function() openArtist(ar) end,
+                        hold_callback = function() playNow(function() return api:play({ context_uri = ar.uri }) end) end }
+                end
+            end
+            if #items == 0 then return K.info("You don't follow any artists yet.") end
+            menu{ title = "Artists you follow · hold to play", items = items }
+        end)
+    end
+    -- podcasts: a show's episodes, newest first; an episode carries on where you left it
+    local function minutes(ms) return math.max(1, math.floor((tonumber(ms) or 0) / 60000 + 0.5)) .. " min" end
+    local function openShow(show)
+        NetworkMgr:runWhenOnline(function()
+            local eps, total = {}, 0
+            local function load()
+                local list, t = api:showEpisodes(show.id, #eps)
+                if not list then return nil, t end
+                total = t
+                for _, e in ipairs(list) do if type(e) == "table" and e.uri then eps[#eps + 1] = e end end
+                return #list
+            end
+            local n, err = load()
+            if not n then return K.info(err) end
+            if #eps == 0 then return K.info("No episodes to play.") end
+            local m
+            local function build()
+                local items = {}
+                for _, e in ipairs(eps) do
+                    local rp = type(e.resume_point) == "table" and e.resume_point or {}
+                    local mark, from = "", nil
+                    if rp.fully_played then mark = "✓ "
+                    elseif (tonumber(rp.resume_position_ms) or 0) > 0 then
+                        mark = "◐ "
+                        from = tonumber(rp.resume_position_ms)
+                    end
+                    local when = type(e.release_date) == "string" and e.release_date or ""
+                    items[#items + 1] = { text = mark .. tostring(e.name) .. "  ·  " .. when .. "  ·  " .. minutes(e.duration_ms),
+                        hold_callback = queueHold(e), callback = function()
+                        playNow(function() return api:play({ uris = { e.uri }, position_ms = from }) end) end }
+                end
+                if #eps < total then
+                    items[#items + 1] = { text = "More…  (" .. #eps .. " of " .. total .. ")", callback = function()
+                        NetworkMgr:runWhenOnline(function()
+                            local first = #eps + 1
+                            local got, e = load()
+                            if not got then return K.info(e) end
+                            if got == 0 then total = #eps end
+                            m:switchItemTable(nil, build(), math.min(first, #eps))
+                        end)
+                    end }
+                end
+                return items
+            end
+            menu{ title = tostring(show.name), items = build() }
+            m = menus[#menus]
+        end)
+    end
+    local function pickShows()
+        NetworkMgr:runWhenOnline(function()
+            local list, err = api:shows()
+            if not list then return K.info(err) end
+            local items = {}
+            for _, s2 in ipairs(list) do
+                local show = type(s2) == "table" and s2.show
+                if type(show) == "table" and show.id then
+                    items[#items + 1] = { text = "◎ " .. tostring(show.name) .. (show.publisher and ("  —  " .. tostring(show.publisher)) or ""),
+                        callback = function() openShow(show) end }
+                end
+            end
+            if #items == 0 then return K.info("No podcasts saved yet. Follow one in the Spotify app.") end
+            menu{ title = "Your podcasts", items = items }
+        end)
+    end
 
     local function search(q)
         q = tostring(q or ""):gsub("^%s+", ""):gsub("%s+$", "")
@@ -572,7 +652,7 @@ return function(on_close)
                   { text = "⋯", callback = function()
                       local it = item()
                       local id = it and it.type ~= "episode" and type(it.uri) == "string" and it.uri:match("^spotify:track:(.+)$")
-                      local opts = { "Your albums", "Recently played", sleep and "☾  Sleep timer (on)" or "☾  Sleep timer", "Refresh now", "Log out of Spotify" }
+                      local opts = { "Your albums", "Recently played", "Your podcasts", "Artists you follow", sleep and "☾  Sleep timer (on)" or "☾  Sleep timer", "Refresh now", "Log out of Spotify" }
                       if id then
                           table.insert(opts, 1, "♥  Like / unlike “" .. tostring(it.name) .. "”")
                           table.insert(opts, 2, "＋  Add “" .. tostring(it.name) .. "” to a playlist…")
@@ -591,8 +671,10 @@ return function(on_close)
                               end)
                           elseif i == 1 then pickAlbums()
                           elseif i == 2 then pickRecent()
-                          elseif i == 3 then pickSleep()
-                          elseif i == 4 then refreshState()
+                          elseif i == 3 then pickShows()
+                          elseif i == 4 then pickFollowed()
+                          elseif i == 5 then pickSleep()
+                          elseif i == 6 then refreshState()
                           else K.confirm("Log out of Spotify on this Kobo?", function() api:logout(); G.exit() end) end
                       end)
                   end } },
