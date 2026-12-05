@@ -589,9 +589,16 @@ _G.KT_APPS.hex = function(on_close)
         end
     end
 
+    -- Red's edges are solid, Blue's hollow (readable in black & white); on colour they're filled
+    -- with the owner's colour as well
     local function edgeLine(bb, x1, y1, x2, y2, who)
-        K.line(bb, x1, y1, x2, y2, 12, BLACK)
-        if who == 2 then K.line(bb, x1, y1, x2, y2, 4, WHITE) end
+        K.line(bb, x1, y1, x2, y2, 14, BLACK)
+        local KK = package.loaded["ktkit"]
+        if KK then
+            KK.line(bb, x1, y1, x2, y2, who == 1 and 8 or 6, who == 1 and KK.C.red or KK.C.blue)
+        elseif who == 2 then
+            K.line(bb, x1, y1, x2, y2, 4, WHITE)
+        end
     end
 
     local function paint(self, bb, bx, by)
@@ -653,8 +660,8 @@ _G.KT_APPS.hex = function(on_close)
         local iy = by + oy + rowh * (N - 1) + s + 50
         local nb, nw = 0, 0
         for i = 1, NN do if b[i] == 1 then nb = nb + 1 elseif b[i] == 2 then nw = nw + 1 end end
-        K.drawText(bb, "Red: top - bottom (solid edges)", 30, bx, iy, BW, 40, false, true)
-        K.drawText(bb, "Blue: left - right (hollow edges)", 30, bx, iy + 44, BW, 40, false, true)
+        K.drawText(bb, "Red: connect top and bottom (solid red edges)", 30, bx, iy, BW, 40, false, true)
+        K.drawText(bb, "Blue: connect left and right (blue edges)", 30, bx, iy + 44, BW, 40, false, true)
         local t = tally[mode]
         local a, c = (mode == "ai") and "You" or "Red", (mode == "ai") and "CPU" or "Blue"
         K.drawText(bb, string.format("Wins:  %s %d   %s %d      Stones %d / %d", a, t[1], c, t[2], nb, nw), 32,
