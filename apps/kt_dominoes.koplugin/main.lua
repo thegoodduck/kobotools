@@ -218,6 +218,23 @@ function Dom:onInit()
     self.score = (type(sc) == "table" and sc.me and sc.opp and sc.me < TARGET and sc.opp < TARGET) and sc or { me = 0, opp = 0 }
     self.rec = self.set:readSetting("record") or { won = 0, lost = 0 }
     self:newRound()
+    -- resume the round in progress
+    local g = self.set:readSetting("game")
+    if type(g) == "table" and type(g.hand) == "table" and type(g.opp) == "table" and type(g.line) == "table" and #g.line > 0 then
+        self.hand, self.opp, self.line = g.hand, g.opp, g.line
+        self.passes, self.moves, self.sel, self.over = g.passes or 0, g.moves or 0, nil, nil
+        self.msg = "Round resumed — your move."
+    end
+end
+
+-- every refresh keeps the round in progress (the opponent always answers at once, so it's your turn)
+function Dom:refresh(mode)
+    pcall(function()
+        if self.over then self.set:delSetting("game")
+        else self.set:saveSetting("game", { hand = self.hand, opp = self.opp, line = self.line, passes = self.passes, moves = self.moves }) end
+        self.set:flush()
+    end)
+    return Game.refresh(self, mode)
 end
 
 function Dom:save()
