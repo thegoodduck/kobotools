@@ -137,7 +137,7 @@ return function(on_close)
             local col, row = math.floor((tx - 10) / pw), math.floor((ty - py) / ph)
             if col < 0 or col > 5 or row < 0 or row > 1 then return end
             local k = row * 6 + col + 1
-            cur = (cur == k) and nil or k
+            if cur == k then cur = nil else cur = k end
             return after()
         end
         local c, r = math.floor((tx - bx) / cell) + 1, math.floor((ty - by) / cell) + 1

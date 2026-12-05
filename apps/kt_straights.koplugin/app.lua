@@ -203,7 +203,7 @@ return function(on_close)
             tap = function(tx, ty)
                 local i = cellAt(tx, ty)
                 if not i or done or P.black[i] then return end
-                sel = (sel == i) and nil or i
+                if sel == i then sel = nil else sel = i end
                 status(); G.redraw()
             end,
             hold = function(tx, ty)

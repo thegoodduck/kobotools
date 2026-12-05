@@ -724,3 +724,4 @@ harehounds|Hare and Hounds|Three hounds that never step back try to trap the har
 sixgolf|Six-Card Golf|The card game Golf vs the computer: lowest score over nine holes, column pairs count zero|Games|2026-12-05
 pentominoes|Pentominoes|Fit all twelve pentominoes into a box: 6x10, 5x12, 4x15, 3x20 or 8x8 with a hole; hints|Games|2026-12-05
 straights|Straights|No repeats in a line; every white run holds consecutive numbers. 6x6 to 9x9|Games|2026-12-05
+fillomino|Fillomino|Split the grid into regions that match their numbers. 6x6 to 9x9|Games|2026-12-05

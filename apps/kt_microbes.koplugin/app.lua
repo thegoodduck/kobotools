@@ -138,7 +138,7 @@ return function(on_close)
             local c, r = math.floor((tx - ox) / cell) + 1, math.floor((ty - oy) / cell) + 1
             if not onBoard(r, c) then return end
             local v = s.b[r][c]
-            if v == s.turn then ui.sel = (ui.sel and ui.sel[1] == r and ui.sel[2] == c) and nil or { r, c } return true end
+            if v == s.turn then if ui.sel and ui.sel[1] == r and ui.sel[2] == c then ui.sel = nil else ui.sel = { r, c } end return true end
             if v == 0 then
                 local ms = movesFor(s.b, s.turn)
                 if ui.sel then
