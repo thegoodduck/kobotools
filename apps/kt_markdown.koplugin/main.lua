@@ -46,17 +46,26 @@ _G.KT_APPS.markdown = function(on_close)
         local box
         local page = 1
         local G
+        local function make(w, h)
+            box = HtmlBoxWidget:new{ dimen = Geom:new{ w = w, h = h } }
+            box:setContent(md2html(md), CSS, Screen:scaleBySize(18))
+        end
+        -- the status line is drawn before the board: set it whenever the page changes, not while painting
+        local function pg() if box then G.set("Page " .. box.page_number .. " / " .. box.page_count) end end
+        local function turn(d)
+            if not box then return end
+            local n = box.page_number + d
+            if n < 1 or n > box.page_count then return end
+            box:freeBb(); box:setPageNumber(n); pg(); G.redraw()
+        end
         G = K.game{ title = title, color = K.C.teal, on_close = function() end, on_exit = function() if box then box:free() end end,
             paint = function(bb, x, y, w, h)
-                if not box then
-                    box = HtmlBoxWidget:new{ dimen = Geom:new{ w = w, h = h } }
-                    box:setContent(md2html(md), CSS, Screen:scaleBySize(18))
-                end
+                if not box then make(w, h) end
                 box:paintTo(bb, x, y)
-                G.set("Page " .. box.page_number .. " / " .. box.page_count)
             end,
-            rows = { { { text = "◀ Page", callback = function() if box and box.page_number > 1 then box:freeBb(); box:setPageNumber(box.page_number - 1); G.redraw() end end },
-                { text = "Page ▶", callback = function() if box and box.page_number < box.page_count then box:freeBb(); box:setPageNumber(box.page_number + 1); G.redraw() end end } } } }
+            rows = { { { text = "◀ Page", callback = function() turn(-1) end },
+                { text = "Page ▶", callback = function() turn(1) end } } } }
+        if G.bw and G.bh then make(G.bw, G.bh); pg() end
         G.show()
     end
     local m
