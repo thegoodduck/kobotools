@@ -101,7 +101,7 @@ _G.KT_APPS.gamey = function(on_close)
             for i, rc in ipairs(G.cells) do
                 local px, py = P(rc[1], rc[2])
                 local p = s.b[i]
-                if p then D.stone(K, bb, x + px, y + py, d * 0.42, COL[p]) else K.circle(bb, x + px, y + py, d * 0.18, K.C.lyellow); K.circle(bb, x + px, y + py, d * 0.18, K.GRAY, 2) end
+                if p then D.stone(K, bb, x + px, y + py, d * 0.42, COL[p]) else K.circle(bb, x + px, y + py, d * 0.3, K.C.lyellow); K.circle(bb, x + px, y + py, d * 0.3, K.GRAY, 2) end
                 if s.last == i then K.circle(bb, x + px, y + py, d * 0.13, K.WHITE) end
             end
         end,

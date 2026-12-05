@@ -69,11 +69,19 @@ _G.KT_APPS.unblock = function(on_close)
     local function won() return cars[1].c + cars[1].len - 1 == N end
     local function status() G.set(won() and ("Free! Level " .. level .. " in " .. moves .. " moves → Next") or ("Level " .. level .. "   moves " .. moves .. "   tap a car, then where to slide it")) end
     local function paint(bb, x, y, w, h)
-        local gr = K.grid(w, h, N, N)
+        local gr = K.grid(w - 60, h, N, N) -- room on the right for the exit arrow
         K.fill(bb, x + gr.ox, y + gr.oy, gr.cell * N, gr.cell * N, K.GRAY_E)
         for r = 1, N do for c = 1, N do local ax, ay = gr.xy(r, c); K.border(bb, x + ax, y + ay, gr.cell, gr.cell, 1, K.LIGHT) end end
+        -- walls all round, with the exit (row 3, right side) as a green gap with an arrow
+        local bx, by, bs = x + gr.ox, y + gr.oy, gr.cell * N
+        K.fill(bb, bx, by, bs, 8, K.DARK); K.fill(bb, bx, by + bs - 8, bs, 8, K.DARK)
+        K.fill(bb, bx, by, 8, bs, K.DARK); K.fill(bb, bx + bs - 8, by, 8, bs, K.DARK)
         local ex, ey = gr.xy(3, N)
-        K.fill(bb, x + ex + gr.cell - 8, y + ey, 8, gr.cell, K.C.green)
+        local gx = bx + bs - 8
+        K.fill(bb, gx, y + ey + 6, 8, gr.cell - 12, K.GRAY_E)                 -- the gap in the wall
+        local ay = y + ey + gr.cell / 2
+        K.fill(bb, gx + 8, ay - 12, 22, 24, K.C.green)                       -- arrow shaft + head
+        K.poly(bb, { gx + 28, ay - 30, gx + 56, ay, gx + 28, ay + 30 }, K.C.green)
         for i, cr in ipairs(cars) do
             local ax, ay = gr.xy(cr.r, cr.c)
             local ww = cr.h and gr.cell * cr.len or gr.cell
@@ -83,7 +91,7 @@ _G.KT_APPS.unblock = function(on_close)
     end
     local function tap(tx, ty)
         if won() then return end
-        local gr = K.grid(G.bw, G.bh, N, N)
+        local gr = K.grid(G.bw - 60, G.bh, N, N)
         local r, c = gr.hit(tx, ty)
         if not r then return end
         local o = occ(nil)
