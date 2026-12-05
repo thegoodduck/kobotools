@@ -33,26 +33,29 @@ _G.KT_APPS.wordwheel = function(on_close)
     local function nfound() local n = 0 for _ in pairs(found) do n = n + 1 end return n end
     local function status() G.set(string.format("%d of %d words%s · best %d", nfound(), #all, found[target] and " · ★ 8-letter word found!" or "", best)) end
     local function paint(bb, x, y, w, h)
-        local cx, cy = x + w / 2, y + 260
-        local R = 220
+        -- wheel as big as leaves room for the found words below it
+        local R = math.floor(math.min(w * 0.42, 330, (h - 380) / 2))
+        local cx, cy = x + w / 2, y + R + 20
+        local rc = math.floor(R * 0.32)
         K.circle(bb, cx, cy, R, K.C.lyellow); K.ring(bb, cx, cy, R, K.C.orange, 6)
         for i = 1, 7 do
             local a = (i - 1) / 7 * 2 * math.pi - math.pi / 2
-            K.line(bb, cx + math.cos(a + math.pi / 7) * 70, cy + math.sin(a + math.pi / 7) * 70, cx + math.cos(a + math.pi / 7) * R, cy + math.sin(a + math.pi / 7) * R, 4, K.C.orange)
-            K.drawText(bb, letters[i]:upper(), 60, cx + math.cos(a) * 150 - 40, cy + math.sin(a) * 150 - 40, 80, 80, K.C.navy, true)
+            K.line(bb, cx + math.cos(a + math.pi / 7) * rc, cy + math.sin(a + math.pi / 7) * rc, cx + math.cos(a + math.pi / 7) * R, cy + math.sin(a + math.pi / 7) * R, 4, K.C.orange)
+            local lr, bs = R * 0.67, math.floor(R * 0.4)
+            K.drawText(bb, letters[i]:upper(), math.floor(R * 0.27), cx + math.cos(a) * lr - bs / 2, cy + math.sin(a) * lr - bs / 2, bs, bs, K.C.navy, true)
         end
-        K.circle(bb, cx, cy, 70, K.C.red)
-        K.drawText(bb, centre:upper(), 70, cx - 50, cy - 50, 100, 100, K.WHITE, true)
+        K.circle(bb, cx, cy, rc, K.C.red)
+        K.drawText(bb, centre:upper(), math.floor(R * 0.32), cx - rc, cy - rc, 2 * rc, 2 * rc, K.WHITE, true)
         local list = {}
         for _, wd in ipairs(all) do if found[wd] then list[#list + 1] = wd end end
-        local fx, fy = x + 20, y + 520
+        local fx, fy = x + 20, cy + R + 30
         for _, wd in ipairs(list) do
-            local fw = K.textWidth(wd, 22) + 22
-            if fx + fw > x + w - 20 then fx = x + 20; fy = fy + 40 end
-            if fy > y + h - 40 then break end
-            K.rrect(bb, fx, fy, fw, 34, #wd == 8 and K.C.red or K.SEQ[(#wd - 4) % #K.SEQ + 1], 17)
-            K.drawText(bb, wd, 22, fx, fy, fw, 34, K.WHITE, true)
-            fx = fx + fw + 8
+            local fw = K.textWidth(wd, 26) + 26
+            if fx + fw > x + w - 20 then fx = x + 20; fy = fy + 50 end
+            if fy > y + h - 46 then break end
+            K.rrect(bb, fx, fy, fw, 42, #wd == 8 and K.C.red or K.SEQ[(#wd - 4) % #K.SEQ + 1], 21)
+            K.drawText(bb, wd, 26, fx, fy, fw, 42, K.WHITE, true)
+            fx = fx + fw + 10
         end
     end
     local function try(t)
