@@ -246,6 +246,12 @@ function S:artistTop(id)
     if not c then return nil, t end
     return t and t.tracks or {}
 end
+-- an artist's albums and singles, newest first
+function S:artistAlbums(id)
+    local c, t = self:call("GET", "/artists/" .. urlencode(id) .. "/albums", { include_groups = "album,single", market = "from_token", limit = 50 })
+    if not c then return nil, t end
+    return t and t.items or {}
+end
 function S:search(q)
     local c, t = self:call("GET", "/search", { q = q, type = "track,artist,album,playlist", limit = 15 })
     if not c then return nil, t end

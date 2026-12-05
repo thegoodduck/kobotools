@@ -476,6 +476,28 @@ return function(on_close)
             local items = {
                 { text = "▶  Play " .. tostring(ar.name), callback = function() playNow(function() return api:play({ context_uri = ar.uri }) end) end },
             }
+            if ar.id then
+                items[#items + 1] = { text = "◉  Albums & singles…", callback = function()
+                    NetworkMgr:runWhenOnline(function()
+                        local list, err = api:artistAlbums(ar.id)
+                        if not list then return K.info(tostring(err), 6) end
+                        local al, seen = {}, {}
+                        for _, a in ipairs(list) do
+                            -- the same record often comes back once per market: keep the first
+                            local key = type(a) == "table" and (tostring(a.name):lower() .. "|" .. tostring(a.album_type))
+                            if key and a.uri and not seen[key] then
+                                seen[key] = true
+                                local year = type(a.release_date) == "string" and a.release_date:sub(1, 4) or ""
+                                al[#al + 1] = { text = (a.album_type == "single" and "♪ " or "◉ ") .. tostring(a.name) .. (year ~= "" and ("  ·  " .. year) or ""),
+                                    callback = function() openAlbum(a) end,
+                                    hold_callback = function() playNow(function() return api:play({ context_uri = a.uri }) end) end }
+                            end
+                        end
+                        if #al == 0 then return K.info("No albums found for " .. tostring(ar.name) .. ".") end
+                        menu{ title = tostring(ar.name) .. " · albums · hold to play", items = al }
+                    end)
+                end }
+            end
             local top = ar.id and api:artistTop(ar.id) or {}
             local uris = {}
             for _, t in ipairs(top) do if type(t) == "table" and t.uri then uris[#uris + 1] = t.uri end end
