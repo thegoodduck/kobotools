@@ -103,7 +103,19 @@ _G.KT_APPS.nurikabe = function(on_close)
         end end end
         return true
     end
-    local function status() G.set(won and ("Level " .. level .. " solved! ★ Next ▶") or ("Level " .. level .. " · " .. N .. "×" .. N .. " · tap: sea → island dot → clear")) end
+    local function status()
+        G.set(won and ("Level " .. level .. " solved! ★ Next ▶") or ("Level " .. level .. " · " .. N .. "×" .. N .. " · tap: sea → island dot → clear"))
+        -- keep the puzzle in progress so closing the app loses nothing
+        if won then st:delSetting("game") else st:saveSetting("game", { level = level, N = N, clue = clue, s = s }) end
+        st:flush()
+    end
+    local function restore()
+        local g = st:readSetting("game")
+        if type(g) ~= "table" or g.level ~= level or type(g.s) ~= "table" or type(g.clue) ~= "table" then return false end
+        N, clue, s, won = g.N, g.clue, g.s, false
+        for r = 1, N do clue[r] = clue[r] or {} end
+        return true
+    end
     local function paint(bb, x, y, w, h)
         local gr = K.grid(w, h, N, N)
         for r = 1, N do for c = 1, N do
@@ -125,7 +137,7 @@ _G.KT_APPS.nurikabe = function(on_close)
         if check() then won = true; level = level + 1; st:saveSetting("level", level); st:flush(); level = level - 1 end
         status(); G.redraw(won)
     end
-    setup()
+    if not restore() then setup() end
     local U = K.undo(function() return { s } end)
     G = K.game{ title = "Nurikabe", color = K.C.navy, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
         { { text = "Next ▶", callback = function() U.reset(); if won then level = level + 1 end setup(); status(); G.redraw(true) end },

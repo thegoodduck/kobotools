@@ -91,7 +91,19 @@ _G.KT_APPS.slitherlink = function(on_close)
         for _ in pairs(deg) do verts = verts + 1 end
         return n == verts
     end
-    local function status() G.set(won and ("Level " .. level .. " loop closed! ★ Next ▶") or ("Level " .. level .. " · " .. R .. "×" .. C .. " · tap an edge: line → ✕ → clear")) end
+    local function status()
+        G.set(won and ("Level " .. level .. " loop closed! ★ Next ▶") or ("Level " .. level .. " · " .. R .. "×" .. C .. " · tap an edge: line → ✕ → clear"))
+        -- keep the puzzle in progress so closing the app loses nothing
+        if won then st:delSetting("game") else st:saveSetting("game", { level = level, R = R, C = C, region = region, clue = clue, H = H, V = V }) end
+        st:flush()
+    end
+    local function restore()
+        local g = st:readSetting("game")
+        if type(g) ~= "table" or g.level ~= level or type(g.H) ~= "table" or type(g.V) ~= "table" or type(g.clue) ~= "table" then return false end
+        R, C, region, clue, H, V, won = g.R, g.C, g.region or {}, g.clue, g.H, g.V, false
+        for r = 1, R do region[r] = region[r] or {} end
+        return true
+    end
     local function geom(w, h)
         local cell = math.floor(math.min((w - 40) / C, (h - 40) / R))
         return cell, math.floor((w - cell * C) / 2), math.floor((h - cell * R) / 2)
@@ -135,7 +147,7 @@ _G.KT_APPS.slitherlink = function(on_close)
         if check() then won = true; level = level + 1; st:saveSetting("level", level); st:flush(); level = level - 1 end
         status(); G.redraw(won)
     end
-    setup()
+    if not restore() then setup() end
     local U = K.undo(function() return { H, V } end)
     G = K.game{ title = "Slitherlink", color = K.C.blue, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
         { { text = "Next ▶", callback = function() U.reset(); if won then level = level + 1 end setup(); status(); G.redraw(true) end },

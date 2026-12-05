@@ -85,7 +85,19 @@ _G.KT_APPS.bridges = function(on_close)
         for i = 1, #isl do if not seen[i] then return false end end
         return true
     end
-    local function status() G.set(solved() and ("Level " .. level .. " solved! → Next") or ("Level " .. level .. " — tap between two islands to add a bridge")) end
+    local function status()
+        local done = solved()
+        G.set(done and ("Level " .. level .. " solved! → Next") or ("Level " .. level .. " — tap between two islands to add a bridge"))
+        -- keep the puzzle in progress so closing the app loses nothing
+        if done then st:delSetting("game") else st:saveSetting("game", { level = level, N = N, isl = isl, br = br, pairs = pairs_ }) end
+        st:flush()
+    end
+    local function restore()
+        local g = st:readSetting("game")
+        if type(g) ~= "table" or g.level ~= level or type(g.isl) ~= "table" or type(g.pairs) ~= "table" then return false end
+        N, isl, br, pairs_ = g.N, g.isl, g.br or {}, g.pairs
+        return true
+    end
     local function paint(bb, x, y, w, h)
         local gr = K.grid(w, h, N, N)
         local function ctr(s) local ax, ay = gr.xy(s.r, s.c); return x + ax + gr.cell / 2, y + ay + gr.cell / 2 end
@@ -125,7 +137,7 @@ _G.KT_APPS.bridges = function(on_close)
         if solved() then level = level + 1; st:saveSetting("level", level); st:flush(); level = level - 1 end
         status(); G.redraw(solved())
     end
-    setup()
+    if not restore() then setup() end
     local U = K.undo(function() return { br } end)
     G = K.game{ title = "Bridges", color = K.C.blue, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "Next ▶", callback = function() U.reset(); if solved() then level = level + 1 end setup(); status(); G.redraw(true) end },
