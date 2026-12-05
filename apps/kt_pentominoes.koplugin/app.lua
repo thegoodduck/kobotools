@@ -180,7 +180,7 @@ return function(on_close)
         UIManager:forceRePaint()
         local used = {}
         for k in pairs(placed) do used[k] = true end
-        local sol, cut = E.solve(bd, b, used, 400000)
+        local sol, cut = E.solve(bd, b, used, 120000)
         UIManager:close(m)
         if not sol then
             return status(cut and "No way found in time: try again with a few more pieces placed" or "No solution with those pieces where they are: move one")
