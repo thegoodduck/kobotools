@@ -51,7 +51,9 @@ _G.KT_APPS.wordrack = function(on_close)
         for _, i in ipairs(sel) do used[i] = true end
         -- the word being built
         K.drawText(bb, "Your word", 24, x, y + 20, w, 30, K.WHITE)
+        for k = #sel + 1, 7 do K.rbox(bb, x + ox + (k - 1) * ts + 4, y + 64, ts - 8, ts - 8, K.rgb(0x26, 0x5A, 0x3A), K.rgb(0x6F, 0xA0, 0x80), 2, 10) end
         for k, i in ipairs(sel) do tile(bb, x + ox + (k - 1) * ts, y + 60, ts, rack[i], true) end
+        if #sel == 0 then K.drawText(bb, "Tap tiles on your rack below to spell a word", 26, x, y + 80 + ts, w, 40, K.LIGHT) end
         local cur = word()
         if #cur >= 2 then K.drawText(bb, (W.set[cur] and "✓ " or "✗ ") .. score(cur) .. " points", 28, x, y + 70 + ts, w, 40, W.set[cur] and K.C.lgreen or K.C.lred, true) end
         -- rack
