@@ -695,4 +695,5 @@ return {
     { name = "baghchal", label = "Bagh-Chal", desc = "Tigers and goats from Nepal: 4 tigers hunt by jumping, 20 goats try to hem them in. AI or 2 players", cat = "Games" },
     { name = "scopa", label = "Scopa", desc = "The Italian fishing card game against the computer: capture by rank or by sum, sweep the table for a scopa. First to 11", cat = "Games" },
     { name = "cheat", label = "Cheat", desc = "The bluffing card game against three computer players: claim the next rank face down, call Cheat on the liars", cat = "Games" },
+    { name = "sevens", label = "Sevens", desc = "Fan Tan against three computer players: build each suit out from its 7, hold back the cards others need", cat = "Games" },
 }
