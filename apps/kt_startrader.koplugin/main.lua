@@ -109,7 +109,10 @@ _G.KT_APPS.startrader = function(on_close)
     end
     local function pickGood(title, cb) K.choose(title, (function() local o = {} for i, n in ipairs(GOODS) do o[i] = n .. " — " .. g.prices[g.at][i] .. " cr (have " .. g.cargo[i] .. ")" end return o end)(), cb) end
     newGame(); reprice()
-    G = K.game{ title = "Star Trader", color = K.C.navy, paint = paint, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "startrader",
+        get = function() if g.day >= g.maxDay then return nil end return g end,
+        set = function(t) if type(t.cargo) ~= "table" or type(t.prices) ~= "table" or not t.prices[t.at] or type(t.day) ~= "number" then return false end g = t end },
+        title = "Star Trader", color = K.C.navy, paint = paint, on_close = on_close, rows = {
         { { text = "Buy", callback = function() pickGood("Buy which good?", function(i)
               local maxN = math.min(g.hold - used(), math.floor(g.credits / g.prices[g.at][i]))
               if maxN <= 0 then K.info("No room or not enough credits.") return end

@@ -106,7 +106,10 @@ _G.KT_APPS.farm = function(on_close)
         status(); G.redraw(true)
     end
     newSeason()
-    G = K.game{ title = "Little Farm", color = K.C.green, paint = paint, tap = tap, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "farm",
+        get = function() if g.day > 30 then return nil end return g end,
+        set = function(t) if type(t.plots) ~= "table" or #t.plots ~= 12 or type(t.day) ~= "number" or not CROPS[t.seed] then return false end g = t end },
+        title = "Little Farm", color = K.C.green, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "Seed…", callback = function() local o = {} for i, c in ipairs(CROPS) do o[i] = string.format("%s — seed %d, %d days, sells ~%d", c[1], c[2], c[3], c[4]) end K.choose("Seed to plant", o, function(i) g.seed = i; status() end) end },
           { text = "Water all", callback = function()
               if g.day > 30 then return end
