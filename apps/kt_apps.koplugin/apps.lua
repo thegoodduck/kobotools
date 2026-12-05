@@ -739,4 +739,5 @@ return {
     { name = "dara", label = "Dara", desc = "West African game of threes: drop 12 pieces, then step to make lines of three and take; vs CPU or 2 players", cat = "Games" },
     { name = "yinyang", label = "Yin-Yang", desc = "Logic puzzle: fill the grid black and white, each colour one connected group, no 2x2 of one colour", cat = "Games" },
     { name = "creek", label = "Creek", desc = "Logic puzzle: shade squares so corner numbers count them and the white squares stay joined", cat = "Games" },
+    { name = "blackhole", label = "Black Hole", desc = "Patience: play all 52 cards into the hole, one rank up or down, from 17 fans of three", cat = "Games" },
 }
