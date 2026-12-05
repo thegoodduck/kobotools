@@ -70,7 +70,11 @@ _G.KT_APPS.lines = function(on_close)
             if g[r][c] > 0 then K.disc(bb, cx + math.floor(gr.cell / 2), cy + math.floor(gr.cell / 2), math.floor(gr.cell * 0.4), K.SEQ[g[r][c]], K.BLACK, 3) end
         end end
     end
-    local function tap(tx, ty)
+    -- undo the last moves (board, next balls, score); selecting a ball isn't a move
+    local U = K.undo(function() return { g = g, nextb = nextb, score = score, over = over } end, 50,
+        function(t) g, nextb, score, over, sel = t.g, t.nextb, t.score, t.over, nil end)
+    local tap
+    tap = U.wrap(function(tx, ty)
         if over then return end
         local gr = K.grid(G.bw, G.bh - 90, N, N)
         local r, c = gr.hit(tx, ty - 90)
@@ -86,10 +90,13 @@ _G.KT_APPS.lines = function(on_close)
             else G.set("No path there!"); return G.redraw() end
         end
         status(); G.redraw()
-    end
+    end)
     setup()
     G = K.game{ title = "Colour Lines", color = K.C.blue, paint = paint, tap = tap, on_close = on_close, rows = {
-        { { text = "New game", callback = function() setup(); status(); G.redraw(true) end },
+        { { text = "↶ Undo", callback = function()
+              if U.pop() then status() else G.set("Nothing to undo.") end
+              G.redraw() end },
+          { text = "New game", callback = function() setup(); U.reset(); status(); G.redraw(true) end },
           { text = "Rules", callback = function() K.viewer("Colour Lines", "Tap a ball, then an empty cell it can reach (path of empty cells). Lines of 5+ of one colour (also diagonal) disappear and score. After a move that doesn't clear, 3 new balls appear (shown as Next). The game ends when the board is full.") end } } } }
     status(); G.show()
 end
