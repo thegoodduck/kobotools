@@ -11,6 +11,8 @@ return function(on_close)
     local SUITN = { "spades", "hearts", "diamonds", "clubs" }
     local RANKS = { "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K" }
     local hands, up, dealer, phase, turn, trump, maker, trick, tricks, scores, said, msg, last, G
+    -- going alone: the maker plays without their partner (out), 4 points for all five tricks
+    local alone, out, solo_pick = nil, nil, false
     local closed = false
     local function team(p) return (p == 1 or p == 3) and 1 or 2 end
     local function partner(p) return (p + 1) % 4 + 1 end
@@ -53,6 +55,7 @@ return function(on_close)
         for i = 1, 20 do table.insert(hands[(dealer + i - 1) % 4 + 1], d[i]) end
         up = d[21]
         trump, maker, trick = nil, nil, {}
+        alone, out, solo_pick = nil, nil, false
         tricks, said = { 0, 0, 0, 0 }, {}
         phase, turn = "bid1", dealer % 4 + 1
         sortMine()
@@ -97,6 +100,12 @@ return function(on_close)
             end
         end
         if bs >= 6 or p == dealer then return best end
+    end
+    -- go alone with a near-certain hand (bowers and top trumps)
+    local function cpuAlone(p, t)
+        local s = strength(hands[p], t)
+        if p == dealer and phase == "bid1" then s = s + cardWorth(up, t) - 0.3 end
+        return s >= 9.5
     end
     local function cpuDiscard(p)
         local h = hands[p]
@@ -156,7 +165,7 @@ return function(on_close)
         end
         local led = suitOf(trick[1].c)
         local win = winnerOf(trick)
-        if win.p == partner(p) and (#trick == 3 or power(win.c, led) >= 100 or val(win.c) >= 13) then return lowest(led) end
+        if win.p == partner(p) and (#trick == (out and 2 or 3) or power(win.c, led) >= 100 or val(win.c) >= 13) then return lowest(led) end
         local cheapest
         for _, i in ipairs(opts) do
             if power(h[i], led) > power(win.c, led) and (not cheapest or power(h[i], led) < power(h[cheapest], led)) then cheapest = i end
@@ -169,12 +178,19 @@ return function(on_close)
     local function status()
         G.set(string.format("Us %d  ·  Them %d  ·  to %d", scores[1], scores[2], GOAL))
     end
+    local function full() return #trick >= (out and 3 or 4) end -- the trick is complete (being collected)
+    local function nextp(p)
+        local q = p % 4 + 1
+        if q == out then q = q % 4 + 1 end
+        return q
+    end
     local function startPlay()
         phase = "play"
         trick = {}
-        turn = dealer % 4 + 1
+        turn = nextp(dealer)
         sortMine()
-        msg = string.format("%s made %s trump", maker == 1 and "You" or NAMES[maker], SUITN[trump])
+        msg = string.format("%s made %s trump%s", maker == 1 and "You" or NAMES[maker], SUITN[trump], alone and ", alone" or "")
+        if out == 1 then msg = "North is going alone: you sit this hand out" end
     end
     local function scoreHand()
         local mt = team(maker)
@@ -183,7 +199,8 @@ return function(on_close)
         local who = mt == 1 and "You and North" or "West and East"
         last = { lines = {} }
         last.lines[1] = string.format("%s made %s trump and took %d of 5", maker == 1 and "You" or NAMES[maker], SUITN[trump], got)
-        if got == 5 then scores[mt] = scores[mt] + 2; last.lines[2] = who .. " took all five: +2"
+        if got == 5 and alone then scores[mt] = scores[mt] + 4; last.lines[2] = (maker == 1 and "You" or NAMES[maker]) .. " took all five alone: +4"
+        elseif got == 5 then scores[mt] = scores[mt] + 2; last.lines[2] = who .. " took all five: +2"
         elseif got >= 3 then scores[mt] = scores[mt] + 1; last.lines[2] = who .. ": +1"
         else scores[3 - mt] = scores[3 - mt] + 2; last.lines[2] = "Euchred! " .. (mt == 1 and "West and East" or "You and North") .. ": +2" end
         last.lines[3] = string.format("Score: us %d, them %d", scores[1], scores[2])
@@ -201,8 +218,8 @@ return function(on_close)
     local function play(p, i)
         local c = table.remove(hands[p], i)
         trick[#trick + 1] = { p = p, c = c }
-        turn = p % 4 + 1
-        if #trick == 4 then
+        turn = nextp(p)
+        if #trick == (out and 3 or 4) then
             local win = winnerOf(trick)
             tricks[win.p] = tricks[win.p] + 1
             msg = (win.p == 1 and "You take" or (NAMES[win.p] .. " takes")) .. " the trick"
@@ -212,7 +229,7 @@ return function(on_close)
                 trick = {}
                 turn = win.p
                 msg = nil
-                if #hands[1] == 0 then scoreHand() end
+                if tricks[1] + tricks[2] + tricks[3] + tricks[4] == 5 then scoreHand() end
                 advance()
             end)
             return
@@ -220,13 +237,14 @@ return function(on_close)
         advance()
     end
     -- a bid: "order" / "pass" in the first round, a suit number / "pass" in the second
-    local function bid(p, act)
+    local function bid(p, act, solo)
         if phase == "bid1" then
             if act == "order" then
                 trump, maker = up.s, p
-                said[p] = p == dealer and "picks it up" or "orders it up"
+                if solo then alone, out = p, partner(p) end
+                said[p] = (p == dealer and "picks it up" or "orders it up") .. (solo and ", alone" or "")
                 table.insert(hands[dealer], up)
-                if dealer == 1 then
+                if dealer == 1 and out ~= 1 then
                     sortMine()
                     phase, turn = "discard", 1
                     msg = "Tap a card to discard"
@@ -244,7 +262,8 @@ return function(on_close)
         else
             if act ~= "pass" then
                 trump, maker = act, p
-                said[p] = "names " .. K.SUITS[act]
+                if solo then alone, out = p, partner(p) end
+                said[p] = "names " .. K.SUITS[act] .. (solo and ", alone" or "")
                 startPlay()
             else
                 said[p] = "pass"
@@ -258,9 +277,13 @@ return function(on_close)
         if closed or turn == 1 or phase == "done" or phase == "discard" then return end
         UIManager:scheduleIn(1, function()
             if closed or turn == 1 then return end
-            if phase == "bid1" then bid(turn, cpuBid1(turn) and "order" or "pass")
-            elseif phase == "bid2" then bid(turn, cpuBid2(turn) or "pass")
-            elseif phase == "play" and #trick < 4 then play(turn, cpuPick(turn)) end
+            if phase == "bid1" then
+                local o = cpuBid1(turn)
+                bid(turn, o and "order" or "pass", o and cpuAlone(turn, up.s))
+            elseif phase == "bid2" then
+                local t = cpuBid2(turn)
+                bid(turn, t or "pass", t and cpuAlone(turn, t))
+            elseif phase == "play" and not full() then play(turn, cpuPick(turn)) end
         end)
     end
 
@@ -281,8 +304,10 @@ return function(on_close)
         local b = {}
         local by = 480
         if phase == "bid1" then
-            b[1] = { act = "order", text = dealer == 1 and "Pick it up" or "Order it up", x = math.floor(w / 2) - 330, y = by, w = 310, h = 100, bg = K.C.lgreen }
-            b[2] = { act = "pass", text = "Pass", x = math.floor(w / 2) + 20, y = by, w = 310, h = 100, bg = K.GRAY_E }
+            local bw3, gap = math.floor((w - 80 - 40) / 3), 20
+            b[1] = { act = "order", text = dealer == 1 and "Pick it up" or "Order it up", x = 40, y = by, w = bw3, h = 100, bg = K.C.lgreen }
+            b[2] = { act = "order", solo = true, text = "Go alone", x = 40 + bw3 + gap, y = by, w = bw3, h = 100, bg = K.C.lyellow }
+            b[3] = { act = "pass", text = "Pass", x = 40 + 2 * (bw3 + gap), y = by, w = bw3, h = 100, bg = K.GRAY_E }
         elseif phase == "bid2" then
             local tw, gap = 170, 20
             local x0 = math.floor((w - 4 * tw - 3 * gap) / 2)
@@ -290,7 +315,15 @@ return function(on_close)
                 b[#b + 1] = { act = s, text = K.SUITS[s], x = x0 + (s - 1) * (tw + gap), y = by, w = tw, h = 110,
                     bg = s == up.s and K.GRAY_E or K.WHITE, off = s == up.s, suit = s }
             end
-            if dealer ~= 1 then b[#b + 1] = { act = "pass", text = "Pass", x = math.floor(w / 2) - 155, y = by + 135, w = 310, h = 100, bg = K.GRAY_E } end
+            local tog = { act = "toggle", text = solo_pick and "Alone ✓" or "Go alone", x = math.floor(w / 2) - 330, y = by + 135, w = 310, h = 100,
+                bg = solo_pick and K.C.lyellow or K.WHITE }
+            if dealer ~= 1 then
+                b[#b + 1] = tog
+                b[#b + 1] = { act = "pass", text = "Pass", x = math.floor(w / 2) + 20, y = by + 135, w = 310, h = 100, bg = K.GRAY_E }
+            else
+                tog.x = math.floor(w / 2) - 155
+                b[#b + 1] = tog
+            end
         end
         return b
     end
@@ -299,7 +332,8 @@ return function(on_close)
         if phase == "bid1" or phase == "bid2" then
             if said[p] then s = s .. " · " .. said[p] end
         elseif phase ~= "done" then
-            s = s .. " · " .. tricks[p] .. (maker == p and " ★" or "")
+            if p == out then s = s .. " · sits out"
+            else s = s .. " · " .. tricks[p] .. (maker == p and (alone and " ★ alone" or " ★") or "") end
         end
         return s
     end
@@ -347,7 +381,7 @@ return function(on_close)
         end
         local text = msg
         if not text then
-            if phase == "play" and turn == 1 and #trick < 4 then text = "Your turn — tap a raised card"
+            if phase == "play" and turn == 1 and not full() then text = "Your turn — tap a raised card"
             elseif phase == "discard" then text = "Tap a card to discard"
             else text = "" end
         end
@@ -357,7 +391,7 @@ return function(on_close)
             K.drawText(bb, "your side " .. us .. " · theirs " .. (tricks[2] + tricks[4]), 22, x + 10, y + htop - 130, 360, 34, K.WHITE)
         end
         for i, c in ipairs(hands[1]) do
-            local raised = (phase == "play" and turn == 1 and #trick < 4 and legal(1, c)) or phase == "discard"
+            local raised = (phase == "play" and turn == 1 and not full() and legal(1, c)) or phase == "discard"
             K.card(bb, x + hpos[i].x, y + hpos[i].y - (raised and 30 or 0), hcw, hch, c.r, c.s, true,
                 trump and suitOf(c) == trump and phase ~= "bid1" and phase ~= "bid2" or nil)
         end
@@ -381,8 +415,9 @@ return function(on_close)
         if phase == "bid1" or phase == "bid2" then
             for _, b in ipairs(bidButtons(G.bw)) do
                 if not b.off and tx >= b.x and tx < b.x + b.w and ty >= b.y and ty < b.y + b.h then
+                    if b.act == "toggle" then solo_pick = not solo_pick; G.redraw(); return end
                     msg = nil
-                    bid(1, b.act)
+                    bid(1, b.act, b.solo or (phase == "bid2" and b.act ~= "pass" and solo_pick))
                     return
                 end
             end
@@ -402,7 +437,7 @@ return function(on_close)
             advance()
             return
         end
-        if #trick >= 4 then return end
+        if full() then return end
         if legal(1, hands[1][hit]) then
             msg = nil; play(1, hit)
         else
@@ -418,9 +453,9 @@ return function(on_close)
     deal()
     G = K.game{ keep = { app = "euchre",
             get = function()
-                if closed or turn ~= 1 or #trick >= 4 or phase == "done" then return false end
+                if closed or turn ~= 1 or full() or phase == "done" then return false end
                 return { hands = hands, up = up, dealer = dealer, phase = phase, trump = trump, maker = maker,
-                    trick = trick, tricks = tricks, scores = scores, said = said }
+                    trick = trick, tricks = tricks, scores = scores, said = said, alone = alone }
             end,
             set = function(t)
                 if type(t.hands) ~= "table" or #t.hands ~= 4 or type(t.up) ~= "table" or type(t.scores) ~= "table" then return false end
@@ -428,6 +463,7 @@ return function(on_close)
                 hands, up, dealer, phase, turn = t.hands, t.up, tonumber(t.dealer) or 1, t.phase, 1
                 trump, maker = tonumber(t.trump), tonumber(t.maker)
                 trick, tricks, scores, said = t.trick or {}, t.tricks or { 0, 0, 0, 0 }, t.scores, t.said or {}
+                alone = tonumber(t.alone); out = alone and partner(alone) or nil
                 msg = "Game resumed — your turn"
             end },
         title = "Euchre", color = K.C.green, paint = paint, tap = tap, on_close = on_close,
