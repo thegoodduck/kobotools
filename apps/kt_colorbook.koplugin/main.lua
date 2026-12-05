@@ -69,8 +69,9 @@ _G.KT_APPS.colorbook = function(on_close)
         end end
     end
     local function done() for i = 1, nreg do if not fills[i] then return false end end return true end
+    local U = K.undo(function() return { fills } end)
     pad = K.drawpad(W, H + 100, K.WHITE, {
-        tap = function(x, y)
+        tap = U.wrap(function(x, y)
             if y > H + 10 then
                 local i = math.floor(x / math.floor(W / #PAL)) + 1
                 if PAL[i] then cur = i; render(); pad:refreshAll() end
@@ -84,7 +85,7 @@ _G.KT_APPS.colorbook = function(on_close)
             if byNumber then render() else fillRegion(l) end
             pad:refreshAll()
             if byNumber and done() then G.set("Picture complete!") end
-        end,
+        end),
     })
     local function new(kind, num)
         byNumber = num
@@ -93,7 +94,8 @@ _G.KT_APPS.colorbook = function(on_close)
     G = K.game{ title = "Colouring Book", color = K.C.orange, board_widget = pad, on_close = on_close, rows = {
         { { text = "New mosaic", callback = function() new("random", false) end }, { text = "New spiral", callback = function() new("rings", false) end },
           { text = "By number", callback = function() new("random", true) end } },
-        { { text = "Save PNG", callback = function() pad:save("colorbook") end }, { text = "Reveal", callback = function() for i = 1, nreg do fills[i] = target[i] end render(); G.redraw(true) end } } } }
+        { { text = "Save PNG", callback = function() pad:save("colorbook") end }, { text = "↶ Undo", callback = function() if U.pop() then render(); G.redraw(true) else G.set("Nothing to undo"); G.redraw() end end },
+          { text = "Reveal", callback = U.wrap(function() for i = 1, nreg do fills[i] = target[i] end render(); G.redraw(true) end) } } } }
     generate("random"); byNumber = false; render()
     G.set("Pick a colour, tap an area"); G.show()
 end
