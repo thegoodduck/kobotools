@@ -81,10 +81,14 @@ _G.KT_APPS.rollblock = function(on_close)
     end
     local function status()
         if won then G.set("Level " .. level .. " · in the hole in " .. moves .. " moves (best possible " .. best .. ")! ★ Next ▶")
-        elseif fell then G.set("The block fell off! Tap Restart.")
+        elseif fell then G.set("The block fell off! Tap Undo or Restart.")
         else G.set("Level " .. level .. " · moves " .. moves .. " · can be done in " .. best) end
     end
-    local function move(dx, dy)
+    -- undo rolls (a fall too); a solved level stays solved
+    local U = K.undo(function() return { blk = blk, moves = moves, fell = fell } end, 300,
+        function(t) blk, moves, fell = t.blk, t.moves, t.fell end)
+    local move
+    move = U.wrap(function(dx, dy)
         if won or fell then return end
         local nb = roll(blk, dx, dy)
         moves = moves + 1
@@ -92,7 +96,7 @@ _G.KT_APPS.rollblock = function(on_close)
         if not onBoard(nb) then fell = true
         elseif nb.o == 0 and nb.x == hole[1] and nb.y == hole[2] then won = true; level = level + 1; st:saveSetting("level", level); st:flush(); level = level - 1 end
         status(); G.redraw(won)
-    end
+    end)
     local function paint(bb, x, y, w, h)
         local cell = math.floor(math.min(w / W, h / H))
         local ox, oy = x + math.floor((w - cell * W) / 2), y + math.floor((h - cell * H) / 2)
@@ -126,8 +130,11 @@ _G.KT_APPS.rollblock = function(on_close)
     G = K.game{ title = "Roll the Block", color = K.C.orange, paint = paint, on_close = on_close,
         on_swipe = function(dir) if dir == "east" then move(1, 0) elseif dir == "west" then move(-1, 0) elseif dir == "north" then move(0, -1) elseif dir == "south" then move(0, 1) end end, rows = {
         { { text = "◀", callback = function() move(-1, 0) end }, { text = "▲", callback = function() move(0, -1) end }, { text = "▼", callback = function() move(0, 1) end }, { text = "▶", callback = function() move(1, 0) end } },
-        { { text = "Restart", callback = function() blk = { x = start.x, y = start.y, o = 0 }; moves, won, fell = 0, false, false; status(); G.redraw() end },
-          { text = "Next ▶", callback = function() if won then level = level + 1 end setup(); status(); G.redraw(true) end },
+        { { text = "↶ Undo", callback = function()
+              if won or not U.pop() then G.set(won and "Solved! Tap Next ▶" or "Nothing to undo"); return G.redraw() end
+              status(); G.redraw() end },
+          { text = "Restart", callback = function() blk = { x = start.x, y = start.y, o = 0 }; moves, won, fell = 0, false, false; U.reset(); status(); G.redraw() end },
+          { text = "Next ▶", callback = function() if won then level = level + 1 end setup(); U.reset(); status(); G.redraw(true) end },
           { text = "Rules", callback = function() K.viewer("Roll the Block", "Roll the orange block with the arrow buttons. It is two squares tall: standing up it covers one tile, lying down it covers two.\n\nGet it to stand upright on the black hole. If any part of the block goes off the tiles, it falls and you restart.\n\nEvery level is generated and checked to be solvable; the status line shows the fewest moves possible.") end } } } }
     status(); G.show()
 end
