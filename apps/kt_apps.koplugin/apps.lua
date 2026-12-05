@@ -728,4 +728,5 @@ return {
     { name = "senet", label = "Senet", desc = "The ancient Egyptian race game: throwing sticks and the House of Water", cat = "Games" },
     { name = "galaxies", label = "Galaxies", desc = "Split the grid into regions that look the same turned around their dot. 6x6 to 9x9", cat = "Games" },
     { name = "ripple", label = "Ripple Effect", desc = "Regions hold 1 to their size; equal numbers n need n squares between them. 6x6 to 8x8", cat = "Games" },
+    { name = "ecarte", label = "Ecarte", desc = "The 32-card French duel: exchange or play, then take three of five tricks", cat = "Games" },
 }
