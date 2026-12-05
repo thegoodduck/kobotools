@@ -685,3 +685,4 @@ update|Updates|Install new and changed apps over Wi-Fi from your PC, no USB need
 light|Light|Screen brightness and warmth: big tap-to-set bars, presets, on/off; kept for every app|Tools
 btcheck|BT Check|Read-only report of Bluetooth and audio setup (for adding Bluetooth headphones)|Tools
 bluetooth|Bluetooth|Connect headphones and other Bluetooth devices, play a test tone|Tools
+spotify|Spotify|Spotify remote: now playing with cover art, play/pause/skip, volume, devices, playlists and Liked Songs (Premium)|Network

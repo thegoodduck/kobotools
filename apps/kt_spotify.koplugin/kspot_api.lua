@@ -1,0 +1,221 @@
+-- kt_spotify: Spotify Web API client (Authorization Code + PKCE, no client secret).
+-- Controls playback on the user's other devices (Spotify Connect); the Kobo itself plays nothing.
+-- Playback control needs Spotify Premium; reading playlists works on any account.
+local logger = require("logger")
+
+local A = {}
+A.REDIRECT = "http://127.0.0.1:8888/callback"
+A.SCOPES = "user-read-playback-state user-modify-playback-state user-read-currently-playing "
+    .. "playlist-read-private playlist-read-collaborative user-library-read"
+local ACCOUNTS = "https://accounts.spotify.com"
+local API = "https://api.spotify.com/v1"
+
+-- ------------------------------------------------------------------ helpers
+local function urlencode(s)
+    return (tostring(s):gsub("[^%w%-%._~]", function(c) return string.format("%%%02X", c:byte()) end))
+end
+A.urlencode = urlencode
+function A.urldecode(s)
+    s = tostring(s or ""):gsub("+", " ")
+    return (s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
+end
+local function form(t)
+    local out = {}
+    for k, v in pairs(t) do out[#out + 1] = urlencode(k) .. "=" .. urlencode(v) end
+    table.sort(out)
+    return table.concat(out, "&")
+end
+A.form = form
+
+local function randomBytes(n)
+    local f = io.open("/dev/urandom", "rb")
+    if f then local b = f:read(n); f:close(); if b and #b == n then return b end end
+    local t = {}
+    for i = 1, n do t[i] = string.char(math.random(0, 255)) end
+    return table.concat(t)
+end
+
+-- RFC 7636: verifier = 64 chars of [A-Za-z0-9-._~]; challenge = base64url(sha256(verifier))
+local VCHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+function A.newVerifier()
+    local b = randomBytes(64)
+    return (b:gsub(".", function(c) local i = c:byte() % #VCHARS + 1; return VCHARS:sub(i, i) end))
+end
+function A.challenge(verifier)
+    local sha = require("ffi/sha2")
+    local b64 = sha.bin_to_base64(sha.hex_to_bin(sha.sha256(verifier)))
+    return (b64:gsub("+", "-"):gsub("/", "_"):gsub("=", ""))
+end
+
+function A.authorizeURL(client_id, verifier, state)
+    return ACCOUNTS .. "/authorize?" .. form{
+        client_id = client_id, response_type = "code", redirect_uri = A.REDIRECT,
+        code_challenge_method = "S256", code_challenge = A.challenge(verifier),
+        scope = A.SCOPES, state = state or "kt",
+    }
+end
+
+-- The address the browser ended on after login (or just the code) -> code, error
+function A.codeFrom(text)
+    text = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    local err = text:match("[?&]error=([^&#]+)")
+    if err then return nil, A.urldecode(err) end
+    local code = text:match("[?&]code=([^&#]+)")
+    if code then return A.urldecode(code) end
+    if text:match("^[%w%-_]+$") and #text > 40 then return text end
+    return nil, "no code found in that address"
+end
+
+-- Raw HTTPS request. Returns status, body (string), headers; or nil, err. Never throws.
+function A.request(method, url, headers, body)
+    local ok, code, rbody, rh = pcall(function()
+        local https = require("ssl.https")
+        local ltn12 = require("ltn12")
+        local socketutil = require("socketutil")
+        local hdrs = { ["User-Agent"] = "kobotools-spotify/1.0", ["Accept-Encoding"] = "identity" }
+        for k, v in pairs(headers or {}) do hdrs[k] = v end
+        local sink = {}
+        local req = { url = url, method = method, headers = hdrs, sink = ltn12.sink.table(sink) }
+        if body then
+            req.source = ltn12.source.string(body)
+            hdrs["Content-Length"] = tostring(#body)
+        elseif method == "PUT" or method == "POST" then
+            hdrs["Content-Length"] = "0"
+        end
+        socketutil:set_timeout(10, 25)
+        local r, c, h = https.request(req)
+        socketutil:reset_timeout()
+        if r == nil then return nil, "network error: " .. tostring(c) end
+        return c, table.concat(sink), h
+    end)
+    if not ok then
+        pcall(function() require("socketutil"):reset_timeout() end)
+        return nil, tostring(code)
+    end
+    if code == nil then return nil, rbody end
+    return code, rbody, rh
+end
+
+local function decode(body)
+    if not body or body == "" then return nil end
+    local ok, t = pcall(function() return require("rapidjson").decode(body) end)
+    if not ok or type(t) ~= "table" then return nil end
+    return t
+end
+A.decode = decode
+
+-- ------------------------------------------------------------------ session
+local S = {}
+S.__index = S
+
+-- store: a LuaSettings object (keys: client_id, refresh, access, expires)
+function A.new(store) return setmetatable({ store = store }, S) end
+
+function S:clientId() return self.store:readSetting("client_id") end
+function S:loggedIn() return self.store:readSetting("refresh") ~= nil end
+function S:logout()
+    for _, k in ipairs({ "refresh", "access", "expires", "verifier", "me" }) do self.store:delSetting(k) end
+    self.store:flush()
+end
+
+-- Start a login: remembers the verifier, returns the URL to open on the phone.
+function S:beginLogin(client_id)
+    client_id = tostring(client_id or ""):gsub("%s", "")
+    if not client_id:match("^%x+$") or #client_id < 20 then return nil, "That doesn't look like a Spotify Client ID (32 hex characters)." end
+    local v = A.newVerifier()
+    self.store:saveSetting("client_id", client_id)
+    self.store:saveSetting("verifier", v)
+    self.store:flush()
+    return A.authorizeURL(client_id, v)
+end
+
+local function tokenResult(self, code, body)
+    local t = decode(body)
+    if code ~= 200 or not t or not t.access_token then
+        local msg = t and (t.error_description or t.error) or ("HTTP " .. tostring(code))
+        return nil, "Spotify refused: " .. tostring(msg)
+    end
+    self.store:saveSetting("access", t.access_token)
+    self.store:saveSetting("expires", os.time() + (tonumber(t.expires_in) or 3600) - 60)
+    if t.refresh_token then self.store:saveSetting("refresh", t.refresh_token) end
+    self.store:flush()
+    return true
+end
+
+-- Finish a login with the code from the redirect address.
+function S:finishLogin(text)
+    local code, err = A.codeFrom(text)
+    if not code then return nil, err end
+    local v, cid = self.store:readSetting("verifier"), self:clientId()
+    if not v or not cid then return nil, "Start the login again (no pending login on this Kobo)." end
+    local c, body = A.request("POST", ACCOUNTS .. "/api/token",
+        { ["Content-Type"] = "application/x-www-form-urlencoded" },
+        form{ grant_type = "authorization_code", code = code, redirect_uri = A.REDIRECT, client_id = cid, code_verifier = v })
+    if not c then return nil, body end
+    local ok, e = tokenResult(self, c, body)
+    if ok then self.store:delSetting("verifier"); self.store:flush() end
+    return ok, e
+end
+
+function S:refresh()
+    local r, cid = self.store:readSetting("refresh"), self:clientId()
+    if not r or not cid then return nil, "not logged in" end
+    local c, body = A.request("POST", ACCOUNTS .. "/api/token",
+        { ["Content-Type"] = "application/x-www-form-urlencoded" },
+        form{ grant_type = "refresh_token", refresh_token = r, client_id = cid })
+    if not c then return nil, body end
+    if c == 400 then -- refresh token revoked/expired: log out so the user sees the login screen
+        local t = decode(body)
+        if t and t.error == "invalid_grant" then self:logout(); return nil, "Spotify login expired. Log in again." end
+    end
+    return tokenResult(self, c, body)
+end
+
+-- API call with automatic token refresh. Returns status, decoded body (may be nil) or nil, err.
+function S:call(method, path, query, json_body)
+    if not self:loggedIn() then return nil, "not logged in" end
+    if (self.store:readSetting("expires") or 0) <= os.time() or not self.store:readSetting("access") then
+        local ok, err = self:refresh()
+        if not ok then return nil, err end
+    end
+    local url = API .. path
+    if query then url = url .. "?" .. form(query) end
+    local body = json_body and require("rapidjson").encode(json_body) or nil
+    for attempt = 1, 2 do
+        local hdrs = { Authorization = "Bearer " .. self.store:readSetting("access") }
+        if body then hdrs["Content-Type"] = "application/json" end
+        local c, rbody = A.request(method, url, hdrs, body)
+        if not c then return nil, rbody end
+        if c == 401 and attempt == 1 then
+            local ok, err = self:refresh()
+            if not ok then return nil, err end
+        else
+            local t = decode(rbody)
+            if c >= 400 then
+                local msg = t and t.error and (t.error.message or t.error) or ("HTTP " .. c)
+                if c == 403 and tostring(msg):lower():find("premium") then msg = "Playback control needs Spotify Premium." end
+                if c == 404 and tostring(msg):lower():find("device") then msg = "No active device: start Spotify on your phone or computer, or pick one under Devices." end
+                logger.warn("kt_spotify:", method, path, c, msg)
+                return nil, tostring(msg), c
+            end
+            return c, t
+        end
+    end
+end
+
+-- ------------------------------------------------------------------ player shortcuts
+function S:state() local c, t = self:call("GET", "/me/player", { additional_types = "track,episode" }); if c == 204 then return {} end; return t, c == nil and t or nil end
+function S:play(body, device) return self:call("PUT", "/me/player/play", device and { device_id = device } or nil, body) end
+function S:pause() return self:call("PUT", "/me/player/pause") end
+function S:next() return self:call("POST", "/me/player/next") end
+function S:prev() return self:call("POST", "/me/player/previous") end
+function S:volume(p) return self:call("PUT", "/me/player/volume", { volume_percent = math.max(0, math.min(100, math.floor(p))) }) end
+function S:shuffle(on) return self:call("PUT", "/me/player/shuffle", { state = on and "true" or "false" }) end
+function S:seek(ms) return self:call("PUT", "/me/player/seek", { position_ms = math.max(0, math.floor(ms)) }) end
+function S:devices() local c, t = self:call("GET", "/me/player/devices"); if not c then return nil, t end; return t and t.devices or {} end
+function S:transfer(id, play) return self:call("PUT", "/me/player", nil, { device_ids = { id }, play = play and true or false }) end
+function S:playlists() local c, t = self:call("GET", "/me/playlists", { limit = 50 }); if not c then return nil, t end; return t and t.items or {} end
+function S:liked() local c, t = self:call("GET", "/me/tracks", { limit = 50 }); if not c then return nil, t end; return t and t.items or {} end
+function S:me() local c, t = self:call("GET", "/me"); if not c then return nil, t end; return t end
+
+return A

@@ -1,0 +1,302 @@
+-- kt_spotify: Spotify remote. Shows what's playing on your Spotify account (phone, computer, speaker)
+-- with cover art, and controls it: play/pause, skip, volume, shuffle, seek, devices, playlists and
+-- Liked Songs. The Kobo has no speaker; Spotify Connect plays on the chosen device.
+-- Login: a setup page served by the Kobo on the local Wi-Fi (QR code) does the copy/paste on the phone.
+local UIManager = require("ui/uimanager")
+local WidgetContainer = require("ui/widget/container/widgetcontainer")
+local logger = require("logger")
+
+_G.KT_APPS = rawget(_G, "KT_APPS") or {}
+_G.KT_APPS.spotify = function(on_close)
+    local K = require("ktkit")
+    local KT = package.loaded["kt_common"]
+    local LuaSettings = require("luasettings")
+    local NetworkMgr = require("ui/network/manager")
+    local A = require("kspot_api")
+    local Setup = require("kspot_setup")
+
+    local dir = KT and KT.dataDir("spotify") or "/tmp"
+    local store = LuaSettings:open(dir .. "/settings.lua")
+    local api = A.new(store)
+    local GREEN = K.rgb(0x1E, 0xB9, 0x54)
+
+    local G             -- current K.game screen
+    local closed = false
+    local st = {}       -- last /me/player state
+    local msg           -- status line text
+    local cover = { url = nil, bb = nil }
+    local setup         -- running setup server
+    local poll_at = 0
+
+    local function freeCover() if cover.bb then pcall(function() cover.bb:free() end) end cover.bb, cover.url = nil, nil end
+    local function stopSetup() if setup then setup.stop(); setup = nil end end
+    local function quit()
+        closed = true
+        stopSetup()
+        freeCover()
+        store:flush()
+        on_close()
+    end
+
+    local function fmt(ms)
+        ms = math.floor((ms or 0) / 1000)
+        return string.format("%d:%02d", math.floor(ms / 60), ms % 60)
+    end
+
+    local function item() return st.item end
+    local function artists(it)
+        if not it then return "" end
+        if it.artists then
+            local n = {}
+            for _, a in ipairs(it.artists) do n[#n + 1] = a.name end
+            return table.concat(n, ", ")
+        end
+        return it.show and it.show.name or ""
+    end
+    local function imageURL(it)
+        local imgs = it and ((it.album and it.album.images) or it.images or (it.show and it.show.images))
+        if type(imgs) ~= "table" or #imgs == 0 then return nil end
+        -- smallest image that is still >= 300 px (Spotify lists 640, 300, 64)
+        local best = imgs[1]
+        for _, im in ipairs(imgs) do if (im.width or 0) >= 280 then best = im end end
+        return best.url
+    end
+
+    local function loadCover()
+        local url = imageURL(item())
+        if url == cover.url then return end
+        freeCover()
+        cover.url = url
+        if not url then return end
+        local data = K.fetch(url, nil, 600000)
+        if not data then return end
+        local RenderImage = require("ui/renderimage")
+        local ok, bb = pcall(RenderImage.renderImageData, RenderImage, data, #data, false)
+        if ok and bb then cover.bb = bb end
+    end
+
+    -- one round trip to Spotify; errors go to the status line, never thrown
+    local function refreshState(after)
+        NetworkMgr:runWhenOnline(function()
+            local t, err = api:state()
+            if closed then return end
+            if t then st = t; msg = nil; pcall(loadCover) else msg = err end
+            if G then G.set(msg or (st.device and ("on " .. st.device.name .. (st.device.volume_percent and ("  ·  vol " .. st.device.volume_percent .. "%") or "")) or "Nothing playing")); G.redraw() end
+            if after then after() end
+        end)
+    end
+
+    -- run an action, then re-read the player a moment later (Spotify applies commands asynchronously)
+    local function act(fn)
+        NetworkMgr:runWhenOnline(function()
+            local ok, err = fn()
+            if closed then return end
+            if not ok then msg = err; if G then G.set(tostring(err)); G.redraw() end return end
+            UIManager:scheduleIn(1, function() if not closed then refreshState() end end)
+        end)
+    end
+
+    -- periodic refresh while open: every 5 s (progress bar, track changes from other devices)
+    local function tick()
+        if closed or not G then return end
+        if os.time() >= poll_at then poll_at = os.time() + 5; refreshState() end
+        UIManager:scheduleIn(5, tick)
+    end
+
+    -- ---------------------------------------------------------------- pickers
+    local function pickDevice()
+        NetworkMgr:runWhenOnline(function()
+            local list, err = api:devices()
+            if not list then return K.info(err) end
+            if #list == 0 then return K.info("No devices found. Open Spotify on your phone or computer first (same account).", 6) end
+            local names = {}
+            for i, d in ipairs(list) do names[i] = (d.is_active and "● " or "") .. d.name .. "  (" .. tostring(d.type) .. ")" end
+            K.choose("Play on…", names, function(i) act(function() return api:transfer(list[i].id, true) end) end)
+        end)
+    end
+    local function pickPlaylist()
+        NetworkMgr:runWhenOnline(function()
+            local list, err = api:playlists()
+            if not list then return K.info(err) end
+            local items = {}
+            for _, p in ipairs(list) do
+                if p and p.uri then
+                    items[#items + 1] = { text = p.name .. ((p.tracks and p.tracks.total) and ("  ·  " .. p.tracks.total) or ""),
+                        callback = function() act(function() return api:play({ context_uri = p.uri }) end) end }
+                end
+            end
+            if #items == 0 then return K.info("No playlists on this account.") end
+            K.menu{ title = "Playlists", items = items }
+        end)
+    end
+    local function pickLiked()
+        NetworkMgr:runWhenOnline(function()
+            local list, err = api:liked()
+            if not list then return K.info(err) end
+            local uris, items = {}, {}
+            for _, s in ipairs(list) do if s.track and s.track.uri then uris[#uris + 1] = s.track.uri end end
+            for i, s in ipairs(list) do
+                if s.track and s.track.uri then
+                    items[#items + 1] = { text = s.track.name .. "  —  " .. artists(s.track), callback = function()
+                        act(function() return api:play({ uris = uris, offset = { position = i - 1 } }) end) end }
+                end
+            end
+            if #items == 0 then return K.info("No Liked Songs yet.") end
+            K.menu{ title = "Liked Songs", items = items }
+        end)
+    end
+
+    -- ---------------------------------------------------------------- player screen
+    local showPlayer, showSetup
+    function showPlayer()
+        stopSetup()
+        local function volume(d)
+            local v = (st.device and st.device.volume_percent) or 50
+            act(function() return api:volume(v + d) end)
+        end
+        G = K.game{
+            title = "Spotify", color = GREEN, on_close = quit,
+            rows = {
+                { { text = "⏮", callback = function() act(function() return api:prev() end) end },
+                  { text = "▶ / ❚❚", callback = function()
+                      act(function() if st.is_playing then return api:pause() end return api:play() end) end },
+                  { text = "⏭", callback = function() act(function() return api:next() end) end } },
+                { { text = "Vol −", callback = function() volume(-10) end },
+                  { text = "Vol +", callback = function() volume(10) end },
+                  { text = "Shuffle", callback = function() act(function() return api:shuffle(not st.shuffle_state) end) end },
+                  { text = "Devices", callback = pickDevice } },
+                { { text = "Playlists", callback = pickPlaylist },
+                  { text = "Liked", callback = pickLiked },
+                  { text = "Refresh", callback = function() refreshState() end },
+                  { text = "Log out", callback = function()
+                      K.confirm("Log out of Spotify on this Kobo?", function() api:logout(); G.exit() end) end } },
+            },
+            paint = function(bb, x, y, w, h)
+                K.fill(bb, x, y, w, h, K.WHITE)
+                local it = item()
+                local pad = math.floor(w * 0.06)
+                local side = math.min(w - 2 * pad, h - 330)
+                local cx = x + math.floor((w - side) / 2)
+                if cover.bb and side > 60 then
+                    -- scale the cover into the square
+                    local ok, sc = pcall(function() return cover.bb:scale(side, side) end)
+                    if ok and sc then bb:blitFrom(sc, cx, y + pad, 0, 0, side, side); sc:free()
+                    else K.fill(bb, cx, y + pad, side, side, K.C.lgreen) end
+                elseif side > 60 then
+                    K.rrect(bb, cx, y + pad, side, side, K.C.lgreen, 24)
+                    K.drawText(bb, "♫", math.floor(side / 3), cx, y + pad, side, side, GREEN, true)
+                end
+                local ty = y + pad + math.max(side, 0) + 24
+                if not it then
+                    K.drawText(bb, msg or "Nothing playing", 34, x, ty, w, 50, K.BLACK, true)
+                    K.drawText(bb, "Start Spotify on a phone or computer, or tap Devices / Playlists.", 24, x, ty + 60, w, 40, K.GRAY)
+                    return
+                end
+                K.drawText(bb, it.name or "", 36, x + pad, ty, w - 2 * pad, 50, K.BLACK, true)
+                K.drawText(bb, artists(it), 28, x + pad, ty + 56, w - 2 * pad, 40, K.DARK)
+                local album = it.album and it.album.name or ""
+                if album ~= "" then K.drawText(bb, album, 24, x + pad, ty + 98, w - 2 * pad, 36, K.GRAY) end
+                -- progress bar (tap it to seek)
+                local by = ty + 150
+                local bw = w - 2 * pad
+                local dur = it.duration_ms or 0
+                local pos = st.progress_ms or 0
+                K.rrect(bb, x + pad, by, bw, 14, K.GRAY_E, 7)
+                if dur > 0 then K.rrect(bb, x + pad, by, math.max(14, math.floor(bw * math.min(1, pos / dur))), 14, GREEN, 7) end
+                K.drawTextL(bb, fmt(pos), 22, x + pad, by + 22, K.DARK)
+                local d = fmt(dur)
+                K.drawTextL(bb, d, 22, x + pad + bw - K.textWidth(d, 22), by + 22, K.DARK)
+                local flags = (st.is_playing and "▶ playing" or "❚❚ paused") .. (st.shuffle_state and "   ·   shuffle" or "")
+                K.drawText(bb, flags, 22, x, by + 20, w, 30, K.GRAY)
+                G.seekbar = { x = x + pad, y = by - 30, w = bw, h = 74, dur = dur }
+            end,
+            tap = function(tx, ty)
+                local sb = G and G.seekbar
+                if sb and sb.dur > 0 and tx >= sb.x and tx <= sb.x + sb.w and ty >= sb.y and ty <= sb.y + sb.h then
+                    local ms = (tx - sb.x) / sb.w * sb.dur
+                    st.progress_ms = ms
+                    G.redraw()
+                    act(function() return api:seek(ms) end)
+                end
+            end,
+        }
+        G.show()
+        G.set("Loading…")
+        poll_at = 0
+        tick()
+    end
+
+    -- ---------------------------------------------------------------- setup screen
+    function showSetup()
+        local ip = Setup.localIP()
+        local srv, err = Setup.start({
+            redirect = A.REDIRECT, client_id = api:clientId(),
+            login = function(cid) return api:beginLogin(cid) end,
+            code = function(text) return api:finishLogin(text) end,
+        }, A.urldecode)
+        setup = srv
+        local url = ip and ("http://" .. ip .. ":" .. Setup.PORT .. "/") or nil
+        local S = K.game{
+            title = "Spotify · set up", color = GREEN, on_close = quit,
+            rows = { { { text = "Check again", callback = function() if setup and setup.poll() then end end },
+                       { text = "Exit", callback = function() if G then G.exit() end end } } },
+            paint = function(bb, x, y, w, h)
+                K.fill(bb, x, y, w, h, K.WHITE)
+                local pad = 40
+                local yy = y + 20
+                yy = yy + K.drawWrapped(bb, "Control Spotify from your Kobo. Set it up from your phone (Spotify Premium is needed to control playback):", 28, x + pad, yy, w - 2 * pad, K.BLACK) + 20
+                if not srv then
+                    K.drawWrapped(bb, "Could not start the setup page: " .. tostring(err), 26, x + pad, yy, w - 2 * pad, K.C.red)
+                    return
+                end
+                if not url then
+                    K.drawWrapped(bb, "Connect the Kobo to Wi-Fi, then exit and open Spotify again.", 26, x + pad, yy, w - 2 * pad, K.C.red)
+                    return
+                end
+                yy = yy + K.drawWrapped(bb, "1. Put your phone on the same Wi-Fi.  2. Scan this code (or type the address) and follow the page.", 26, x + pad, yy, w - 2 * pad, K.DARK) + 24
+                local ok, qr = pcall(function() return require("ffi/qrencode").qrcode(url) end)
+                if ok and qr then
+                    local n = #qr
+                    local m = math.floor(math.min(w - 2 * pad, h - (yy - y) - 140) * 0.8 / n)
+                    local qx = x + math.floor((w - m * n) / 2)
+                    K.fill(bb, qx - 20, yy - 20, m * n + 40, m * n + 40, K.WHITE)
+                    for cxx, col in ipairs(qr) do
+                        for cyy, val in ipairs(col) do
+                            if val > 0 then bb:paintRect(qx + (cxx - 1) * m, yy + (cyy - 1) * m, m, m, K.BLACK) end
+                        end
+                    end
+                    yy = yy + m * n + 30
+                end
+                K.drawText(bb, url, 32, x, yy, w, 44, GREEN, true)
+                K.drawText(bb, "This screen moves on by itself when you're logged in.", 22, x, yy + 56, w, 30, K.GRAY)
+            end,
+        }
+        G = S
+        S.show()
+        S.set(url and "Waiting for your phone…" or "No Wi-Fi")
+        local function serve()
+            if closed or setup ~= srv or not srv then return end
+            local done = false
+            local ok, e = pcall(function() done = srv.poll() end)
+            if not ok then logger.warn("kt_spotify serve:", e) end
+            if done then
+                stopSetup()
+                UIManager:scheduleIn(1, function()
+                    if closed then return end
+                    UIManager:close(S.root)
+                    showPlayer()
+                end)
+                return
+            end
+            UIManager:scheduleIn(1, serve)
+        end
+        if srv then serve() end
+    end
+
+    -- G.exit() on the player after "Log out" -> quit(); re-opening shows setup. Start:
+    if api:loggedIn() then showPlayer() else
+        NetworkMgr:runWhenOnline(function() if not closed then showSetup() end end)
+    end
+end
+
+return WidgetContainer:extend{ name = "kt_spotify", is_doc_only = false }
