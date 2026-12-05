@@ -323,7 +323,8 @@ _G.KT_APPS.hanoi = function(on_close)
         if sel then
             bb:paintRect(x + (sel - 1) * slot + math.floor(10 * u), y, slot - math.floor(20 * u), bh, Blitbuffer.COLOR_GRAY_E)
         end
-        local dh = math.floor(58 * u)
+        -- disks as thick as the pegs allow (few disks were thin slivers at the foot of tall pegs)
+        local dh = math.max(math.floor(58 * u), math.min(math.floor(130 * u), math.floor((baseY - topY) / (n + 1))))
         local maxw = slot - math.floor(40 * u)
         local minw = math.floor(70 * u)
         for p = 1, 3 do
@@ -333,7 +334,8 @@ _G.KT_APPS.hanoi = function(on_close)
                 local w = minw + math.floor((maxw - minw) * (d - 1) / math.max(1, n - 1))
                 local dy = baseY - k * dh
                 local KK = package.loaded["ktkit"]
-                if KK then KK.fill(bb, cx - math.floor(w / 2), dy, w, dh - math.floor(8 * u), KK.SEQ[(d - 1) % #KK.SEQ + 1])
+                if KK then KK.rrect(bb, cx - math.floor(w / 2), dy, w, dh - math.floor(8 * u), KK.SEQ[(d - 1) % #KK.SEQ + 1], math.floor(dh / 5))
+                    KK.border(bb, cx - math.floor(w / 2), dy, w, dh - math.floor(8 * u), 3, BLACK, math.floor(dh / 5))
                 else bb:paintRect(cx - math.floor(w / 2), dy, w, dh - math.floor(8 * u),
                     (d % 2 == 0) and Blitbuffer.COLOR_GRAY_5 or BLACK) end
             end
