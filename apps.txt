@@ -693,3 +693,4 @@ xiangqi|Xiangqi|Chinese chess: generals in palaces, cannons that jump to capture
 shogi|Shogi|Japanese chess: captured pieces change sides and drop back in, promotion near the far side. AI or 2 players|Games|2026-12-05
 ohhell|Oh Hell|Bid exactly how many tricks you will take against three computer players. Hands shrink to one card and grow back|Games|2026-12-05
 baghchal|Bagh-Chal|Tigers and goats from Nepal: 4 tigers hunt by jumping, 20 goats try to hem them in. AI or 2 players|Games|2026-12-05
+scopa|Scopa|The Italian fishing card game against the computer: capture by rank or by sum, sweep the table for a scopa. First to 11|Games|2026-12-05

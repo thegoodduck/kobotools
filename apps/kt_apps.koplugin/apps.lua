@@ -693,4 +693,5 @@ return {
     { name = "shogi", label = "Shogi", desc = "Japanese chess: captured pieces change sides and drop back in, promotion near the far side. AI or 2 players", cat = "Games" },
     { name = "ohhell", label = "Oh Hell", desc = "Bid exactly how many tricks you will take against three computer players. Hands shrink to one card and grow back", cat = "Games" },
     { name = "baghchal", label = "Bagh-Chal", desc = "Tigers and goats from Nepal: 4 tigers hunt by jumping, 20 goats try to hem them in. AI or 2 players", cat = "Games" },
+    { name = "scopa", label = "Scopa", desc = "The Italian fishing card game against the computer: capture by rank or by sum, sweep the table for a scopa. First to 11", cat = "Games" },
 }
