@@ -3,7 +3,7 @@ _G.KT_APPS = rawget(_G, "KT_APPS") or {}
 _G.KT_APPS.stickies = function(on_close)
     local K = require("ktkit")
     local st = K.settings("stickies")
-    local notes = st:readSetting("notes") or { { t = "Welcome! Tap a note to edit it.", c = 1 }, { t = "Hold… no — tap ＋ New to add another.", c = 2 } }
+    local notes = st:readSetting("notes") or { { t = "Welcome! Tap a note to edit it.", c = 1 }, { t = "Tap ＋ New to add another; ◀ ▶ turn pages.", c = 2 } }
     local COLS = { K.C.lyellow, K.C.lpink, K.C.lblue, K.C.lgreen, K.C.lorange, K.C.lpurple }
     local page = 0
     local PER = 6
@@ -21,7 +21,7 @@ _G.KT_APPS.stickies = function(on_close)
             K.fill(bb, nx + 10, ny + 10, nw - 24, 22, K.SEQ[n.c] or K.C.yellow)
             K.drawWrapped(bb, n.t, 30, nx + 26, ny + 46, nw - 56, K.BLACK, false, 1.25)
         end
-        if #notes == 0 then K.drawText(bb, "No notes — tap ＋ New", 36, x, y, w, h, K.GRAY) end
+        if #notes == 0 then K.empty(bb, x, y, w, h, "✎", "No notes", "Tap ＋ New to stick a note here.") end
     end
     local function tap(tx, ty)
         local nw, nh = math.floor(G.bw / 2), math.floor(G.bh / 3)

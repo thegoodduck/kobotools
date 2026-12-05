@@ -182,6 +182,31 @@ function K.drawWrapped(bb, text, px, x, y, w, color, bold, line_gap)
     return yy - y
 end
 
+-- Empty-state card for a board with nothing in it yet: a big symbol in a pale disc, a bold title and a
+-- centred, wrapped hint (e.g. which button to press). K.empty(bb, x, y, w, h, "☐", "No books out", "Tap ＋ Book…")
+-- Draw it after an early "if #list == 0 then K.empty(...) return end". color tints the disc (default grey).
+function K.empty(bb, x, y, w, h, symbol, title, hint, color)
+    local cx = x + math.floor(w / 2)
+    local top = y + math.max(20, math.floor(h * 0.18))
+    local r = 90
+    K.circle(bb, cx, top + r, r, color or K.GRAY_E)
+    K.drawText(bb, symbol or "☐", 96, cx - r, top, 2 * r, 2 * r, (type(color) == "nil") and K.GRAY or K.WHITE, true)
+    local ty = top + 2 * r + 30
+    K.drawText(bb, title or "", 40, x + 20, ty, w - 40, 60, K.BLACK, true)
+    ty = ty + 80
+    if hint then
+        local words, line, maxw = {}, "", w - 160
+        for wd in tostring(hint):gmatch("%S+") do words[#words + 1] = wd end
+        for i, wd in ipairs(words) do
+            local try = line == "" and wd or (line .. " " .. wd)
+            if K.textWidth(try, 30) > maxw and line ~= "" then
+                K.drawText(bb, line, 30, x, ty, w, 44, K.DARK); ty = ty + 44; line = wd
+            else line = try end
+            if i == #words then K.drawText(bb, line, 30, x, ty, w, 44, K.DARK) end
+        end
+    end
+end
+
 -- ---------------------------------------------------------------- drawing
 function K.line(bb, x1, y1, x2, y2, t, color)
     local dx, dy = x2 - x1, y2 - y1

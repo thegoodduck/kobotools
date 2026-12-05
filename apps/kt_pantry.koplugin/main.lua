@@ -13,7 +13,7 @@ _G.KT_APPS.pantry = function(on_close)
     local function colOf(d) if d < 0 then return K.C.red, "expired " .. (-d) .. "d ago" elseif d == 0 then return K.C.red, "today" elseif d <= 3 then return K.C.orange, "in " .. d .. "d" elseif d <= 7 then return K.C.yellow, "in " .. d .. "d" end return K.C.green, "in " .. d .. "d" end
     local function paint(bb, x, y, w, h)
         sortIt()
-        if #items == 0 then K.drawText(bb, "Add food with an expiry date", 32, x, y, w, h, K.GRAY) return end
+        if #items == 0 then K.empty(bb, x, y, w, h, "◫", "Pantry is empty", "Tap ＋ Add for food with an expiry date; the ones to use soon rise to the top.") return end
         local pages = math.max(1, math.ceil(#items / PER))
         page = math.min(page, pages)
         local rh = math.floor((h - 40) / PER)

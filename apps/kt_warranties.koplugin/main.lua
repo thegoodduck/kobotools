@@ -17,7 +17,7 @@ _G.KT_APPS.warranties = function(on_close)
     local function left(it) local e = expiry(it); return e and (e - K.dayNum(K.today())) or -99999 end
     local function paint(bb, x, y, w, h)
         table.sort(items, function(a, b) return left(a) < left(b) end)
-        if #items == 0 then K.drawText(bb, "Add a purchase to track its warranty", 30, x, y, w, h, K.GRAY) return end
+        if #items == 0 then K.empty(bb, x, y, w, h, "✓", "No warranties tracked", "Tap ＋ Add with what you bought, when, and for how long it is covered; expiring ones come first.") return end
         local pages = math.max(1, math.ceil(#items / PER))
         page = math.min(page, pages)
         local rh = math.floor((h - 40) / PER)

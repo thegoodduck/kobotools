@@ -11,7 +11,7 @@ _G.KT_APPS.libraryloans = function(on_close)
     local function left(b) return K.dayNum(b.due) - K.dayNum(K.today()) end
     local function paint(bb, x, y, w, h)
         table.sort(books, function(a, b) return left(a) < left(b) end)
-        if #books == 0 then K.drawText(bb, "No library books out — add one!", 30, x, y, w, h, K.GRAY) return end
+        if #books == 0 then K.empty(bb, x, y, w, h, "▤", "No library books out", "Tap ＋ Book when you borrow one; the soonest due date stays at the top, so nothing goes overdue.") return end
         local rh = math.floor((h - 40) / PER)
         page = math.min(page, math.ceil(#books / PER))
         for k = 1, PER do

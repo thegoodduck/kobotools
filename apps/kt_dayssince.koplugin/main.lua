@@ -14,7 +14,7 @@ _G.KT_APPS.dayssince = function(on_close)
         return cols, math.floor(w / cols), math.min(220, math.floor(h / rows))
     end
     local function paint(bb, x, y, w, h)
-        if #items == 0 then K.drawText(bb, "Add something to keep track of", 32, x, y, w, h, K.GRAY) return end
+        if #items == 0 then K.empty(bb, x, y, w, h, "↻", "Nothing tracked yet", "Tap ＋ Add for things you do now and then (watered plants, changed the sheets, called Mum) and see how many days it has been.") return end
         local cols, cw, chh = layout(w, h)
         for i, it in ipairs(items) do
             local cx, cy = x + ((i - 1) % cols) * cw, y + math.floor((i - 1) / cols) * chh
