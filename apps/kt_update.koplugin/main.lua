@@ -69,7 +69,7 @@ _G.KT_APPS.update = function(on_close)
             { Authorization = "Bearer " .. cc.token })
     end
 
-    local menu, plan, install, ghItems
+    local menu, plan, install, ghItems, rebuild
     local link_st = LuaSettings:open(KT.dataDir("link") .. "/state.lua")
     local function linkItem()
         local on = link_st:readSetting("enabled") ~= false
@@ -372,36 +372,81 @@ _G.KT_APPS.update = function(on_close)
             K.viewer("What's new on " .. ghRef(), r)
         end)
     end
+    -- GET a GitHub API path, decoded; nil + a readable error
+    local function ghApi(path)
+        local tmp = "/tmp/kt-ghupdate-api.json"
+        local h = { Accept = "application/vnd.github+json" }
+        local tok = ghToken()
+        if tok then h.Authorization = "Bearer " .. tok end
+        local base = st:readSetting("gh_api") or "https://api.github.com"
+        local c, err = httpGet(base .. path, tmp, h)
+        if not c then return nil, err end
+        local f = io.open(tmp, "rb"); local body = f and f:read("*a") or ""; if f then f:close() end
+        os.remove(tmp)
+        if c == 401 then return nil, "GitHub refused the token (401): it may have expired." end
+        if c == 404 then return nil, "not found: the repository is private, or the name is wrong. Make it public, or set a GitHub token." end
+        if c == 403 then return nil, "GitHub is rate-limiting this network (HTTP 403). Try again in an hour, or set a token." end
+        if c ~= 200 then return nil, "GitHub answered HTTP " .. tostring(c) end
+        local ok, data = pcall(json.decode, body)
+        if not ok or type(data) ~= "table" then return nil, "GitHub's answer didn't make sense." end
+        return data
+    end
+    local function setRef(t)
+        t = tostring(t or ""):gsub("%s", "")
+        if t == "" or not t:match("^[%w%._/%-]+$") or t:find("%.%.") then return K.info("That isn't a branch name.") end
+        st:saveSetting("gh_ref", t); st:flush()
+        K.info("Branch set to " .. t .. ".", 2)
+        if rebuild then rebuild() end
+    end
+    -- pick a branch from the repository's list (typing one stays possible)
+    local function pickBranch()
+        local function typeIt() K.input("GitHub branch or tag", "master", setRef, ghRef()) end
+        K.work("Asking GitHub for the branches…", function() return ghApi("/repos/" .. ghRepo() .. "/branches?per_page=100") end, function(list, err)
+            if not list then K.info("Couldn't list branches: " .. tostring(err) .. "\n\nYou can type the name instead.", 6); return typeIt() end
+            local names = {}
+            for _, b in ipairs(list) do if type(b) == "table" and type(b.name) == "string" then names[#names + 1] = b.name end end
+            table.sort(names, function(a, b)
+                -- the default branches first, then the rest by name
+                local function rank(n) return (n == "master" or n == "main") and 0 or 1 end
+                if rank(a) ~= rank(b) then return rank(a) < rank(b) end
+                return a < b
+            end)
+            local opts = {}
+            for i, n in ipairs(names) do opts[i] = (n == ghRef() and "✓ " or "") .. n end
+            opts[#opts + 1] = "Type a branch or tag name…"
+            K.choose("Install from which branch?", opts, function(i)
+                if names[i] then setRef(names[i]) else typeIt() end
+            end)
+        end)
+    end
     ghItems = function()
         return {
             { text = "What's new on GitHub (" .. ghRef() .. ")", callback = ghNews },
             { text = "⇩ Update from GitHub: " .. ghRepo() .. " @ " .. ghRef(), callback = function()
                 K.confirm("Download " .. ghRepo() .. " (" .. ghRef() .. ", about 2 MB) and install every changed app?", ghUpdate)
             end },
-            { text = "GitHub branch: " .. ghRef() .. "  (tap to change)", callback = function()
-                K.input("GitHub branch or tag", "master", function(t)
-                    t = tostring(t or ""):gsub("%s", "")
-                    if t == "" or not t:match("^[%w%._/%-]+$") or t:find("%.%.") then return K.info("That isn't a branch name.") end
-                    st:saveSetting("gh_ref", t); st:flush()
-                    K.info("Branch set to " .. t .. ". Reopen Updates to see it in the menu.", 3)
-                end, ghRef())
-            end },
+            { text = "GitHub branch: " .. ghRef() .. "  (tap to change)", callback = pickBranch },
             { text = "GitHub token (private repo only): " .. (ghToken() and "set" or "not set"), callback = function()
                 K.input("GitHub token (read-only, Contents: read). Empty = none", "", function(t)
                     t = tostring(t or ""):gsub("%s", "")
                     if t ~= "" and not t:match("^[%w_]+$") then return K.info("That doesn't look like a GitHub token.") end
                     if t ~= "" then st:saveSetting("gh_token", t) else st:delSetting("gh_token") end; st:flush()
-                    K.info(t ~= "" and "Token saved on this Kobo. Reopen Updates." or "Token removed.", 3)
+                    K.info(t ~= "" and "Token saved on this Kobo." or "Token removed.", 2)
+                    if rebuild then rebuild() end
                 end)
             end },
         }
     end
 
-    local items = ghItems()
-    table.insert(items, { text = "Check the PC for updates (cc-bridge)", callback = check })
-    table.insert(items, { text = "Last install: " .. (st:readSetting("last") or "never") })
-    table.insert(items, linkItem())
-    menu = K.menu{ title = "Updates", items = items, on_close = on_close }
+    local function allItems()
+        local items = ghItems()
+        table.insert(items, { text = "Check the PC for updates (cc-bridge)", callback = check })
+        table.insert(items, { text = "Last install: " .. (st:readSetting("last") or "never") })
+        table.insert(items, linkItem())
+        return items
+    end
+    rebuild = function() if menu then K.refill(menu, "Updates", allItems()) end end
+    menu = K.menu{ title = "Updates", items = allItems(), on_close = on_close }
     -- only ask the PC on its own if a PC is set up; otherwise GitHub is the way
     if bridge() then UIManager:scheduleIn(0.5, check) end
 end
