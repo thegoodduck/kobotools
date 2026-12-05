@@ -155,6 +155,42 @@ _G.KT_APPS.spotify = function(on_close)
         end)
     end
 
+    local function search(q)
+        q = tostring(q or ""):gsub("^%s+", ""):gsub("%s+$", "")
+        if q == "" then return end
+        store:saveSetting("last_search", q); store:flush()
+        NetworkMgr:runWhenOnline(function()
+            local r, err = api:search(q)
+            if not r then return K.info(err) end
+            local items, uris = {}, {}
+            local tracks = (r.tracks and r.tracks.items) or {}
+            for _, t in ipairs(tracks) do if t and t.uri then uris[#uris + 1] = t.uri end end
+            for i, t in ipairs(tracks) do
+                if t and t.uri then
+                    items[#items + 1] = { text = "♪ " .. tostring(t.name) .. "  —  " .. artists(t), callback = function()
+                        act(function() return api:play({ uris = uris, offset = { position = i - 1 } }) end) end }
+                end
+            end
+            for _, a in ipairs((r.albums and r.albums.items) or {}) do
+                if a and a.uri then
+                    items[#items + 1] = { text = "◉ " .. tostring(a.name) .. "  —  " .. artists(a), callback = function()
+                        act(function() return api:play({ context_uri = a.uri }) end) end }
+                end
+            end
+            for _, p in ipairs((r.playlists and r.playlists.items) or {}) do
+                if type(p) == "table" and p.uri then -- Spotify returns null entries here sometimes
+                    items[#items + 1] = { text = "≡ " .. tostring(p.name), callback = function()
+                        act(function() return api:play({ context_uri = p.uri }) end) end }
+                end
+            end
+            if #items == 0 then return K.info("Nothing found for “" .. q .. "”.") end
+            K.menu{ title = "“" .. q .. "”  (♪ song  ◉ album  ≡ playlist)", items = items }
+        end)
+    end
+    local function askSearch()
+        K.input("Search Spotify", "song, artist, album or playlist", search, store:readSetting("last_search"))
+    end
+
     -- ---------------------------------------------------------------- player screen
     function showPlayer()
         stopSetup()
@@ -175,6 +211,7 @@ _G.KT_APPS.spotify = function(on_close)
                   { text = "Devices", callback = pickDevice } },
                 { { text = "Playlists", callback = pickPlaylist },
                   { text = "Liked", callback = pickLiked },
+                  { text = "Search", callback = askSearch },
                   { text = "Refresh", callback = function() refreshState() end },
                   { text = "Log out", callback = function()
                       K.confirm("Log out of Spotify on this Kobo?", function() api:logout(); G.exit() end) end } },

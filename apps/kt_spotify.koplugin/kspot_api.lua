@@ -221,6 +221,11 @@ function S:devices() local c, t = self:call("GET", "/me/player/devices"); if not
 function S:transfer(id, play) return self:call("PUT", "/me/player", nil, { device_ids = { id }, play = play and true or false }) end
 function S:playlists() local c, t = self:call("GET", "/me/playlists", { limit = 50 }); if not c then return nil, t end; return t and t.items or {} end
 function S:liked() local c, t = self:call("GET", "/me/tracks", { limit = 50 }); if not c then return nil, t end; return t and t.items or {} end
+function S:search(q)
+    local c, t = self:call("GET", "/search", { q = q, type = "track,album,playlist", limit = 15 })
+    if not c then return nil, t end
+    return t or {}
+end
 function S:me() local c, t = self:call("GET", "/me"); if not c then return nil, t end; return t end
 
 return A
