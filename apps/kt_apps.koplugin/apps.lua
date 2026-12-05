@@ -742,4 +742,5 @@ return {
     { name = "blackhole", label = "Black Hole", desc = "Patience: play all 52 cards into the hole, one rank up or down, from 17 fans of three", cat = "Games" },
     { name = "osmosis", label = "Osmosis", desc = "Patience: four suit rows; a card joins its row once its rank has reached the row above", cat = "Games" },
     { name = "bisley", label = "Bisley", desc = "Patience: Aces build up and Kings build down in suit until they meet; 13 columns build in suit", cat = "Games" },
+    { name = "bigtwo", label = "Big Two", desc = "Chinese climbing card game: beat the table with singles, pairs, threes or poker hands; vs 3 CPUs", cat = "Games" },
 }
