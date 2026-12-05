@@ -48,6 +48,7 @@ void ui_set_cat(UI *ui, int cat);
 void ui_set_recent(UI *ui, char names[][48], int n);
 // Mark apps that have <datadir>/<name>/game.lua (a saved game in progress).
 void ui_mark_saved(UI *ui, const char *datadir);
+int ui_find_cat(const UI *ui, const char *name); // index of a category tab, or -1
 int ui_pages(const UI *ui);
 void ui_render(UI *ui, Canvas *c);
 const Hit *ui_hit(const UI *ui, int x, int y);

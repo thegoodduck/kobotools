@@ -78,6 +78,7 @@ static Col cat_color(const char *cat)
     if (!strcmp(cat, "Network")) return RGB(0x80, 0x30, 0xC0);
     if (!strcmp(cat, "Creative")) return RGB(0xE0, 0x70, 0x00);
     if (!strcmp(cat, "Recent")) return RGB(0xA0, 0x70, 0x00);
+    if (!strcmp(cat, "Continue")) return RGB(0x18, 0x80, 0x38);
     return RGB(0x30, 0x30, 0x30);
 }
 // light tint of an accent colour
@@ -287,6 +288,18 @@ void ui_set_cat(UI *ui, int cat)
         for (int i = 0; i < ui->nrecent; i++) ui->view[ui->nview++] = ui->recent[i];
         return;
     }
+    if (!strcmp(ui->cats[cat], "Continue")) { // games in progress: recently played first, then A-Z
+        static unsigned char taken[MAX_APPS];
+        memset(taken, 0, sizeof taken);
+        for (int i = 0; i < ui->nrecent; i++)
+            if (ui->apps[ui->recent[i]].saved) { ui->view[ui->nview++] = ui->recent[i]; taken[ui->recent[i]] = 1; }
+        int from = ui->nview;
+        for (int i = 0; i < ui->napps; i++)
+            if (ui->apps[i].saved && !taken[i]) ui->view[ui->nview++] = i;
+        sort_ui = ui;
+        qsort(ui->view + from, ui->nview - from, sizeof ui->view[0], cmp_label);
+        return;
+    }
     for (int i = 0; i < ui->napps; i++)
         if (cat == 0 || !strcmp(ui->apps[i].cat, ui->cats[cat])) ui->view[ui->nview++] = i;
     if (cat == 0) { // "All" is alphabetical so the A-Z index works across categories
@@ -313,6 +326,19 @@ void ui_mark_saved(UI *ui, const char *datadir)
         buf[n] = 0;
         ui->apps[i].saved = strstr(buf, "[\"game\"] = {") != NULL;
     }
+    // a "Continue" tab (after "All") when any game is in progress
+    int any = 0;
+    for (int i = 0; i < ui->napps; i++) any |= ui->apps[i].saved;
+    if (!any || ui->ncats >= MAX_CATS || ui_find_cat(ui, "Continue") >= 0) return;
+    for (int i = ui->ncats; i > 1; i--) memcpy(ui->cats[i], ui->cats[i - 1], 32);
+    snprintf(ui->cats[1], 32, "Continue");
+    ui->ncats++;
+}
+
+int ui_find_cat(const UI *ui, const char *name)
+{
+    for (int i = 0; i < ui->ncats; i++) if (!strcmp(ui->cats[i], name)) return i;
+    return -1;
 }
 
 void ui_set_recent(UI *ui, char names[][48], int n)
@@ -374,14 +400,23 @@ void ui_render(UI *ui, Canvas *c)
     text(c, bx + (bw - text_w("Exit", P(38), 1)) / 2, by + bh / 2 + P(38) * 7 / 20, "Exit", P(38), 1, claude);
     add_hit(ui, bx - P(16), 0, bw + P(16) + M, by + bh + P(16), HIT_EXIT, 0);
 
-    // Category tabs.
+    // Category tabs: each as wide as its label (+ padding), the spare width shared out evenly;
+    // the font shrinks a little when there are many tabs (Recent and Continue come and go).
     int ty = P(204), th = P(84), gap = P(12);
     int tw_total = W - 2 * M - gap * (ui->ncats - 1);
     int tx = M;
+    int px = P(30), pad = P(22), lw[MAX_CATS], need = 0;
+    for (;;) {
+        need = 0;
+        for (int i = 0; i < ui->ncats; i++) { lw[i] = text_w(ui->cats[i], px, 1) + pad; need += lw[i]; }
+        if (need <= tw_total || px <= P(22)) break;
+        px--;
+    }
+    int spare = need <= tw_total ? (tw_total - need) / ui->ncats : 0;
     for (int i = 0; i < ui->ncats; i++) {
-        int tw = tw_total / ui->ncats;
-        int px = P(30);
-        fit(buf, sizeof buf, ui->cats[i], px, 1, tw - P(16));
+        int tw = need <= tw_total ? lw[i] + spare : tw_total / ui->ncats;
+        if (i == ui->ncats - 1 && need <= tw_total) tw = M + (W - 2 * M) - tx; // last one ends at the margin
+        fit(buf, sizeof buf, ui->cats[i], px, 1, tw - P(12));
         button(c, tx, ty, tw, th, buf, px, i == ui->cat, 1, cat_color(ui->cats[i]));
         add_hit(ui, tx, ty - gap, tw, th + 2 * gap, HIT_CAT, i);
         tx += tw + gap;

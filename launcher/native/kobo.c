@@ -139,7 +139,7 @@ static void save_state(const char *path, const UI *ui)
     if (!path) return;
     FILE *f = fopen(path, "w");
     if (!f) return;
-    fprintf(f, "%d %d\n", ui->cat, ui->page);
+    fprintf(f, "%d %d %s\n", ui->cat, ui->page, ui->cats[ui->cat]); // the name: tabs come and go
     fclose(f);
 }
 
@@ -147,9 +147,14 @@ static void load_state(const char *path, UI *ui)
 {
     FILE *f = path ? fopen(path, "r") : NULL;
     int cat = 0, page = 0;
+    char name[32] = "";
     if (f) {
-        if (fscanf(f, "%d %d", &cat, &page) != 2) cat = page = 0;
+        if (fscanf(f, "%d %d %31s", &cat, &page, name) < 2) cat = page = 0;
         fclose(f);
+    }
+    if (name[0]) { // a tab that is gone (no game in progress any more): back to All
+        int i = ui_find_cat(ui, name);
+        if (i < 0) cat = page = 0; else cat = i;
     }
     ui_set_cat(ui, cat);
     if (page >= 0 && page < ui_pages(ui)) ui->page = page;
@@ -217,7 +222,7 @@ int main(int argc, char **argv)
         Canvas t = { 1072, 1448, malloc((size_t)1072 * 1448 * CANVAS_BPP) };
         if (!t.px) return 3;
         ui_render(&ui, &t);
-        printf("selftest ok: %d apps\n", ui.napps);
+        printf("selftest ok: %d apps, tab %s page %d\n", ui.napps, ui.cats[ui.cat], ui.page + 1);
         return 0;
     }
 
