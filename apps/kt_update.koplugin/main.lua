@@ -300,6 +300,9 @@ _G.KT_APPS.update = function(on_close)
                 end
             end
             os.execute("rm -rf " .. GH_TMP)
+            -- the tarball's folder is "<owner>-<repo>-<commit>": remember it, so "What's new" can mark what's newer
+            local sha = top:match("%-(%x+)$")
+            if sha and #failed == 0 then st:saveSetting("gh_sha", sha) end
             st:saveSetting("hashes", hashes); st:saveSetting("last", os.date("%Y-%m-%d %H:%M") .. " (GitHub " .. ghRef() .. ")"); st:flush()
             os.execute("sync")
             local names = {}
@@ -338,16 +341,32 @@ _G.KT_APPS.update = function(on_close)
             if c ~= 200 then return nil, "GitHub answered HTTP " .. tostring(c) end
             local ok, list = pcall(json.decode, body)
             if not ok or type(list) ~= "table" then return nil, "GitHub's answer didn't make sense." end
-            local lines, last = {}, st:readSetting("last")
+            local lines, last, have = {}, st:readSetting("last"), st:readSetting("gh_sha")
+            local fresh, reached = 0, false
             for _, it in ipairs(list) do
+                local sha = type(it) == "table" and type(it.sha) == "string" and it.sha or ""
+                if have and sha ~= "" and sha:sub(1, #have) == have then
+                    reached = true
+                    if #lines > 0 then lines[#lines + 1] = "— installed on this Kobo: —" end
+                end
                 local cm = type(it) == "table" and type(it.commit) == "table" and it.commit or {}
                 local msg = tostring(type(cm.message) == "string" and cm.message or ""):match("^[^\n]*") or ""
                 local date = type(cm.author) == "table" and type(cm.author.date) == "string" and cm.author.date or ""
                 date = date:match("^(%d+%-%d+%-%d+)") or ""
-                if msg ~= "" then lines[#lines + 1] = "• " .. (date ~= "" and (date .. "  ") or "") .. msg end
+                if msg ~= "" then
+                    local new = have and not reached
+                    if new then fresh = fresh + 1 end
+                    lines[#lines + 1] = (new and "● NEW  " or "• ") .. (date ~= "" and (date .. "  ") or "") .. msg
+                end
             end
             if #lines == 0 then return nil, "no commits found on " .. ghRef() .. "." end
-            return table.concat(lines, "\n\n") .. (last and ("\n\n— Last installed: " .. tostring(last)) or "")
+            local head = ""
+            if have then
+                head = (not reached and fresh > 0) and ("More than " .. fresh .. " changes since your last update.\n\n")
+                    or fresh == 0 and "You're up to date.\n\n"
+                    or (fresh .. " new change" .. (fresh == 1 and "" or "s") .. " since your last update.\n\n")
+            end
+            return head .. table.concat(lines, "\n\n") .. (last and ("\n\n— Last installed: " .. tostring(last)) or "")
         end, function(r, err)
             if not r then return K.info("Couldn't read what's new: " .. tostring(err), 8) end
             K.viewer("What's new on " .. ghRef(), r)
