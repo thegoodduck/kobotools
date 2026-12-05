@@ -378,6 +378,111 @@ function E.upscale(src, dw, dh, pool, keep)
     return dst
 end
 
+---------------------------------------------------------------------------------------------------
+-- Colour correction on the Kobo instead of in Chromium.
+-- Chromium applying the mode's CSS filter plus the per-channel tint layer cost ~50% more of its CPU
+-- per captured frame (PC measurement: 3.5 -> 5.2 ms at 536x302), and Chromium is the bottleneck,
+-- not us (decode + upscale + present < 1 ms on the same PC). Here the whole chain is a few table
+-- lookups per pixel at capture size, before upscaling:
+--   per channel: gain * v^exponent (exact gamma, which CSS could only approximate)
+--   saturation:  s*c + (1-s)*luma  (CSS saturate()'s own definition, Rec.709 luma)
+--   brightness/contrast: one shared affine curve, clamped
+-- Brightness/contrast are the same affine map on every channel, so they commute with the luma-based
+-- saturation; several saturate()s multiply. That is why any CSS chain of brightness/contrast/saturate
+-- (grayscale = saturate(0)) folds into this form.
+---------------------------------------------------------------------------------------------------
+local FX_OFF, FX_N = 4096, 12288
+
+-- css: "brightness(1.1) saturate(1.2) contrast(1.06)" ...; returns sat, A, D (v' = A*v + D on 0..1) and
+-- the leftover functions it can't fold (e.g. hue-rotate), to stay in Chromium
+function E.parseCSS(css)
+    local sat, A, D, rest = 1, 1, 0, {}
+    for fn, arg in tostring(css or ""):gmatch("([%a%-]+)%(([^)]*)%)") do
+        local v = tonumber((arg:gsub("%%$", "")))
+        if v and arg:match("%%$") then v = v / 100 end
+        if fn == "brightness" and v then A, D = A * v, D * v
+        elseif fn == "contrast" and v then A, D = A * v, (D - 0.5) * v + 0.5
+        elseif fn == "saturate" and v then sat = sat * v
+        elseif fn == "grayscale" and v then sat = sat * (1 - math.min(1, v))
+        elseif fn == "url" then -- #ktcal placeholder: the gains come separately
+        else rest[#rest + 1] = fn .. "(" .. arg .. ")" end
+    end
+    return sat, A, D, table.concat(rest, " ")
+end
+
+-- spec = { gains = {r,g,b}, ex = gamma exponent, sat =, A =, D = }
+function E.makeFX(spec)
+    local g = spec.gains or { 1, 1, 1 }
+    local ex = spec.ex or 1
+    local sat, A, D = math.max(0, math.min(3, spec.sat or 1)), spec.A or 1, spec.D or 0
+    local fx = { sat = sat }
+    local function clamp8(v) v = math.floor(v + 0.5); return v < 0 and 0 or (v > 255 and 255 or v) end
+    fx.l1 = {}
+    for c = 1, 3 do
+        local t = ffi.new("uint8_t[256]")
+        for v = 0, 255 do t[v] = clamp8(255 * g[c] * (v / 255) ^ ex) end
+        fx.l1[c] = t
+    end
+    -- final curve, indexed by 4x the (possibly out-of-range) saturated value + FX_OFF
+    local F = ffi.new("uint8_t[?]", FX_N)
+    for i = 0, FX_N - 1 do F[i] = clamp8(255 * (A * ((i - FX_OFF) / 4 / 255) + D)) end
+    fx.F = F
+    local SC, SL = ffi.new("int32_t[256]"), ffi.new("int32_t[256]")
+    for v = 0, 255 do SC[v] = math.floor(sat * v * 4 + 0.5) + FX_OFF; SL[v] = math.floor((1 - sat) * v * 4 + 0.5) end
+    fx.SC, fx.SL = SC, SL
+    -- no saturation change: per channel one lookup (l1 then F folded)
+    if math.abs(sat - 1) < 1e-3 then
+        fx.direct = {}
+        for c = 1, 3 do
+            local t = ffi.new("uint8_t[256]")
+            for v = 0, 255 do t[v] = F[fx.l1[c][v] * 4 + FX_OFF] end
+            fx.direct[c] = t
+        end
+    end
+    -- 8-bit (grey) frames: the mean gain/exponent on luma, then the curve (saturation is moot)
+    local gm = (g[1] + g[2] + g[3]) / 3
+    local Y = ffi.new("uint8_t[256]")
+    for v = 0, 255 do Y[v] = F[clamp8(255 * gm * (v / 255) ^ ex) * 4 + FX_OFF] end
+    fx.Y = Y
+    return fx
+end
+
+-- in place; bgr = byte order of 32-bit frames
+function E.applyFX(bb, fx, bgr)
+    local w, h = bb:getWidth(), bb:getHeight()
+    local stride = tonumber(bb.stride)
+    local p = ffi.cast("uint8_t*", bb.data)
+    if bb:getType() ~= BB.TYPE_BBRGB32 then
+        local Y = fx.Y
+        for y = 0, h - 1 do
+            local row = p + y * stride
+            for x = 0, w - 1 do row[x] = Y[row[x]] end
+        end
+        return
+    end
+    local ri, bi = bgr and 2 or 0, bgr and 0 or 2
+    if fx.direct then
+        local R, G, B = fx.direct[1], fx.direct[2], fx.direct[3]
+        for y = 0, h - 1 do
+            local row = p + y * stride
+            for o = 0, (w - 1) * 4, 4 do
+                row[o + ri] = R[row[o + ri]]; row[o + 1] = G[row[o + 1]]; row[o + bi] = B[row[o + bi]]
+            end
+        end
+        return
+    end
+    local R1, G1, B1 = fx.l1[1], fx.l1[2], fx.l1[3]
+    local SC, SL, F = fx.SC, fx.SL, fx.F
+    for y = 0, h - 1 do
+        local row = p + y * stride
+        for o = 0, (w - 1) * 4, 4 do
+            local r, g, b = R1[row[o + ri]], G1[row[o + 1]], B1[row[o + bi]]
+            local l = SL[bit.rshift(54 * r + 183 * g + 19 * b, 8)]
+            row[o + ri] = F[SC[r] + l]; row[o + 1] = F[SC[g] + l]; row[o + bi] = F[SC[b] + l]
+        end
+    end
+end
+
 function Dec:free()
     for k, l in pairs(self.pool) do
         for _, b in ipairs(l) do b:free() end

@@ -1302,7 +1302,9 @@ function App.calTable(mode, gains)
     for i = 1, 3 do t[i] = { math.floor(m[i] * gains[i] * 1000 + 0.5) / 1000, ex } end
     return t
 end
-function App.calibFilter(mode, gains)
+-- colour correction done on the Kobo (ktyt_eink applyFX) instead of by Chromium's CSS filters
+function App.colorOnKobo() return App.store:get("colorfx", true) end
+function App.calibFilter(mode, gains, kobo)
     local c = App.calib()
     local base = mode.css or ""
     if mode.color and not c.boost then base = "" end
@@ -1313,7 +1315,7 @@ function App.calibFilter(mode, gains)
         parts[#parts + 1] = "url(#ktcal)"
     end
     -- gamma can't be done by CSS filters on the player iframe; brighter mid-tones ~ brightness up, contrast down
-    if c.gamma ~= 1 then
+    if c.gamma ~= 1 and not kobo then -- (on the Kobo the gamma is exact: calTable's exponent)
         parts[#parts + 1] = "brightness(" .. r2(1 + 0.35 * (c.gamma - 1)) .. ") contrast(" .. r2(1 - 0.3 * (c.gamma - 1)) .. ")"
     end
     if c.hue ~= 0 and not mode.grey then parts[#parts + 1] = "hue-rotate(" .. c.hue .. "deg)" end
@@ -1454,6 +1456,11 @@ function App.openSettings()
               sub = "Automatic: smooth in colour, stable grid in black & white. Ordered can show a dot screen in colour", fn = function()
                 local d = ({ auto = "ordered", ordered = "diffusion", diffusion = "auto" })[s:get("dither2", "auto")] or "auto"
                 s:set("dither2", d); s:flush(); E.dither_algo = d; App.refreshTop() end },
+            { icon = "⚙", icon_bg = K.C.navy, text = "Colour processing: " .. (s:get("colorfx", true) and "on the Kobo (faster)" or "in Chromium"),
+              sub = "On the Kobo: Chromium skips its colour filters (about a third less work per frame), exact gamma", fn = function()
+                s:set("colorfx", not s:get("colorfx", true)); s:flush()
+                if App.player and App.player.visible and App.player.item then App.player:applyCapture() end
+                App.refreshTop() end },
             { icon = "◐", icon_bg = K.C.orange, text = "Auto colour balance: " .. ({ off = "off", gentle = "gentle", strong = "strong" })[s:get("autocolor", "gentle")],
               sub = "Fixes orange / blue-tinted videos by itself, per video. Strong = more neutral, gentle keeps sunsets warm", fn = function()
                 local d = ({ gentle = "strong", strong = "off", off = "gentle" })[s:get("autocolor", "gentle")] or "gentle"
@@ -1718,9 +1725,26 @@ function PlayerView:geometry()
     local mode = self:mode()
     local st = App.awbStrength(mode)
     if not self.awb or self.awb.strength ~= st then self.awb = AWB.new(st) end
-    g.filter, g.cal, g.calsig = App.calibFilter(mode, self.awb:gains())
+    local kobo = App.colorOnKobo()
+    g.filter, g.cal, g.calsig = App.calibFilter(mode, self.awb:gains(), kobo)
+    self.fx = nil
+    if kobo then
+        local sat, A, D, rest = E.parseCSS(g.filter)
+        self.fx_css = { sat = sat, A = A, D = D }
+        g.filter, g.cal = (rest ~= "" and rest or "none"), nil -- Chromium keeps only what we can't fold (hue)
+        self:buildFX(mode, self.awb:gains())
+    end
     g.cap = App.captureScale()
     return g
+end
+
+-- (re)build the Kobo-side colour tables: calibration gains x auto colour balance gains, exact gamma,
+-- then the mode's boost and the person's saturation / brightness / contrast
+function PlayerView:buildFX(mode, gains)
+    if not self.fx_css then return end
+    local t = App.calTable(mode, gains)
+    local c = self.fx_css
+    self.fx = E.makeFX{ gains = { t[1][1], t[2][1], t[3][1] }, ex = t[1][2], sat = c.sat, A = c.A, D = c.D }
 end
 
 function PlayerView:open(it, list, idx)
@@ -1805,6 +1829,10 @@ function PlayerView:frameTick()
         local x, y, w, h = self:videoRect()
         local t_dec = E.now()
         local ok, img = pcall(self.decoder.decode, self.decoder, data, not mode.grey, self.frame_bb)
+        if ok and img and self.fx then
+            local okfx, e = pcall(E.applyFX, img, self.fx, Screen.isBGRFrameBuffer and Screen:isBGRFrameBuffer())
+            if not okfx then logger.warn("kt_youtube colour:", e); self.fx = nil end
+        end
         if ok and img and (img:getWidth() < w - 8 or img:getHeight() < h - 8) then
             -- reduced-size capture: back up to the video rectangle
             local ok2, up = pcall(E.upscale, img, w, h, self.upscaler, self.frame_bb)
@@ -1853,7 +1881,7 @@ function PlayerView:frameTick()
                 local gn = self.awb:gains()
                 local lm = self.awb.last or { 0, 0, 0 }
                 logger.info(string.format("kt_youtube awb: gains %.3f %.3f %.3f (frame %.0f %.0f %.0f)", gn[1], gn[2], gn[3], lm[1], lm[2], lm[3]))
-                S:setCal(App.calTable(mode, gn))
+                if self.fx then self:buildFX(mode, gn) else S:setCal(App.calTable(mode, gn)) end
             end
             if self.frame_bb and not self.decoder:owns(self.frame_bb) and not self.upscaler:owns(self.frame_bb) then self.frame_bb:free() end
             self.frame_bb = img
