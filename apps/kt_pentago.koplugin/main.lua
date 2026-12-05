@@ -84,7 +84,12 @@ _G.KT_APPS.pentago = function(on_close)
             local cx = qx + 10 + ((c - 1) % 3) * cs + cs / 2
             local cy = qy + 10 + ((r - 1) % 3) * cs + cs / 2
             local v = at(r, c)
-            K.disc(bb, cx, cy, cs * 0.38, v == 1 and K.WHITE or (v == 2 and K.BLACK or K.rgb(0x90, 0x10, 0x10)), K.BLACK, 3)
+            if v == 0 then
+                -- empty hole: a small light dimple, so it can't be mistaken for a black marble in grey
+                K.disc(bb, cx, cy, cs * 0.2, K.rgb(0xF4, 0xB0, 0xB0), K.rgb(0x70, 0x10, 0x10), 3)
+            else
+                K.disc(bb, cx, cy, cs * 0.38, v == 1 and K.WHITE or K.BLACK, K.BLACK, 3)
+            end
         end end
     end
     local function tap(tx, ty)
