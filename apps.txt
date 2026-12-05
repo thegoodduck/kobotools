@@ -199,7 +199,7 @@ crypto|Crypto Prices|Top cryptocurrencies by market cap with 24h change (CoinGec
 stocks|Stock Quotes|Watchlist of stock and index quotes (stooq.com, delayed)|Network
 jokes|Jokes|Dad jokes and safe-mode programming/pun jokes from free APIs|Network
 wisdom|Daily Wisdom|Random advice and famous quotes from free APIs|Network
-numfacts|Number Facts|Trivia, math and date facts about any number (numbersapi)|Network
+numfacts|Number Facts|Trivia, maths and on-this-day facts about any number (maths works offline)|Network
 countries|Countries|Every country: capital, population, area, languages, currency (REST Countries)|Network
 holidays|Public Holidays|Public holidays for 100+ countries and any year (Nager.Date)|Network
 launches|Space Launches|Upcoming rocket launches worldwide with countdown (Launch Library 2)|Network
