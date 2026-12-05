@@ -705,4 +705,9 @@ return {
     { name = "aquapuzzle", label = "Aquarium Puzzle", desc = "Fill the tanks with water so every row and column holds the given number of water squares", cat = "Games" },
     { name = "thermometers", label = "Thermometers", desc = "Fill thermometers from the bulb up, without gaps, to match the number of filled squares in every row and column", cat = "Games" },
     { name = "tablut", label = "Tablut", desc = "Lapland Viking chess on 9×9: the Swedes run their king to the edge, the Muscovites try to trap him; AI or 2 players", cat = "Games" },
+    { name = "schnapsen", label = "Schnapsen", desc = "Sixty-six for two with 20 cards: marriages, swapping the trump jack, closing the talon; first to 66 wins the deal", cat = "Games" },
+    { name = "oware", label = "Oware", desc = "West African sowing game (Abapa rules): capture pits of 2 or 3 on your opponent's side; 25 seeds win; AI or 2 players", cat = "Games" },
+    { name = "jigsawsudoku", label = "Jigsaw Sudoku", desc = "Sudoku with irregular regions: every row, column and outlined region holds each number once; 6×6 and 9×9", cat = "Games" },
+    { name = "fortythieves", label = "Forty Thieves", desc = "Two-deck patience: ten columns built down in suit, eight foundations, one pass through the stock", cat = "Games" },
+    { name = "canfield", label = "Canfield", desc = "Classic casino patience: a 13-card reserve, foundations from a random base rank, stock dealt by threes", cat = "Games" },
 }

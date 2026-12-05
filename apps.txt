@@ -705,3 +705,8 @@ briscola|Briscola|Italian trick-taking for two: no need to follow suit, trumps w
 aquapuzzle|Aquarium Puzzle|Fill the tanks with water so every row and column holds the given number of water squares|Games|2026-12-05
 thermometers|Thermometers|Fill thermometers from the bulb up, without gaps, to match the number of filled squares in every row and column|Games|2026-12-05
 tablut|Tablut|Lapland Viking chess on 9×9: the Swedes run their king to the edge, the Muscovites try to trap him; AI or 2 players|Games|2026-12-05
+schnapsen|Schnapsen|Sixty-six for two with 20 cards: marriages, swapping the trump jack, closing the talon; first to 66 wins the deal|Games|2026-12-05
+oware|Oware|West African sowing game (Abapa rules): capture pits of 2 or 3 on your opponent's side; 25 seeds win; AI or 2 players|Games|2026-12-05
+jigsawsudoku|Jigsaw Sudoku|Sudoku with irregular regions: every row, column and outlined region holds each number once; 6×6 and 9×9|Games|2026-12-05
+fortythieves|Forty Thieves|Two-deck patience: ten columns built down in suit, eight foundations, one pass through the stock|Games|2026-12-05
+canfield|Canfield|Classic casino patience: a 13-card reserve, foundations from a random base rank, stock dealt by threes|Games|2026-12-05
