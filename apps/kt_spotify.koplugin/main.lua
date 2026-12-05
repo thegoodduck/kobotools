@@ -108,7 +108,14 @@ _G.KT_APPS.spotify = function(on_close)
     -- periodic refresh while open: every 5 s (progress bar, track changes from other devices)
     local function tick()
         if closed or not G or G.kind ~= "player" then return end -- stops with the player screen
-        if os.time() >= poll_at then poll_at = os.time() + 5; refreshState() end
+        if os.time() >= poll_at then
+            poll_at = os.time() + 5
+            -- never pop "turn on Wi-Fi?" from the background tick: only the buttons may ask
+            local online = true
+            pcall(function() online = NetworkMgr:isConnected() and true or false end)
+            if online then refreshState()
+            elseif G then G.set("Wi-Fi is off · tap Refresh to reconnect"); G.redraw() end
+        end
         UIManager:scheduleIn(5, tick)
     end
 
