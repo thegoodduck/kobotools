@@ -210,6 +210,17 @@ int main(int argc, char **argv)
     ui_set_recent(&ui, recent_names, nrecent_names);
     load_state(state, &ui);
 
+    /* KT_SELFTEST=1: draw the home screen into memory and exit 0, without touching the screen or
+     * the touch panel. The session script runs a newly downloaded kt-home this way before it
+     * replaces the old one (wrong CPU / libc / broken build = keep the old launcher). */
+    if (getenv("KT_SELFTEST")) {
+        Canvas t = { 1072, 1448, malloc((size_t)1072 * 1448 * CANVAS_BPP) };
+        if (!t.px) return 3;
+        ui_render(&ui, &t);
+        printf("selftest ok: %d apps\n", ui.napps);
+        return 0;
+    }
+
     fbfd = fbink_open();
     cfg.is_quiet = true;
     if (fbfd < 0 || fbink_init(fbfd, &cfg) < 0) { lg("fbink init failed"); return 3; }

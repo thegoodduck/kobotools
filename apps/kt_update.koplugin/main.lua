@@ -150,7 +150,7 @@ _G.KT_APPS.update = function(on_close)
                         local okw = f:write(data)
                         f:close()
                         if okw and os.rename(tmp, t.path) then
-                            if t.dev:match("%.sh$") then os.execute("chmod 755 '" .. t.path .. "'") end
+                            if t.dev:match("%.sh$") or t.dev == "kobotools/kt-home" then os.execute("chmod 755 '" .. t.path .. "'") end
                             local a = lfs.attributes(t.path)
                             hashes[t.path] = { size = a and a.size, mod = a and a.modification, sha1 = t.sha1 }
                             done = done + 1
@@ -281,6 +281,20 @@ _G.KT_APPS.update = function(on_close)
                 local lp = local_path(dev)
                 if lp and lfs.attributes(lp, "mode") == "file" then consider(top .. "/" .. src, dev) end
             end
+            -- the launcher program itself (prebuilt for the Kobo): staged as kt-home.new; the session
+            -- script self-tests it and swaps it in next time the launcher shows (old one kept as kt-home.old)
+            if launcher_dir and lfs.attributes(launcher_dir .. "/kt-home", "mode") == "file" then
+                local f = io.open(top .. "/launcher/bin/kt-home", "rb")
+                if f then
+                    local data = f:read("*a"); f:close()
+                    local sum = sha2.sha1(data)
+                    local d = launcher_dir .. "/kt-home"
+                    if #data > 100000 and data:sub(1, 4) == "\127ELF" and localSha(d) ~= sum and localSha(d .. ".new") ~= sum
+                        and localSha(d .. ".bad") ~= sum then
+                        todo[#todo + 1] = { path = d .. ".new", data = data, sha1 = sum, dev = "kobotools/kt-home" }
+                    end
+                end
+            end
             -- install
             local done, failed, apps = 0, {}, {}
             for _, t in ipairs(todo) do
@@ -290,7 +304,7 @@ _G.KT_APPS.update = function(on_close)
                 local okw = f and f:write(t.data)
                 if f then f:close() end
                 if okw and os.rename(tmp, t.path) then
-                    if t.dev:match("%.sh$") then os.execute("chmod 755 '" .. t.path .. "'") end
+                    if t.dev:match("%.sh$") or t.dev == "kobotools/kt-home" then os.execute("chmod 755 '" .. t.path .. "'") end
                     local a = lfs.attributes(t.path)
                     hashes[t.path] = { size = a and a.size, mod = a and a.modification, sha1 = t.sha1 }
                     done = done + 1
@@ -308,7 +322,9 @@ _G.KT_APPS.update = function(on_close)
             local names = {}
             for a in pairs(apps) do names[#names + 1] = a end
             table.sort(names)
-            return { done = done, failed = failed, names = names }
+            local kthome = false
+            for _, t in ipairs(todo) do if t.dev == "kobotools/kt-home" and hashes[t.path] then kthome = true end end
+            return { done = done, failed = failed, names = names, kthome = kthome }
         end, function(r, err)
             if not r then return K.info("Update from GitHub failed: " .. tostring(err), 8) end
             local msg
@@ -318,6 +334,7 @@ _G.KT_APPS.update = function(on_close)
                     .. (#r.names > 0 and (" in: " .. table.concat(r.names, ", ", 1, math.min(#r.names, 40)) .. (#r.names > 40 and " …" or "")) or "") .. "."
                 if #r.failed > 0 then msg = msg .. "\n\nFailed (" .. #r.failed .. "):\n" .. table.concat(r.failed, "\n", 1, math.min(#r.failed, 12)) end
                 msg = msg .. "\n\nClose Updates to go back to the launcher: new apps appear there, and every app starts with its new version."
+                if r.kthome then msg = msg .. "\n\nThe launcher program itself was updated too: it checks itself and takes over the next time you start Claude Apps from the Kobo menu (the old one is kept and comes back if the new one fails)." end
             end
             K.viewer("Updates", msg)
         end)

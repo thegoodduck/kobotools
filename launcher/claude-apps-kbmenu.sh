@@ -36,9 +36,34 @@ fi
 
 export KT_HOME_LOG="$LOG"
 RC=0
+ROLLED=""
 while :; do
+    # A new launcher program from the Updates app (staged as kt-home.new): it must pass a self-test
+    # (draws the home screen in memory, no screen or touch) before it replaces the old one, which
+    # is kept as kt-home.old. A failing one is set aside as kt-home.bad.
+    if [ -f "$HERE/kt-home.new" ]; then
+        chmod 755 "$HERE/kt-home.new"
+        if KT_SELFTEST=1 "$HERE/kt-home.new" "$HERE/apps.txt" "$KODIR/plugins" \
+            "$FONTS/NotoSans-Regular.ttf" "$FONTS/NotoSans-Bold.ttf" >>"$LOG" 2>&1; then
+            mv -f "$HERE/kt-home" "$HERE/kt-home.old" && mv -f "$HERE/kt-home.new" "$HERE/kt-home"
+            echo "kt-home updated (previous one kept as kt-home.old)" >>"$LOG"
+        else
+            mv -f "$HERE/kt-home.new" "$HERE/kt-home.bad"
+            echo "new kt-home failed its self-test: kept the old one" >>"$LOG"
+        fi
+    fi
     APP="$("$HERE/kt-home" "$HERE/apps.txt" "$KODIR/plugins" \
-        "$FONTS/NotoSans-Regular.ttf" "$FONTS/NotoSans-Bold.ttf" /tmp/kt-home.state 2>>"$LOG")" || break
+        "$FONTS/NotoSans-Regular.ttf" "$FONTS/NotoSans-Bold.ttf" /tmp/kt-home.state 2>>"$LOG")"
+    KRC=$?
+    # 0 = an app was picked, 1 = Exit / idle. Anything else (can't start, crash) right after an
+    # update: go back to the previous launcher once, instead of dropping to Nickel every time.
+    if [ "$KRC" -gt 1 ] && [ -z "$ROLLED" ] && [ -x "$HERE/kt-home.old" ]; then
+        echo "kt-home failed ($KRC): back to the previous one" >>"$LOG"
+        mv -f "$HERE/kt-home" "$HERE/kt-home.bad" && mv -f "$HERE/kt-home.old" "$HERE/kt-home"
+        ROLLED=1
+        continue
+    fi
+    [ "$KRC" -eq 0 ] || break
     [ -n "$APP" ] || break
     echo "launch $APP" >>"$LOG"
     KT_APP="$APP" "$KODIR/koreader.sh"

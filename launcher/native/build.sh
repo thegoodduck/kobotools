@@ -2,6 +2,8 @@
 # Build the native Claude Apps launcher.
 #   out/kt-home       ARM binary for the Kobo (FBInk + evdev), static FBInk, needs only libc/libm
 #   out/kt-home-host  PC test driver: renders PNGs and replays taps (see host.c)
+# Without the Kobo toolchain, Ubuntu/Debian's armhf cross compiler works with a static link:
+#   CROSS_TC=arm-linux-gnueabihf KT_LDFLAGS=-static launcher/native/build.sh
 # FBInk is fetched at a pinned commit into third_party/ and compiled directly (no FBInk Makefile).
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -28,7 +30,7 @@ if [ ! -f "$OUT/obj/libfbink.a" ]; then
 fi
 
 "$TC-gcc" -O2 -Wall -std=gnu11 -D_GNU_SOURCE -DFBINK_FOR_KOBO -I"$FB" -I"$FB/stb" \
-    "$HERE/ui.c" "$HERE/kobo.c" "$OUT/obj/libfbink.a" -lm -o "$OUT/kt-home"
+    "$HERE/ui.c" "$HERE/kobo.c" "$OUT/obj/libfbink.a" -lm ${KT_LDFLAGS:-} -o "$OUT/kt-home"
 "$TC-strip" "$OUT/kt-home"
 gcc -O2 -Wall -I"$FB/stb" "$HERE/ui.c" "$HERE/host.c" -lm -o "$OUT/kt-home-host"
 echo "built $OUT/kt-home ($(wc -c <"$OUT/kt-home") bytes) and $OUT/kt-home-host"
