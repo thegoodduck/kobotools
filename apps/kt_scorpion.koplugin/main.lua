@@ -74,8 +74,10 @@ _G.KT_APPS.scorpion = function(on_close)
         G.redraw()
     end
     setup()
-    G = K.game{ title = "Scorpion", color = K.C.felt, paint = paint, tap = tap, on_close = on_close, rows = {
-        { { text = "New deal", callback = function() setup(); G.set("Won " .. stats.won .. " of " .. stats.played); G.redraw(true) end },
+    local U = K.undo(function() return { cols = cols, reserve = reserve } end, 300, function(t) cols, reserve, sel = t.cols, t.reserve, nil end)
+    G = K.game{ title = "Scorpion", color = K.C.felt, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+        { { text = "New deal", callback = function() U.reset(); setup(); G.set("Won " .. stats.won .. " of " .. stats.played); G.redraw(true) end },
+          { text = "↶ Undo", callback = function() if U.pop() then G.redraw() else G.set("Nothing to undo"); G.redraw() end end },
           { text = "Rules", callback = function() K.viewer("Scorpion", "Goal: four columns each holding one suit from King down to Ace. Move any face-up card — with every card on top of it — onto a card of the same suit one rank higher. Only Kings (with their pile) go to empty columns. Tap the face-down stack once to deal the last 3 cards onto the first three columns.") end } } } }
     G.set("Won " .. stats.won .. " of " .. stats.played); G.show()
 end

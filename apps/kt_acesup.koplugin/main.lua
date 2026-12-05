@@ -54,8 +54,10 @@ _G.KT_APPS.acesup = function(on_close)
         status(); G.redraw(won())
     end
     setup()
-    G = K.game{ title = "Aces Up", color = K.C.felt, paint = paint, tap = tap, on_close = on_close, rows = {
-        { { text = "New deal", callback = function() setup(); status(); G.redraw(true) end },
+    local U = K.undo(function() return { cols = cols, stock = stock } end, 300, function(t) cols, stock, sel = t.cols, t.stock, nil end)
+    G = K.game{ title = "Aces Up", color = K.C.felt, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+        { { text = "New deal", callback = function() U.reset(); setup(); status(); G.redraw(true) end },
+          { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },
           { text = "Rules", callback = function() K.viewer("Aces Up", "Tap a top card to discard it when another column's top card has the same suit and a higher rank (aces high; red ring = discardable). Tap a top card, then an empty column, to move it there. Tap the stock to deal one card onto each column. Win by leaving only the four aces.") end } } } }
     status(); G.show()
 end

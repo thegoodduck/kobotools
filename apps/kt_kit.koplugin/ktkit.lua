@@ -792,7 +792,9 @@ end
 -- tap = U.wrap(tap); Clear = U.wrap(clear)   -- records the state before fn if fn changed it
 -- U.pop() -> true after restoring the previous state in place (same tables, so the game's closures see it)
 -- A new level that builds new tables makes the old history stale: pop() then drops it and returns false.
-function K.undo(live, max)
+-- With set: live() may return any values (named keys, scalars too) and pop() calls set(copy of the
+-- snapshot) to assign them back; call U.reset() on a new deal then.
+function K.undo(live, max, set)
     local U, stack = {}, {}
     local function ids() local t = live(); local out = {} for i, v in ipairs(t) do out[i] = v end return out end
     function U.wrap(fn)
@@ -809,6 +811,7 @@ function K.undo(live, max)
     function U.pop()
         local e = table.remove(stack)
         if not e then return false end
+        if set then set(K.copy(e.snap)); return true end
         local cur = live()
         for i, t in ipairs(cur) do if e.ids[i] ~= t then stack = {} return false end end
         for i, t in ipairs(cur) do

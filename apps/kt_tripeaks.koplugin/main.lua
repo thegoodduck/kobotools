@@ -90,8 +90,10 @@ _G.KT_APPS.tripeaks = function(on_close)
         end end
     end
     setup()
-    G = K.game{ title = "TriPeaks", color = K.C.felt, paint = paint, tap = tap, on_close = on_close, rows = {
-        { { text = "New deal", callback = function() setup(); status(); G.redraw(true) end },
+    local U = K.undo(function() return { cards = cards, stock = stock, waste = waste, streak = streak, score = score } end, 300, function(t) cards, stock, waste, streak, score = t.cards, t.stock, t.waste, t.streak, t.score end)
+    G = K.game{ title = "TriPeaks", color = K.C.felt, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+        { { text = "New deal", callback = function() U.reset(); setup(); status(); G.redraw(true) end },
+          { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },
           { text = "Stats", callback = function() K.info(string.format("Played %d\nWon %d\nBest score %d", stats.played, stats.won, stats.best)) end },
           { text = "Rules", callback = function() K.viewer("TriPeaks", "Move uncovered cards onto the waste pile if they are one rank higher or lower (K and A wrap). Tap the stock to turn a new card. Runs score more. Clear all three peaks to win.") end } } } }
     status(); G.show()

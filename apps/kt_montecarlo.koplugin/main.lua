@@ -58,15 +58,17 @@ _G.KT_APPS.montecarlo = function(on_close)
         status(); G.redraw(over ~= false)
     end
     deal()
-    G = K.game{ title = "Monte Carlo", color = K.C.green, paint = paint, tap = tap, on_close = on_close, rows = {
-        { { text = "Close gaps", callback = function()
+    local U = K.undo(function() return { grid = grid, stock = stock, over = over } end, 300, function(t) grid, stock, over, sel = t.grid, t.stock, t.over, nil end)
+    G = K.game{ title = "Monte Carlo", color = K.C.green, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+        { { text = "Close gaps", callback = U.wrap(function()
               if anyPair() then K.info("There are still touching pairs to remove.") return end
               local before = left()
               consolidate()
               if not anyPair() then over = "No more pairs — " .. before .. " cards left."; if before < best then best = before; st:saveSetting("best", best); st:flush() end end
               status(); G.redraw(true)
-          end },
-          { text = "New deal", callback = function() deal(); status(); G.redraw(true) end },
+          end) },
+          { text = "New deal", callback = function() U.reset(); deal(); status(); G.redraw(true) end },
+          { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },
           { text = "Rules", callback = function() K.viewer("Monte Carlo", "Remove pairs of cards of the same rank that touch each other — side by side, above/below, or diagonally. Tap one card, then its partner.\n\nWhen no pairs touch, press Close gaps: the remaining cards slide up in order and new cards fill the grid from the stock.\n\nWin by clearing all 52 cards. Best result: " .. best .. " cards left.") end } } } }
     status(); G.show()
 end

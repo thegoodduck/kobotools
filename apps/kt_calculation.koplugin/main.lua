@@ -88,8 +88,10 @@ _G.KT_APPS.calculation = function(on_close)
         status(); G.redraw(over ~= false)
     end
     deal()
-    G = K.game{ title = "Calculation", color = K.C.green, paint = paint, tap = tap, on_close = on_close, rows = {
-        { { text = "New deal", callback = function() deal(); status(); G.redraw(true) end },
+    local U = K.undo(function() return { found = found, waste = waste, stock = stock, cur = cur, over = over } end, 300, function(t) found, waste, stock, cur, over, sel = t.found, t.waste, t.stock, t.cur, t.over, nil end)
+    G = K.game{ title = "Calculation", color = K.C.green, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+        { { text = "New deal", callback = function() U.reset(); deal(); status(); G.redraw(true) end },
+          { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },
           { text = "Rules", callback = function() K.viewer("Calculation", "Four foundations start with A, 2, 3 and 4. Build on them, regardless of suit:\n\n• Foundation 1 by ones: A 2 3 4 … K\n• Foundation 2 by twos: 2 4 6 8 10 Q A 3 5 7 9 J K\n• Foundation 3 by threes: 3 6 9 Q 2 5 8 J A 4 7 10 K\n• Foundation 4 by fours: 4 8 Q 3 7 J 2 6 10 A 5 9 K\n\nTurn the 'next' card: play it on a foundation, or put it on one of the four waste piles. Only the top card of a waste pile can be played. Tap a card, then where it should go.\n\nPlanning the waste piles is the whole skill. Wins: " .. wins) end } } } }
     status(); G.show()
 end

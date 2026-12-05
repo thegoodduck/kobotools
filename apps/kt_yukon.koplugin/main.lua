@@ -92,13 +92,15 @@ _G.KT_APPS.yukon = function(on_close)
         status(); G.redraw(won())
     end
     setup()
-    G = K.game{ title = "Yukon", color = K.C.felt, paint = paint, tap = tap, on_close = on_close, rows = {
-        { { text = "New deal", callback = function() setup(); status(); G.redraw(true) end },
-          { text = "Auto → foundations", callback = function()
+    local U = K.undo(function() return { cols = cols, found = found } end, 300, function(t) cols, found, sel = t.cols, t.found, nil end)
+    G = K.game{ title = "Yukon", color = K.C.felt, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+        { { text = "New deal", callback = function() U.reset(); setup(); status(); G.redraw(true) end },
+          { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },
+          { text = "Auto → foundations", callback = U.wrap(function()
             local moved = true
             while moved do moved = false for i = 1, 7 do if #cols[i] > 0 and toFound(i, #cols[i]) then moved = true end end end
             if won() then stats.won = stats.won + 1; st:saveSetting("stats", stats); st:flush() end
-            status(); G.redraw() end },
+            status(); G.redraw() end) },
           { text = "Rules", callback = function() K.viewer("Yukon", "Build the four foundations up by suit from Ace to King. In the tableau, put a card on one rank higher of the opposite colour — and you may move ANY face-up card together with all the cards on top of it, even if they're not in order. Only Kings go to empty columns. Select a card, then tap a column; select a top card and tap the foundation row to send it home.") end } } } }
     status(); G.show()
 end
