@@ -117,6 +117,11 @@ _G.KT_APPS.pentoduel = function(on_close)
         local row = math.floor((k - 1) / 6)
         return (k - 1) % 6 * cw, top + row * pool / 2, cw, pool / 2
     end
+    -- the tray shows each piece lying down (wider than tall), so all fit at one bigger scale
+    local function trayOri(k)
+        for i, o in ipairs(OR[k]) do if o.w >= o.h then return i end end
+        return 1
+    end
     local COL = { K.C.blue, K.C.red }
     local LCOL = { K.C.lblue, K.C.lred }
     D.run{
@@ -134,7 +139,7 @@ _G.KT_APPS.pentoduel = function(on_close)
                 local s = ctx.state()
                 for i = 1, 12 do
                     local k = ((pick or 0) + i - 1) % 12 + 1
-                    if not s.used[k] then pick, ori = k, 1 break end
+                    if not s.used[k] then pick, ori = k, trayOri(k) break end
                 end
                 ctx.redraw()
             end } }
@@ -185,8 +190,9 @@ _G.KT_APPS.pentoduel = function(on_close)
                 bx, by = x + bx, y + by
                 local used = s.used[k]
                 if k == pick then K.fill(bb, bx + 2, by + 2, bw - 4, bh - 4, K.C.lyellow) end
-                local o = (k == pick) and OR[k][ori] or OR[k][1]
-                local u = math.floor(math.min((bw - 10) / math.max(o.w, 1), (bh - 10) / math.max(o.h, 1), bh / 5.6))
+                local o = (k == pick) and OR[k][ori] or OR[k][trayOri(k)]
+                local u = math.floor(math.min((bw - 10) / 5, (bh - 10) / 3))           -- one scale for all
+                u = math.floor(math.min(u, (bw - 10) / math.max(o.w, 1), (bh - 10) / math.max(o.h, 1))) -- turned upright
                 local ox, oy = bx + (bw - u * o.w) / 2, by + (bh - u * o.h) / 2
                 for _, p in ipairs(o) do
                     K.fill(bb, ox + p[2] * u, oy + p[1] * u, u - 2, u - 2, used and LCOL[used] or K.DARK)
@@ -200,7 +206,7 @@ _G.KT_APPS.pentoduel = function(on_close)
                 for k = 1, 12 do
                     local bx, by, bw, bh = poolBox(w, top, pool, k)
                     if tx >= bx and tx < bx + bw and ty >= by and ty < by + bh and not s.used[k] then
-                        if pick == k then ori = ori % #OR[k] + 1 else pick, ori = k, 1 end
+                        if pick == k then ori = ori % #OR[k] + 1 else pick, ori = k, trayOri(k) end
                         return true
                     end
                 end
