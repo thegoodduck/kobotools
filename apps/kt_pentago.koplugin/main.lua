@@ -116,10 +116,14 @@ _G.KT_APPS.pentago = function(on_close)
         require("ui/uimanager"):scheduleIn(0.8, cpu)
     end
     setup()
+    -- take back: restores the position before your last move (and the computer's answer to it)
+    local U = K.undo(function() return { b = b, phase = phase, turn = turn, winner = winner } end, 300, function(t) b, phase, turn, winner = t.b, t.phase, t.turn, t.winner end)
+    setup = (function(f) return function(...) U.reset(); return f(...) end end)(setup)
+    twist = U.wrap(twist)
     local row = {}
     for q = 1, 4 do row[#row + 1] = { text = q .. " R", callback = function() twist(q, true) end }; row[#row + 1] = { text = q .. " L", callback = function() twist(q, false) end } end
-    G = K.game{ title = "Pentago", color = K.C.red, square = true, paint = paint, tap = tap, on_close = on_close, rows = { row,
-        { { text = "New game", callback = function() setup(); status(); G.redraw(true) end },
+    G = K.game{ title = "Pentago", color = K.C.red, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = { row,
+        { { text = "↶ Take back", callback = function() if turn == 2 then G.set("Wait for the computer…"); return G.redraw() end if U.pop() then status(); G.redraw() else G.set("Nothing to take back"); G.redraw() end end }, { text = "New game", callback = function() setup(); status(); G.redraw(true) end },
           { text = "Rules", callback = function() K.viewer("Pentago", "On your turn place a white marble on any empty spot, then twist any one of the four 3×3 quadrants 90° clockwise (R) or anticlockwise (L). Get five in a row — across, down or diagonal — to win. The computer plays black.") end } } } }
     status(); G.show()
 end

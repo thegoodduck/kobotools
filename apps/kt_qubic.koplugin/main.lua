@@ -86,8 +86,11 @@ _G.KT_APPS.qubic = function(on_close)
         status(); G.redraw(true)
     end
     setup()
-    G = K.game{ title = "Qubic", color = K.C.purple, paint = paint, tap = tap, on_close = on_close, rows = {
-        { { text = "New game", callback = function() setup(); winline = nil; status(); G.redraw(true) end },
+    -- take back: restores the position before your last move (and the computer's answer to it)
+    local U = K.undo(function() return { b = b, turn = turn, winner = winner, last = last } end, 300, function(t) b, turn, winner, last = t.b, t.turn, t.winner, t.last end)
+    setup = (function(f) return function(...) U.reset(); return f(...) end end)(setup)
+    G = K.game{ title = "Qubic", color = K.C.purple, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+        { { text = "↶ Take back", callback = function() if turn == 2 then G.set("Wait for the computer…"); return G.redraw() end if U.pop() then winline = nil; status(); G.redraw() else G.set("Nothing to take back"); G.redraw() end end }, { text = "New game", callback = function() setup(); winline = nil; status(); G.redraw(true) end },
           { text = "Rules", callback = function() K.viewer("Qubic", "The four boards are the four layers of a 4×4×4 cube. Get four in a straight line — within one layer, straight down through the layers (same square on all four boards), or along any diagonal through the cube. There are 76 possible lines.") end } } } }
     status(); G.show()
 end
