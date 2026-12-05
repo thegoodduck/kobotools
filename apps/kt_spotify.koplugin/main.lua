@@ -145,6 +145,15 @@ _G.KT_APPS.spotify = function(on_close)
     local function closeMenus() for _, m in ipairs(menus) do UIManager:close(m) end menus = {} end
     local function menu(o) menus[#menus + 1] = K.menu(o) end
     local function playNow(fn) closeMenus(); act(fn) end
+    -- hold a song in any list: add it to the queue (plays after the current song)
+    local function queueHold(t)
+        return function()
+            NetworkMgr:runWhenOnline(function()
+                local ok, err = api:addQueue(t.uri)
+                if ok then K.info("Added to the queue:\n" .. tostring(t.name), 2) else K.info(tostring(err)) end
+            end)
+        end
+    end
 
     local function openPlaylist(p)
         NetworkMgr:runWhenOnline(function()
@@ -158,7 +167,7 @@ _G.KT_APPS.spotify = function(on_close)
             for i, it in ipairs(list or {}) do
                 local t = type(it) == "table" and it.track
                 if type(t) == "table" and t.uri then
-                    items[#items + 1] = { text = tostring(t.name) .. "  —  " .. artists(t), callback = function()
+                    items[#items + 1] = { text = tostring(t.name) .. "  —  " .. artists(t), hold_callback = queueHold(t), callback = function()
                         playNow(function() return api:play({ context_uri = p.uri, offset = { position = i - 1 } }) end) end }
                 end
             end
@@ -188,12 +197,12 @@ _G.KT_APPS.spotify = function(on_close)
             for _, s in ipairs(list) do if s.track and s.track.uri then uris[#uris + 1] = s.track.uri end end
             for i, s in ipairs(list) do
                 if s.track and s.track.uri then
-                    items[#items + 1] = { text = s.track.name .. "  —  " .. artists(s.track), callback = function()
+                    items[#items + 1] = { text = s.track.name .. "  —  " .. artists(s.track), hold_callback = queueHold(s.track), callback = function()
                         playNow(function() return api:play({ uris = uris, offset = { position = i - 1 } }) end) end }
                 end
             end
             if #items == 0 then return K.info("No Liked Songs yet.") end
-            menu{ title = "Liked Songs", items = items }
+            menu{ title = "Liked Songs · hold to queue", items = items }
         end)
     end
 
@@ -209,7 +218,7 @@ _G.KT_APPS.spotify = function(on_close)
             for _, t in ipairs(tracks) do if t and t.uri then uris[#uris + 1] = t.uri end end
             for i, t in ipairs(tracks) do
                 if t and t.uri then
-                    items[#items + 1] = { text = "♪ " .. tostring(t.name) .. "  —  " .. artists(t), callback = function()
+                    items[#items + 1] = { text = "♪ " .. tostring(t.name) .. "  —  " .. artists(t), hold_callback = queueHold(t), callback = function()
                         playNow(function() return api:play({ uris = uris, offset = { position = i - 1 } }) end) end }
                 end
             end
@@ -225,7 +234,7 @@ _G.KT_APPS.spotify = function(on_close)
                 end
             end
             if #items == 0 then return K.info("Nothing found for “" .. q .. "”.") end
-            menu{ title = "“" .. q .. "”  (♪ song  ◉ album  ≡ playlist)", items = items }
+            menu{ title = "“" .. q .. "” · hold a ♪ song to queue it", items = items }
         end)
     end
     local function askSearch()

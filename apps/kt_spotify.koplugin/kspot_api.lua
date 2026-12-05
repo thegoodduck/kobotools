@@ -218,6 +218,7 @@ function S:volume(p) return self:call("PUT", "/me/player/volume", { volume_perce
 function S:shuffle(on) return self:call("PUT", "/me/player/shuffle", { state = on and "true" or "false" }) end
 function S:setRepeat(mode) return self:call("PUT", "/me/player/repeat", { state = mode }) end
 function S:queue() local c, t = self:call("GET", "/me/player/queue"); if not c then return nil, t end; return t and t.queue or {} end
+function S:addQueue(uri) return self:call("POST", "/me/player/queue", { uri = uri }) end
 function S:seek(ms) return self:call("PUT", "/me/player/seek", { position_ms = math.max(0, math.floor(ms)) }) end
 function S:devices() local c, t = self:call("GET", "/me/player/devices"); if not c then return nil, t end; return t and t.devices or {} end
 function S:transfer(id, play) return self:call("PUT", "/me/player", nil, { device_ids = { id }, play = play and true or false }) end
