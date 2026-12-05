@@ -24,7 +24,7 @@ _G.KT_APPS.retro = function(on_close)
                 K.rbox(bb, cx + 4, yy, cw - 8, nh - 8, LC[c], CC[c], 2, 10)
                 K.drawWrapped(bb, note.t, 20, cx + 14, yy + 10, cw - 28, K.BLACK)
                 if (note.v or 0) > 0 then K.drawTextL(bb, string.rep("●", math.min(6, note.v)), 16, cx + 14, yy + nh - 34, CC[c]) end
-                boxes[#boxes + 1] = { cx, yy, cw, nh, c, i }
+                boxes[#boxes + 1] = { cx - x, yy - y, cw, nh, c, i } -- board-relative, like taps
                 yy = yy + nh
             end
         end
