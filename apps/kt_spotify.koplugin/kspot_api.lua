@@ -6,7 +6,7 @@ local logger = require("logger")
 local A = {}
 A.REDIRECT = "http://127.0.0.1:8888/callback"
 A.SCOPES = "user-read-playback-state user-modify-playback-state user-read-currently-playing "
-    .. "playlist-read-private playlist-read-collaborative user-library-read user-library-modify"
+    .. "playlist-read-private playlist-read-collaborative user-library-read user-library-modify user-read-recently-played"
 local ACCOUNTS = "https://accounts.spotify.com"
 local API = "https://api.spotify.com/v1"
 
@@ -260,6 +260,19 @@ function S:save(id, on)
     local c, t, code = self:call(on and "PUT" or "DELETE", "/me/tracks", { ids = id })
     if not c and code == 403 then return nil, "Saving songs needs a new permission: log out of Spotify (⋯ menu) and log in again once." end
     return c, t
+end
+-- saved albums, 50 at a time, with the total
+function S:savedAlbums(offset)
+    local c, t = self:call("GET", "/me/albums", { limit = 50, offset = offset or 0 })
+    if not c then return nil, t end
+    return t and t.items or {}, t and tonumber(t.total) or 0
+end
+-- the last 50 songs played on any device. Older logins lack user-read-recently-played (401/403).
+function S:recent()
+    local c, t, code = self:call("GET", "/me/player/recently-played", { limit = 50 })
+    if not c and (code == 403 or code == 401) then return nil, "Recently played needs a new permission: log out of Spotify (⋯ menu) and log in again once." end
+    if not c then return nil, t end
+    return t and t.items or {}
 end
 function S:me() local c, t = self:call("GET", "/me"); if not c then return nil, t end; return t end
 

@@ -246,6 +246,65 @@ _G.KT_APPS.spotify = function(on_close)
             menu{ title = tostring(a.name) .. "  —  " .. artists(a), items = items }
         end)
     end
+    -- albums saved to the library, 50 at a time
+    local function pickAlbums()
+        NetworkMgr:runWhenOnline(function()
+            local albums, total = {}, 0
+            local function load()
+                local list, t = api:savedAlbums(#albums)
+                if not list then return nil, t end
+                total = t
+                for _, s in ipairs(list) do if type(s) == "table" and type(s.album) == "table" and s.album.uri then albums[#albums + 1] = s.album end end
+                return #list
+            end
+            local n, err = load()
+            if not n then return K.info(err) end
+            if #albums == 0 then return K.info("No saved albums yet. Save one in the Spotify app with ♡.") end
+            local m
+            local function build()
+                local items = {}
+                for _, a in ipairs(albums) do
+                    items[#items + 1] = { text = "◉ " .. tostring(a.name) .. "  —  " .. artists(a), callback = function() openAlbum(a) end,
+                        hold_callback = function() playNow(function() return api:play({ context_uri = a.uri }) end) end }
+                end
+                if #albums < total then
+                    items[#items + 1] = { text = "More…  (" .. #albums .. " of " .. total .. ")", callback = function()
+                        NetworkMgr:runWhenOnline(function()
+                            local first = #albums + 1
+                            local got, e = load()
+                            if not got then return K.info(e) end
+                            if got == 0 then total = #albums end
+                            m:switchItemTable(nil, build(), math.min(first, #albums))
+                        end)
+                    end }
+                end
+                return items
+            end
+            menu{ title = "Your albums · " .. total .. " · hold to play", items = build() }
+            m = menus[#menus]
+        end)
+    end
+    -- recently played: tap to play from that song on, hold to queue it
+    local function pickRecent()
+        NetworkMgr:runWhenOnline(function()
+            local list, err = api:recent()
+            if not list then return K.info(err, 6) end
+            local tracks, seen = {}, {}
+            for _, s in ipairs(list) do
+                local t = type(s) == "table" and s.track
+                if type(t) == "table" and t.uri and not seen[t.uri] then seen[t.uri] = true; tracks[#tracks + 1] = t end
+            end
+            if #tracks == 0 then return K.info("Nothing played recently.") end
+            local uris = {}
+            for _, t in ipairs(tracks) do uris[#uris + 1] = t.uri end
+            local items = {}
+            for i, t in ipairs(tracks) do
+                items[#items + 1] = { text = tostring(t.name) .. "  —  " .. artists(t), hold_callback = queueHold(t), callback = function()
+                    playNow(function() return api:play({ uris = uris, offset = { position = i - 1 } }) end) end }
+            end
+            menu{ title = "Recently played · hold to queue", items = items }
+        end)
+    end
     -- an artist: their popular songs (Spotify's artist radio is the context)
     local function openArtist(ar)
         NetworkMgr:runWhenOnline(function()
@@ -352,7 +411,7 @@ _G.KT_APPS.spotify = function(on_close)
                   { text = "⋯", callback = function()
                       local it = item()
                       local id = it and it.type ~= "episode" and type(it.uri) == "string" and it.uri:match("^spotify:track:(.+)$")
-                      local opts = { "Refresh now", "Log out of Spotify" }
+                      local opts = { "Your albums", "Recently played", "Refresh now", "Log out of Spotify" }
                       if id then table.insert(opts, 1, "♥  Like / unlike “" .. tostring(it.name) .. "”") end
                       K.choose("Spotify", opts, function(i)
                           if id then i = i - 1 end
@@ -363,7 +422,9 @@ _G.KT_APPS.spotify = function(on_close)
                                   if not ok then return K.info(tostring(err), 6) end
                                   K.info(saved and "Removed from Liked Songs." or "♥  Added to Liked Songs.", 2)
                               end)
-                          elseif i == 1 then refreshState()
+                          elseif i == 1 then pickAlbums()
+                          elseif i == 2 then pickRecent()
+                          elseif i == 3 then refreshState()
                           else K.confirm("Log out of Spotify on this Kobo?", function() api:logout(); G.exit() end) end
                       end)
                   end } },
