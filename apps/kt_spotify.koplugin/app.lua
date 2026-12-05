@@ -318,6 +318,27 @@ return function(on_close)
             menu{ title = "Playlists", items = items }
         end)
     end
+    -- add the playing song to one of your own (or collaborative) playlists
+    local function addToPlaylist(it)
+        NetworkMgr:runWhenOnline(function()
+            local me = api:me()
+            local list, err = api:playlists()
+            if not list then return K.info(err) end
+            local items = {}
+            for _, p in ipairs(list) do
+                if type(p) == "table" and p.id and (p.collaborative or not me or (type(p.owner) == "table" and p.owner.id == me.id)) then
+                    items[#items + 1] = { text = "≡ " .. tostring(p.name), callback = function()
+                        local ok, e = api:addToPlaylist(p.id, it.uri)
+                        if not ok then return K.info(tostring(e), 6) end
+                        closeMenus()
+                        K.info("＋  Added to " .. tostring(p.name) .. ".", 2)
+                    end }
+                end
+            end
+            if #items == 0 then return K.info("No playlists of your own to add to.") end
+            menu{ title = "Add to playlist", items = items }
+        end)
+    end
     -- Liked Songs, 50 at a time ("More…" loads the next page into the same list)
     local function pickLiked()
         NetworkMgr:runWhenOnline(function()
@@ -552,9 +573,15 @@ return function(on_close)
                       local it = item()
                       local id = it and it.type ~= "episode" and type(it.uri) == "string" and it.uri:match("^spotify:track:(.+)$")
                       local opts = { "Your albums", "Recently played", sleep and "☾  Sleep timer (on)" or "☾  Sleep timer", "Refresh now", "Log out of Spotify" }
-                      if id then table.insert(opts, 1, "♥  Like / unlike “" .. tostring(it.name) .. "”") end
+                      if id then
+                          table.insert(opts, 1, "♥  Like / unlike “" .. tostring(it.name) .. "”")
+                          table.insert(opts, 2, "＋  Add “" .. tostring(it.name) .. "” to a playlist…")
+                      end
                       K.choose("Spotify", opts, function(i)
-                          if id then i = i - 1 end
+                          if id then
+                              if i == 2 then return addToPlaylist(it) end
+                              i = i > 2 and i - 2 or i - 1
+                          end
                           if i == 0 then
                               NetworkMgr:runWhenOnline(function()
                                   local saved = api:isSaved(id)

@@ -6,7 +6,8 @@ local logger = require("logger")
 local A = {}
 A.REDIRECT = "http://127.0.0.1:8888/callback"
 A.SCOPES = "user-read-playback-state user-modify-playback-state user-read-currently-playing "
-    .. "playlist-read-private playlist-read-collaborative user-library-read user-library-modify user-read-recently-played"
+    .. "playlist-read-private playlist-read-collaborative user-library-read user-library-modify user-read-recently-played "
+    .. "playlist-modify-private playlist-modify-public"
 local ACCOUNTS = "https://accounts.spotify.com"
 local API = "https://api.spotify.com/v1"
 
@@ -273,6 +274,13 @@ function S:recent()
     if not c and (code == 403 or code == 401) then return nil, "Recently played needs a new permission: log out of Spotify (⋯ menu) and log in again once." end
     if not c then return nil, t end
     return t and t.items or {}
+end
+-- add one song to a playlist. Older logins lack the playlist-modify scopes (403).
+function S:addToPlaylist(pid, uri)
+    local c, t, code = self:call("POST", "/playlists/" .. pid .. "/tracks", nil, { uris = { uri } })
+    if not c and (code == 404 or code == 410) then c, t, code = self:call("POST", "/playlists/" .. pid .. "/items", nil, { uris = { uri } }) end
+    if not c and code == 403 then return nil, "Adding to playlists needs a new permission: log out of Spotify (⋯ menu) and log in again once." end
+    return c, t
 end
 function S:me() local c, t = self:call("GET", "/me"); if not c then return nil, t end; return t end
 
