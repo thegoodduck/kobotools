@@ -703,4 +703,5 @@ return {
     { name = "makruk", label = "Makruk", desc = "Thai chess: short-stepping Met and Khon, pawns on the third row that promote early; vs computer or 2 players", cat = "Games" },
     { name = "briscola", label = "Briscola", desc = "Italian trick-taking for two: no need to follow suit, trumps win, aces and threes are worth the most", cat = "Games" },
     { name = "aquapuzzle", label = "Aquarium Puzzle", desc = "Fill the tanks with water so every row and column holds the given number of water squares", cat = "Games" },
+    { name = "thermometers", label = "Thermometers", desc = "Fill thermometers from the bulb up, without gaps, to match the number of filled squares in every row and column", cat = "Games" },
 }
