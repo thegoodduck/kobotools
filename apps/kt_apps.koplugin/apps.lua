@@ -711,4 +711,5 @@ return {
     { name = "fortythieves", label = "Forty Thieves", desc = "Two-deck patience: ten columns built down in suit, eight foundations, one pass through the stock", cat = "Games" },
     { name = "canfield", label = "Canfield", desc = "Classic casino patience: a 13-card reserve, foundations from a random base rank, stock dealt by threes", cat = "Games" },
     { name = "bellelucie", label = "La Belle Lucie", desc = "Fan patience: eighteen fans built down in suit onto foundations, two redeals and one merci draw", cat = "Games" },
+    { name = "kropki", label = "Kropki", desc = "Latin square with dots: white between consecutive numbers, black where one is double the other, no dot: neither", cat = "Games" },
 }

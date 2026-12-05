@@ -711,3 +711,4 @@ jigsawsudoku|Jigsaw Sudoku|Sudoku with irregular regions: every row, column and 
 fortythieves|Forty Thieves|Two-deck patience: ten columns built down in suit, eight foundations, one pass through the stock|Games|2026-12-05
 canfield|Canfield|Classic casino patience: a 13-card reserve, foundations from a random base rank, stock dealt by threes|Games|2026-12-05
 bellelucie|La Belle Lucie|Fan patience: eighteen fans built down in suit onto foundations, two redeals and one merci draw|Games|2026-12-05
+kropki|Kropki|Latin square with dots: white between consecutive numbers, black where one is double the other, no dot: neither|Games|2026-12-05
