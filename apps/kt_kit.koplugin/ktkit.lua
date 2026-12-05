@@ -18,6 +18,7 @@ local UIManager = require("ui/uimanager")
 local VerticalGroup = require("ui/widget/verticalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
 local logger = require("logger")
+local lfs = require("libs/libkoreader-lfs")
 local Screen = Device.screen
 
 local K = {}
@@ -1301,6 +1302,48 @@ function K.imageViewer(o)
     G.set(o.sources[1][1]); G.show()
     load()
     return G
+end
+
+-- K.keepAwake(on, wifi): while something plays with nobody touching the screen (a video, music), keep
+-- KOReader's AutoSuspend (default: suspend after 15 idle minutes, which turns Wi-Fi off) and AutoDim
+-- from kicking in, and block standby. Counted: every K.keepAwake(true) needs one K.keepAwake(false).
+-- wifi=true also asks the Wi-Fi driver to stop power saving (best-effort: a dozing radio stretches
+-- long downloads into stalls) and restores it when the last holder lets go.
+do
+    local holders, wifi_off, task = 0, false, nil
+    local function wifiPS(on)
+        local v = on and "on" or "off"
+        for _, c in ipairs({ "/usr/sbin/iw", "/sbin/iw", "/usr/bin/iw" }) do
+            if lfs.attributes(c, "mode") == "file" then os.execute(c .. " dev wlan0 set power_save " .. v .. " >/dev/null 2>&1"); break end
+        end
+        for _, c in ipairs({ "/sbin/iwconfig", "/usr/sbin/iwconfig", "/usr/bin/iwconfig" }) do
+            if lfs.attributes(c, "mode") == "file" then os.execute(c .. " wlan0 power " .. v .. " >/dev/null 2>&1"); break end
+        end
+        logger.info("ktkit: Wi-Fi power saving", v)
+    end
+    function K.keepAwake(on, wifi)
+        if on then
+            holders = holders + 1
+            if holders == 1 then
+                UIManager:preventStandby()
+                task = function()
+                    -- the same hook a real touch fires: AutoSuspend/AutoDim restart their idle clocks
+                    pcall(function() UIManager.event_hook:execute("InputEvent") end)
+                    UIManager:scheduleIn(60, task)
+                end
+                task()
+            end
+            if wifi and not wifi_off and Device:isKobo() then wifi_off = true; pcall(wifiPS, false) end
+        elseif holders > 0 then
+            holders = holders - 1
+            if holders == 0 then
+                UIManager:allowStandby()
+                if task then UIManager:unschedule(task); task = nil end
+                if wifi_off then wifi_off = false; pcall(wifiPS, true) end
+            end
+        end
+    end
+    K.isAwake = function() return holders > 0 end
 end
 
 return K

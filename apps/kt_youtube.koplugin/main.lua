@@ -1755,6 +1755,8 @@ function PlayerView:open(it, list, idx)
         self.visible = true
         UIManager:show(self)
     end
+    -- nobody taps during a video: without this AutoSuspend sleeps the Kobo (and its Wi-Fi) mid-video
+    self:setAwake(true)
     UIManager:setDirty(self, "full")
     App.schedule(0.05)
 end
@@ -1773,6 +1775,7 @@ function PlayerView:close()
     S:cmd("pause")
     S:stopScreencast()
     self.visible = false
+    self:setAwake(false)
     UIManager:close(self)
     self:dropFrame()
     self.engine:dropShown()
@@ -1879,10 +1882,17 @@ function PlayerView:flashReset(mode)
     self.engine:waitMarker(m)
 end
 
+-- keep the Kobo awake while a video plays; paused or finished, AutoSuspend may have it again
+function PlayerView:setAwake(on)
+    if on and not self.awake then self.awake = true; K.keepAwake(true, true)
+    elseif not on and self.awake then self.awake = false; K.keepAwake(false) end
+end
+
 function PlayerView:onStatus(st)
     local prev = self.status or {}
     self.status = st
     if not self.visible or not self.item then return end
+    self:setAwake(st.s ~= 2 and st.s ~= 0)
     if st.id and st.id ~= self.item.id then return end -- still the previous video
     if st.title and st.title ~= "" and (self.item.title == "" or not self.item.title) then self.item.title = st.title end
     if st.author and st.author ~= "" and (self.item.channel == "" or not self.item.channel) then self.item.channel = st.author end
