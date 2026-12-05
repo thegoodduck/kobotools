@@ -1935,6 +1935,16 @@ function PlayerView:onStatus(st)
         K.info((PL.ERRORS[st.e] or ("Player error " .. tostring(st.e))) .. hint .. (self.list[self.idx + 1] and "\n\nSkipping to the next video." or ""), 5)
         if self.list[self.idx + 1] then UIManager:scheduleIn(3, function() if self.visible then self:next(1) end end) end
     end
+    if st.s == 0 and prev.s ~= 0 and premature then
+        -- out of retries: keep the place (so the video can be resumed later) and say what happened
+        if not self.item.short and self.good_t then App.store:setResume(self.item.id, math.floor(self.good_t), st.d) end
+        K.info("YouTube keeps cutting this video at " .. A.clock(self.good_t or 0) .. ". Your place is saved."
+            .. (self.list[self.idx + 1] and "\n\nPlaying the next video." or ""), 5)
+        if App.store:get("autoplay", true) and self.list[self.idx + 1] then
+            UIManager:scheduleIn(3, function() if self.visible then self:next(1) end end)
+        end
+        return
+    end
     if st.s == 0 and prev.s ~= 0 then
         App.store:setResume(self.item.id, nil)
         if App.store:get("autoplay", true) and self.list[self.idx + 1] then self:next(1)
