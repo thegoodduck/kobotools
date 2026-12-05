@@ -176,6 +176,11 @@ _G.KT_APPS.darkchess = function(on_close)
                     local fg = col(v) == 1 and K.C.red or K.BLACK
                     K.circle(bb, cx, cy, cs * 0.34, fg, 3)
                     K.drawText(bb, GLYPH[col(v)][rk(v)], math.floor(cs * 0.4), ax, ay, cs, cs, fg, true)
+                    -- rank badge (7 General … 1 Soldier) for players who don't read the characters
+                    local br = math.floor(cs * 0.14)
+                    local bx, by = ax + cs - br - 4, ay + cs - br - 4
+                    K.circle(bb, bx, by, br, fg)
+                    K.drawText(bb, tostring(rk(v)), math.floor(br * 1.4), bx - br, by - br, 2 * br, 2 * br, K.WHITE, true)
                 end
                 local l = legal[r * 16 + c]
                 if l ~= nil then if l then D.mark(K, bb, cx, cy, cs * 0.46, K.C.orange) else D.dot(K, bb, cx, cy, cs * 0.12, K.C.green) end end
