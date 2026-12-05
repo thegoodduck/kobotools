@@ -71,7 +71,10 @@ _G.KT_APPS.wordwheel = function(on_close)
         K.info(#t < 4 and "Words need at least 4 letters." or (not t:find(centre, 1, true) and ("Every word must use the centre letter " .. centre:upper() .. ".") or (t:upper() .. " isn't in this wheel's word list.")))
     end
     setup()
-    G = K.game{ title = "Word Wheel", color = K.C.orange, paint = paint, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "wordwheel",
+        get = function() return { t = target, l = letters, c = centre, a = all, f = found } end,
+        set = function(t) if type(t.t) ~= "string" or type(t.l) ~= "table" or #t.l ~= 7 or type(t.a) ~= "table" or type(t.f) ~= "table" or type(t.c) ~= "string" then return false end target, letters, centre, all, found = t.t, t.l, t.c, t.a, t.f end },
+        title = "Word Wheel", color = K.C.orange, paint = paint, on_close = on_close, rows = {
         { { text = "Enter word…", callback = function() K.input("Word (4+ letters, uses " .. centre:upper() .. ")", "", try) end },
           { text = "Shuffle", callback = function() K.shuffle(letters); G.redraw() end },
           { text = "Reveal", callback = function() local t = {} for _, wd in ipairs(all) do t[#t + 1] = (found[wd] and "✓ " or "   ") .. wd end K.viewer(#all .. " words", table.concat(t, "\n"), { mono = true, font_size = 24 }) end },

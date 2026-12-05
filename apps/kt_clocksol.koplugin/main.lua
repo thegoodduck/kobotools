@@ -52,7 +52,10 @@ _G.KT_APPS.clocksol = function(on_close)
     end
     local function status() G.set(over or string.format("Tap to turn the next card · won %d of %d", won, played)) end
     deal()
-    G = K.game{ title = "Clock Patience", color = K.C.red, paint = paint, on_close = on_close, tap = function() step(); status(); G.redraw(over ~= false) end, rows = {
+    G = K.game{ keep = { app = "clocksol",
+        get = function() if over then return nil end return { p = piles, f = faceup, c = cur, cp = curPile } end,
+        set = function(t) if type(t.p) ~= "table" or #t.p ~= 13 or type(t.f) ~= "table" or #t.f ~= 13 or type(t.cp) ~= "number" then return false end for i = 1, 13 do t.p[i] = t.p[i] or {} t.f[i] = t.f[i] or {} end piles, faceup, cur, curPile, over = t.p, t.f, t.c, t.cp, false end },
+        title = "Clock Patience", color = K.C.red, paint = paint, on_close = on_close, tap = function() step(); status(); G.redraw(over ~= false) end, rows = {
         { { text = "Turn", callback = function() step(); status(); G.redraw(over ~= false) end },
           { text = "Auto-play", callback = function() local n = 0 while not over and n < 200 do step(); n = n + 1 end status(); G.redraw(true) end },
           { text = "New deal", callback = function() deal(); status(); G.redraw(true) end },

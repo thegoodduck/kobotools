@@ -75,7 +75,10 @@ _G.KT_APPS.jotto = function(on_close)
         status(); G.redraw(over ~= false)
     end
     setup()
-    G = K.game{ title = "Jotto", color = K.C.teal, paint = paint, tap = tap, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "jotto",
+        get = function() if over then return nil end return { s = secret, g = guesses, m = marks } end,
+        set = function(t) if type(t.s) ~= "string" or #t.s ~= 5 or type(t.g) ~= "table" or type(t.m) ~= "table" then return false end secret, guesses, marks, over = t.s, t.g, t.m, false end },
+        title = "Jotto", color = K.C.teal, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "Guess…", callback = function() if not over then K.input("Your 5-letter guess", "", guess) end end },
           { text = "Give up", callback = function() if not over then over = "The word was " .. secret:upper() .. "."; status(); G.redraw() end end },
           { text = "New game", callback = function() setup(); status(); G.redraw(true) end },
