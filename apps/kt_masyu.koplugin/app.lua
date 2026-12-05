@@ -119,6 +119,7 @@ return function(on_close)
     -- ---------------------------------------------------------------- solver
     -- Counts the loops that satisfy the pearls P (stops at `limit`), deciding each cell's right and down
     -- edges in reading order. Returns the count, or nil when it gave up after maxNodes steps.
+    local wantSol -- set to true to have countSolutions keep the first answer it finds here
     local function countSolutions(P, limit, maxNodes)
         local R, Dn = {}, {}
         for r = 1, N do R[r], Dn[r] = {}, {} end
@@ -163,7 +164,16 @@ return function(on_close)
             nodes = nodes + 1
             if nodes > maxNodes then return true end -- give up
             if idx > N * N then
-                if closed then found = found + 1 end
+                if closed then
+                    found = found + 1
+                    if wantSol then
+                        wantSol = { h = {}, v = {} }
+                        for rr = 1, N do
+                            wantSol.h[rr], wantSol.v[rr] = {}, {}
+                            for cc = 1, N do wantSol.h[rr][cc] = R[rr][cc] or nil; wantSol.v[rr][cc] = Dn[rr][cc] or nil end
+                        end
+                    end
+                end
                 return found >= limit
             end
             local r, c = math.floor((idx - 1) / N) + 1, (idx - 1) % N + 1
@@ -334,6 +344,19 @@ return function(on_close)
         return steps == segs
     end
 
+    -- the answer, for hints (worked out when first asked for)
+    local answer
+    local function solveNow()
+        if answer and answer.pearls == pearls then return answer end
+        wantSol = true
+        countSolutions(pearls, 1, 2000000)
+        local a = type(wantSol) == "table" and wantSol or nil
+        wantSol = nil
+        if a then a.pearls = pearls end
+        answer = a
+        return a
+    end
+
     -- ---------------------------------------------------------------- drawing & input
     local function geom(w, hh)
         local cell = math.floor(math.min(w - 20, hh - 20) / N)
@@ -447,6 +470,25 @@ return function(on_close)
         { { text = "New puzzle", callback = function() fresh() end },
           { text = "Size…", callback = function()
             K.choose("Puzzle size", LEVELS, function(i) level = i; fresh() end)
+          end },
+          { text = "Hint", callback = function()
+            if done then return end
+            local a = solveNow()
+            if not a then return K.info("No hint for this one, sorry.") end
+            -- first a wrong line to take away, else a missing one to add
+            for pass = 1, 2 do
+                for r = 1, N do for c = 1, N do
+                    for _, t in ipairs({ { h, a.h }, { v, a.v } }) do
+                        local mine, right = t[1][r][c] == 1, t[2][r][c] == true
+                        if pass == 1 and mine and not right then t[1][r][c] = nil; save(); status(); G.redraw(); return K.info("That line was wrong: taken away.", 2) end
+                        if pass == 2 and right and not mine then
+                            t[1][r][c] = 1
+                            if checkSolved() then done = true; solved[level] = solved[level] + 1 end
+                            save(); status(); G.redraw(); return
+                        end
+                    end
+                end end
+            end
           end },
           { text = "Clear lines", callback = function()
             if done then return end
