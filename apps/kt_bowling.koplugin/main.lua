@@ -73,12 +73,13 @@ _G.KT_APPS.bowling = function(on_close)
                 end
             end
         end
-        local n = 0
+        local n, before = 0, 0
+        for i = 1, 10 do if standing[i] then before = before + 1 end end
         for i in pairs(knocked) do standing[i] = false; n = n + 1 end
         rolls[#rolls + 1] = n
         local left = 0
         for i = 1, 10 do if standing[i] then left = left + 1 end end
-        last = n == 10 and ball == 1 and "STRIKE!" or ((left == 0) and "Spare!" or (n .. " pins"))
+        last = n == 10 and before == 10 and "STRIKE!" or ((left == 0) and "Spare!" or (n .. " pins"))
         local function reset() for i = 1, 10 do standing[i] = true end end
         if frame < 10 then
             if ball == 1 and left > 0 then ball = 2 else frame = frame + 1; ball = 1; reset() end
