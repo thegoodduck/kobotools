@@ -476,9 +476,15 @@ function Dom:drawGame(bb)
 
     -- line of play
     local S0 = 64
-    local ay, s = 320, S0
-    local pl, rows = self:layoutLine(40, ay, W - 80, s)
-    if rows > 4 then pl, rows = self:layoutLine(40, ay, W - 80, 48); s = 48 end
+    local ay = 320
+    local lh0 = 4 * (2 * S0 + 10)
+    -- biggest tiles that still fit the table: large while the line is short, smaller as it grows
+    local pl, rows, s
+    for _, sz in ipairs({ 96, 80, 64, 48 }) do
+        pl, rows = self:layoutLine(40, ay, W - 80, sz)
+        s = sz
+        if rows * (2 * sz + 10) <= lh0 then break end
+    end
     for _, p in ipairs(pl) do
         local edge = (p.idx == 1 or p.idx == #self.line)
         local a, b = p.a, p.b
