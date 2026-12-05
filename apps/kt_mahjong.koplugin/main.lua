@@ -106,14 +106,32 @@ _G.KT_APPS.mahjong = function(on_close)
         status(); G.redraw(remaining() == 0)
     end
     setup()
-    G = K.game{ title = "Mahjong Solitaire", color = K.C.teal, paint = paint, tap = tap, on_close = on_close, rows = {
+    G = K.game{ title = "Mahjong Solitaire", color = K.C.teal, paint = paint, tap = tap, on_close = on_close,
+        keep = { app = "mahjong",
+            get = function()
+                if remaining() == 0 then return nil end
+                local s, a = {}, {}
+                for i, t in ipairs(tiles) do s[i] = t.s; a[i] = t.alive and 1 or 0 end
+                return { s = s, a = a, h = hist }
+            end,
+            set = function(t)
+                if type(t.s) ~= "table" or type(t.a) ~= "table" or #t.s ~= #LAYOUT or #t.a ~= #LAYOUT then return false end
+                local nt = {}
+                for i, p in ipairs(LAYOUT) do
+                    local s = tonumber(t.s[i])
+                    if not s or not SYMS[s] then return false end
+                    nt[i] = { x = p[1], y = p[2], z = p[3], s = s, alive = t.a[i] == 1 }
+                end
+                tiles, sel, hist = nt, nil, type(t.h) == "table" and t.h or {}
+            end },
+        rows = {
         { { text = "New", callback = function() setup(); status(); G.redraw(true) end },
           { text = "Undo", callback = function() local hh = table.remove(hist); if hh then tiles[hh[1]].alive = true; tiles[hh[2]].alive = true end sel = nil; status(); G.redraw() end },
           { text = "Hint", callback = function()
             local free = {}
             for i, t in ipairs(tiles) do if t.alive and not blocked(i) then free[t.s] = free[t.s] or {}; table.insert(free[t.s], i) end end
             for _, l in pairs(free) do if #l >= 2 then sel = l[1]; G.set("Hint: match the highlighted tile"); G.redraw(); return end end
-            G.set("No moves left — Undo or New") end },
+            G.set("No moves left — Undo, Shuffle or New"); G.redraw() end },
           { text = "Shuffle", callback = function()
             local syms = {} for _, t in ipairs(tiles) do if t.alive then syms[#syms + 1] = t.s end end
             K.shuffle(syms)

@@ -412,7 +412,26 @@ _G.KT_APPS.connect4 = function(on_close)
         return p1_first and 1 or 2
     end
 
+    -- the game in progress survives closing the app (state.lua "game"; the launcher shows "Continue")
+    local function saveGame()
+        if not st or busy then return end
+        pcall(function()
+            if over or not B then st:delSetting("game")
+            else st:saveSetting("game", { B = B, H = H, turn = turn, last = last, vs = vs_ai }) end
+            st:flush()
+        end)
+    end
+    local function restoreGame()
+        local g = st and st:readSetting("game")
+        if type(g) ~= "table" or type(g.B) ~= "table" or type(g.H) ~= "table" or #g.B ~= COLS * ROWS or #g.H ~= COLS
+            or g.vs ~= vs_ai or (g.turn ~= 1 and g.turn ~= 2) then return false end
+        B, H, turn, last = g.B, g.H, g.turn, g.last
+        over, wcells, result, info, busy, hist = false, nil, nil, nil, false, {}
+        return true
+    end
+
     local function updateStatus()
+        saveGame()
         local t
         if over then
             if result == 0 then t = "Draw!"
@@ -597,7 +616,12 @@ _G.KT_APPS.connect4 = function(on_close)
         title = "Connect 4", status = status, board = board,
         rows = { indent(row1), indent(row2) }, on_close = on_close,
     })
-    newGame()
+    if restoreGame() then
+        updateStatus()
+        if vs_ai and turn == 2 then busy = true; UIManager:scheduleIn(0.5, aiTurn) end
+    else
+        newGame()
+    end
     UIManager:show(root)
     root:refresh(true)
 end
