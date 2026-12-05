@@ -4,7 +4,7 @@ _G.KT_APPS.photoframe = function(on_close)
     local K = require("ktkit")
     K.seed()
     local list
-    local sources = { { "Loading…", get = function() error("still loading") end } }
+    local sources = { { "Loading…", get = function() return nil, "still loading — try again in a moment" end } }
     local function build()
         sources = {}
         for _, p in ipairs(list) do

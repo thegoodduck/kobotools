@@ -12,7 +12,8 @@ _G.KT_APPS.metmuseum = function(on_close)
             for _, id in ipairs(ids) do
                 sources[#sources + 1] = { "Object " .. id, get = function()
                     local o = K.getJSON("https://collectionapi.metmuseum.org/public/collection/v1/objects/" .. id)
-                    if not o or not o.primaryImageSmall or o.primaryImageSmall == "" then error("no image for this object") end
+                    if not o then return nil, "the Met didn't answer — check Wi-Fi and tap Refresh" end
+                    if not o.primaryImageSmall or o.primaryImageSmall == "" then return nil, "this object has no public image — tap ▶ for the next one" end
                     return o.primaryImageSmall, string.format("%s — %s%s · %s", o.title or "Untitled", o.artistDisplayName ~= "" and o.artistDisplayName or "Unknown artist", (o.objectDate or "") ~= "" and (", " .. o.objectDate) or "", o.department or "")
                 end }
             end
