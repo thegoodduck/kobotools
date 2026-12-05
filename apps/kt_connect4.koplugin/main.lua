@@ -402,6 +402,7 @@ _G.KT_APPS.connect4 = function(on_close)
     end
 
     local B, H, turn, over, wcells, result, last, busy, info
+    local hist = {}
     local L = K.layout(2)
     local status = K.status(L.W, L.status, 40)
     local root, btn_mode, btn_start, btn_level
@@ -465,6 +466,7 @@ _G.KT_APPS.connect4 = function(on_close)
     end
 
     local function newGame()
+        hist = {}
         B = {}
         for i = 1, COLS * ROWS do B[i] = 0 end
         H = {}
@@ -530,6 +532,11 @@ _G.KT_APPS.connect4 = function(on_close)
         local c = math.floor((bx - ox) / cell) + 1
         if bx < ox or c < 1 or c > COLS or by > cell * ROWS then return end
         if H[c] >= ROWS then return end
+        -- take back: the position before this move (and the AI's reply)
+        local cb, ch = {}, {}
+        for i = 1, #B do cb[i] = B[i] end
+        for i = 1, #H do ch[i] = H[i] end
+        hist[#hist + 1] = { B = cb, H = ch, turn = turn, last = last }
         place(c)
         info = nil
         if vs_ai and not over then
@@ -574,6 +581,14 @@ _G.KT_APPS.connect4 = function(on_close)
     }, L.W - 2 * L.side, L.btn, L.gap, 32)
     btn_mode, btn_start, btn_level = row1.buttons[1], row1.buttons[2], row1.buttons[3]
     local row2 = K.row({
+        { text = "↶ Take back", callback = function()
+            if busy then return end
+            local h = table.remove(hist)
+            if not h then status.set("Nothing to take back"); return root:refresh() end
+            B, H, turn, last = h.B, h.H, h.turn, h.last
+            over, wcells, result, info = false, nil, nil, nil
+            updateStatus(); root:refresh()
+        end },
         { text = "New Game", callback = function() newGame(); root:refresh(true) end },
         { text = "Exit", callback = function() root:exit() end },
     }, L.W - 2 * L.side, L.btn, L.gap, 36)

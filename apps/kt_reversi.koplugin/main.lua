@@ -317,6 +317,7 @@ function Reversi:save()
 end
 
 function Reversi:reset(nosave)
+    self.hist = {}
     self.b = newBoard(); self.turn = 1; self.last = nil; self.over = false; self.busy = false
     self.msg = nil
     self:updateStatus()
@@ -382,11 +383,24 @@ function Reversi:cellTap(idx)
     if self.mode == "ai" and self.turn ~= 1 then return end
     local fl = flipsFor(self.b, idx, self.turn)
     if not fl then return end
+    -- take back: the position before this move (the computer's reply goes with it)
+    self.hist = self.hist or {}
+    local copy = {}
+    for i = 1, 64 do copy[i] = self.b[i] end
+    self.hist[#self.hist + 1] = { b = copy, turn = self.turn, last = self.last, msg = self.msg }
     self:play(idx, fl)
     self:refresh()
     if self.mode == "ai" and not self.over and self.turn == 2 then
         self:scheduleAI()
     end
+end
+
+function Reversi:takeBack()
+    if self.busy then return end
+    local h = self.hist and table.remove(self.hist)
+    if not h then self.msg = "Nothing to take back"; self:updateStatus(); self.msg = nil; return self:refresh() end
+    self.b, self.turn, self.last, self.msg = h.b, h.turn, h.last, h.msg
+    self:updateStatus(); self:save(); self:refresh()
 end
 
 function Reversi:disc(bb, cx, cy, r, color)
@@ -446,7 +460,8 @@ function Reversi:drawGame(bb)
     -- bottom bar
     local lvl = LEVELS[self.level][1]
     self:bottomBar(bb, {
-        { "New Game", function() self:reset(); if self.mode=="ai" then end; self:refresh("full") end },
+        { "↶ Back", function() self:takeBack() end },
+        { "New", function() self:reset(); if self.mode=="ai" then end; self:refresh("full") end },
         { self.mode == "ai" and "vs AI" or "2 Players", function()
             self.mode = (self.mode == "ai") and "two" or "ai"
             self.busy = false
