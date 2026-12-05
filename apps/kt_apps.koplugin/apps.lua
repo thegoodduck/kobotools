@@ -295,6 +295,7 @@ return {
     { name = "melody", label = "Melody Writer", desc = "Write simple melodies on a music staff with coloured notes; see note names", cat = "Creative" },
     { name = "tangram", label = "Tangram", desc = "Rotate and place the seven colour tans to recreate silhouettes", cat = "Creative" },
     { name = "hearts", label = "Hearts", desc = "The classic trick-taking card game against three computer players (to 100 points)", cat = "Games" },
+    { name = "spades", label = "Spades", desc = "Partnership trick-taking card game: you and North against West and East. Bid, make your contract, mind the bags", cat = "Games" },
     { name = "backgammon", label = "Backgammon", desc = "Backgammon against the computer: hitting, bar entry and bearing off", cat = "Games" },
     { name = "pentago", label = "Pentago", desc = "Place a marble, then twist a quadrant. Five in a row wins. vs CPU", cat = "Games" },
     { name = "yukon", label = "Yukon", desc = "Solitaire where any face-up card can move with the cards on top of it", cat = "Games" },
