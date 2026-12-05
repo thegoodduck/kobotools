@@ -697,4 +697,5 @@ return {
     { name = "cheat", label = "Cheat", desc = "The bluffing card game against three computer players: claim the next rank face down, call Cheat on the liars", cat = "Games" },
     { name = "sevens", label = "Sevens", desc = "Fan Tan against three computer players: build each suit out from its 7, hold back the cards others need", cat = "Games" },
     { name = "president", label = "President", desc = "The climbing card game against three computer players: beat the last play with a higher set, be first out", cat = "Games" },
+    { name = "masyu", label = "Masyu", desc = "Pearl loop puzzle: draw one loop through every pearl, turning on black pearls and going straight through white ones", cat = "Games" },
 }

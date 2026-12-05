@@ -697,3 +697,4 @@ scopa|Scopa|The Italian fishing card game against the computer: capture by rank 
 cheat|Cheat|The bluffing card game against three computer players: claim the next rank face down, call Cheat on the liars|Games|2026-12-05
 sevens|Sevens|Fan Tan against three computer players: build each suit out from its 7, hold back the cards others need|Games|2026-12-05
 president|President|The climbing card game against three computer players: beat the last play with a higher set, be first out|Games|2026-12-05
+masyu|Masyu|Pearl loop puzzle: draw one loop through every pearl, turning on black pearls and going straight through white ones|Games|2026-12-05
