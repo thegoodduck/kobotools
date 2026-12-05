@@ -691,4 +691,5 @@ return {
     { name = "findapp", label = "Find an App", desc = "Search all apps by name or what they do, browse categories, or open a random one", cat = "Tools" },
     { name = "xiangqi", label = "Xiangqi", desc = "Chinese chess: generals in palaces, cannons that jump to capture, a river across the board. AI or 2 players", cat = "Games" },
     { name = "shogi", label = "Shogi", desc = "Japanese chess: captured pieces change sides and drop back in, promotion near the far side. AI or 2 players", cat = "Games" },
+    { name = "ohhell", label = "Oh Hell", desc = "Bid exactly how many tricks you will take against three computer players. Hands shrink to one card and grow back", cat = "Games" },
 }
