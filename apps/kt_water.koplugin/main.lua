@@ -1,37 +1,8 @@
 -- Water Tracker: Tap glasses to log water; daily goal and 14-day history chart
+-- The app itself is in app.lua, read the first time it is opened, so KOReader doesn't parse
+-- every app at each start (see tools/stubify-apps.py).
+local dir = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or "."
+if dir:sub(1, 1) ~= "/" then dir = require("libs/libkoreader-lfs").currentdir() .. "/" .. dir end
 _G.KT_APPS = rawget(_G, "KT_APPS") or {}
-_G.KT_APPS.water = function(on_close)
-    local K = require("ktkit")
-    local st = K.settings("water")
-    local log = st:readSetting("log") or {}
-    local goal = st:readSetting("goal", 8)
-    local G
-    local function today() return log[K.today()] or 0 end
-    local function set(n) log[K.today()] = math.max(0, n); st:saveSetting("log", log); st:flush(); G.set(today() .. " / " .. goal .. " glasses today"); G.redraw() end
-    local function paint(bb, x, y, w, h)
-        local gw = math.floor(w / 4)
-        local gh = math.floor(h * 0.5 / math.ceil(goal / 4))
-        for i = 1, math.max(goal, today()) do
-            local gx, gy = x + ((i - 1) % 4) * gw, y + math.floor((i - 1) / 4) * gh
-            local full = i <= today()
-            K.poly(bb, { gx + 30, gy + 10, gx + gw - 30, gy + 10, gx + gw - 50, gy + gh - 10, gx + 50, gy + gh - 10 }, K.BLACK)
-            K.poly(bb, { gx + 36, gy + 16, gx + gw - 36, gy + 16, gx + gw - 54, gy + gh - 16, gx + 54, gy + gh - 16 }, full and K.C.cyan or K.WHITE)
-        end
-        local vals = {}
-        for d = 13, 0, -1 do local day = K.ymd(K.dayNum(K.today()) - d); vals[#vals + 1] = { day:sub(9, 10), log[day] or 0 } end
-        K.bars(bb, x, y + math.floor(h * 0.55), w, math.floor(h * 0.45), vals, K.C.blue, function(v) return tostring(math.floor(v)) end)
-    end
-    local function tap(tx, ty)
-        if ty > G.bh * 0.5 then return end
-        local gw = math.floor(G.bw / 4)
-        local gh = math.floor(G.bh * 0.5 / math.ceil(goal / 4))
-        local i = math.floor(ty / gh) * 4 + math.floor(tx / gw) + 1
-        set(i == today() and i - 1 or i)
-    end
-    G = K.game{ title = "Water", color = K.C.cyan, paint = paint, tap = tap, on_close = on_close, rows = {
-        { { text = "− glass", callback = function() set(today() - 1) end }, { text = "+ glass", bg = K.C.lteal, callback = function() set(today() + 1) end },
-          { text = "Goal…", callback = function() K.input("Daily goal (glasses)", "", function(t) goal = K.clamp(tonumber(t) or goal, 1, 20); st:saveSetting("goal", goal); st:flush(); set(today()) end, tostring(goal), true) end } } } }
-    G.set(today() .. " / " .. goal .. " glasses today"); G.show()
-end
-local WidgetContainer = require("ui/widget/container/widgetcontainer")
-return WidgetContainer:extend{ name = "kt_water", is_doc_only = false }
+_G.KT_APPS.water = function(...) return dofile(dir .. "/app.lua")(...) end
+return require("ui/widget/container/widgetcontainer"):extend{ name = "kt_water", is_doc_only = false }

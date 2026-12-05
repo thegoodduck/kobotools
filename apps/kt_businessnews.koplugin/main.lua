@@ -1,14 +1,8 @@
 -- Business News: Markets and economy headlines from BBC, CNBC, Guardian
+-- The app itself is in app.lua, read the first time it is opened, so KOReader doesn't parse
+-- every app at each start (see tools/stubify-apps.py).
+local dir = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or "."
+if dir:sub(1, 1) ~= "/" then dir = require("libs/libkoreader-lfs").currentdir() .. "/" .. dir end
 _G.KT_APPS = rawget(_G, "KT_APPS") or {}
-_G.KT_APPS.businessnews = function(on_close)
-    local K = require("ktkit")
-    K.feedApp("Business News", {
-        { "BBC Business", "https://feeds.bbci.co.uk/news/business/rss.xml" },
-        { "CNBC Top News", "https://www.cnbc.com/id/100003114/device/rss/rss.html" },
-        { "Guardian Business", "https://www.theguardian.com/uk/business/rss" },
-        { "MarketWatch", "https://feeds.content.dowjones.io/public/rss/mw_topstories" },
-        { "Economist Finance", "https://www.economist.com/finance-and-economics/rss.xml" },
-    }, on_close)
-end
-local WidgetContainer = require("ui/widget/container/widgetcontainer")
-return WidgetContainer:extend{ name = "kt_businessnews", is_doc_only = false }
+_G.KT_APPS.businessnews = function(...) return dofile(dir .. "/app.lua")(...) end
+return require("ui/widget/container/widgetcontainer"):extend{ name = "kt_businessnews", is_doc_only = false }

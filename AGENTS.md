@@ -27,6 +27,10 @@ back to `kt-home`, and Exit there restarts Nickel. KOReader on device: v2026.07.
    so call it lazily inside the app function: `local KT = package.loaded["kt_common"]`;
    `KT.dataDir("<name>")` gives a writable directory. Use `LuaSettings`
    (`require("luasettings"):open(path)`) for state.
+   Most apps' code lives in `app.lua` (it `return function(on_close) ... end`), with a small
+   stub in `main.lua` that reads it when the app opens: KOReader parses every plugin's main.lua
+   at each start, so this keeps app start-up fast. **Edit `app.lua` when it exists.** After a new
+   app works, `tools/stubify-apps.py --write` converts it (only plain-shaped main.lua files).
 4. Add one line to `apps.txt`: `<name>|<Menu Label>|<one-line description>|<category>`
    (category: Games, Tools, Productivity, Network, Creative). Do not edit other agents' lines.
 

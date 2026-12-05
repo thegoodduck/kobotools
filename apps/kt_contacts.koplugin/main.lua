@@ -1,14 +1,8 @@
 -- Contacts: Simple address book: phone, email, address, notes
+-- The app itself is in app.lua, read the first time it is opened, so KOReader doesn't parse
+-- every app at each start (see tools/stubify-apps.py).
+local dir = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or "."
+if dir:sub(1, 1) ~= "/" then dir = require("libs/libkoreader-lfs").currentdir() .. "/" .. dir end
 _G.KT_APPS = rawget(_G, "KT_APPS") or {}
-_G.KT_APPS.contacts = function(on_close)
-    local K = require("ktkit")
-    K.records{ app = "contacts", title = "Contacts", noun = "contact", on_close = on_close,
-        fields = { { key = "name", label = "Name" }, { key = "phone", label = "Phone" }, { key = "email", label = "Email" }, { key = "addr", label = "Address" }, { key = "notes", label = "Notes" } },
-        text = function(r) return r.name ~= "" and r.name or "(no name)" end,
-        mandatory = function(r) return r.phone end,
-        sort = function(a, b) return (a.name or ""):lower() < (b.name or ""):lower() end,
-        actions = { { text = "View card", fn = function(r) K.viewer(r.name, string.format("Phone: %s\nEmail: %s\nAddress: %s\n\n%s", r.phone or "", r.email or "", r.addr or "", r.notes or ""), { font_size = 30 }) end } },
-    }
-end
-local WidgetContainer = require("ui/widget/container/widgetcontainer")
-return WidgetContainer:extend{ name = "kt_contacts", is_doc_only = false }
+_G.KT_APPS.contacts = function(...) return dofile(dir .. "/app.lua")(...) end
+return require("ui/widget/container/widgetcontainer"):extend{ name = "kt_contacts", is_doc_only = false }
