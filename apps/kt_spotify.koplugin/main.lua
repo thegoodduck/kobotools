@@ -1,5 +1,5 @@
 -- kt_spotify: Spotify remote. Shows what's playing on your Spotify account (phone, computer, speaker)
--- with cover art, and controls it: play/pause, skip, volume, shuffle, seek, devices, playlists and
+-- with cover art, and controls it: play/pause, skip, volume, shuffle, seek, devices, repeat, up-next queue, playlists and
 -- Liked Songs. The Kobo has no speaker; Spotify Connect plays on the chosen device.
 -- Login: a setup page served by the Kobo on the local Wi-Fi (QR code) does the copy/paste on the phone.
 local UIManager = require("ui/uimanager")
@@ -75,7 +75,17 @@ _G.KT_APPS.spotify = function(on_close)
         if ok and bb then cover.bb = bb end
     end
 
-    local showPlayer, showSetup -- defined below
+    local showPlayer, showSetup, syncButtons, showQueue -- defined below
+    -- buttons that show the player's state (play/pause, shuffle, repeat)
+    local REPEAT = { off = "Repeat", context = "Repeat ✓", track = "Repeat 1" }
+    syncButtons = function()
+        if not G or G.kind ~= "player" or not G.buttons[1] then return end
+        pcall(function()
+            K.setBtn(G.buttons[1][2], st.is_playing and "❚❚  Pause" or "▶  Play")
+            K.setBtn(G.buttons[2][3], st.shuffle_state and "Shuffle ✓" or "Shuffle")
+            K.setBtn(G.buttons[2][4], REPEAT[st.repeat_state or "off"] or "Repeat")
+        end)
+    end
     -- one round trip to Spotify; errors go to the status line, never thrown
     local function refreshState(after)
         NetworkMgr:runWhenOnline(function()
@@ -89,7 +99,7 @@ _G.KT_APPS.spotify = function(on_close)
                 K.info(tostring(err or "Spotify login expired.") .. "\nLog in again from your phone.", 4)
                 return showSetup()
             end
-            if t then st = t; msg = nil; pcall(loadCover) else msg = err end
+            if t then st = t; msg = nil; pcall(loadCover); syncButtons() else msg = err end
             if G then G.set(msg or (st.device and ("on " .. st.device.name .. (st.device.volume_percent and ("  ·  vol " .. st.device.volume_percent .. "%") or "")) or "Nothing playing")); G.redraw() end
             if after then after() end
         end)
@@ -114,7 +124,7 @@ _G.KT_APPS.spotify = function(on_close)
             local online = true
             pcall(function() online = NetworkMgr:isConnected() and true or false end)
             if online then refreshState()
-            elseif G then G.set("Wi-Fi is off · tap Refresh to reconnect"); G.redraw() end
+            elseif G then G.set("Wi-Fi is off · tap the cover to reconnect"); G.redraw() end
         end
         UIManager:scheduleIn(5, tick)
     end
@@ -222,6 +232,20 @@ _G.KT_APPS.spotify = function(on_close)
         K.input("Search Spotify", "song, artist, album or playlist", search, store:readSetting("last_search"))
     end
 
+    -- what plays next (Spotify's queue: explicit queue first, then the playlist/album)
+    function showQueue()
+        NetworkMgr:runWhenOnline(function()
+            local q, err = api:queue()
+            if not q then return K.info(tostring(err)) end
+            local lines = {}
+            for i, t in ipairs(q) do
+                if i > 30 then break end
+                if type(t) == "table" then lines[#lines + 1] = string.format("%2d.  %s  —  %s", i, tostring(t.name or "?"), artists(t)) end
+            end
+            if #lines == 0 then return K.info("Nothing queued after this track.", 3) end
+            K.viewer("Up next", table.concat(lines, "\n"))
+        end)
+    end
     -- ---------------------------------------------------------------- player screen
     function showPlayer()
         stopSetup()
@@ -233,19 +257,26 @@ _G.KT_APPS.spotify = function(on_close)
             title = "Spotify", color = GREEN, on_close = quit,
             rows = {
                 { { text = "◀◀", callback = function() act(function() return api:prev() end) end },
-                  { text = "▶ / ❚❚", callback = function()
+                  { text = "▶  Play", callback = function()
                       act(function() if st.is_playing then return api:pause() end return api:play() end) end },
                   { text = "▶▶", callback = function() act(function() return api:next() end) end } },
                 { { text = "Vol −", callback = function() volume(-10) end },
                   { text = "Vol +", callback = function() volume(10) end },
                   { text = "Shuffle", callback = function() act(function() return api:shuffle(not st.shuffle_state) end) end },
+                  { text = "Repeat", callback = function()
+                      local nxt = ({ off = "context", context = "track", track = "off" })[st.repeat_state or "off"] or "off"
+                      act(function() return api:setRepeat(nxt) end) end },
                   { text = "Devices", callback = pickDevice } },
                 { { text = "Playlists", callback = pickPlaylist },
                   { text = "Liked", callback = pickLiked },
                   { text = "Search", callback = askSearch },
-                  { text = "Refresh", callback = function() refreshState() end },
-                  { text = "Log out", callback = function()
-                      K.confirm("Log out of Spotify on this Kobo?", function() api:logout(); G.exit() end) end } },
+                  { text = "Up next", callback = showQueue },
+                  { text = "⋯", callback = function()
+                      K.choose("Spotify", { "Refresh now", "Log out of Spotify" }, function(i)
+                          if i == 1 then refreshState()
+                          else K.confirm("Log out of Spotify on this Kobo?", function() api:logout(); G.exit() end) end
+                      end)
+                  end } },
             },
             paint = function(bb, x, y, w, h)
                 K.fill(bb, x, y, w, h, K.WHITE)
@@ -288,6 +319,7 @@ _G.KT_APPS.spotify = function(on_close)
             end,
             tap = function(tx, ty)
                 local sb = G and G.seekbar
+                if sb and ty < sb.y - 160 then G.set("Refreshing…"); G.redraw(); return refreshState() end
                 if sb and sb.dur > 0 and tx >= sb.x and tx <= sb.x + sb.w and ty >= sb.y and ty <= sb.y + sb.h then
                     local ms = (tx - sb.x) / sb.w * sb.dur
                     st.progress_ms = ms
@@ -297,7 +329,7 @@ _G.KT_APPS.spotify = function(on_close)
             end,
         }
         G.kind = "player"
-        G.show()
+        G.show(); syncButtons()
         G.set("Loading…")
         poll_at = 0
         tick()
