@@ -717,4 +717,5 @@ return {
     { name = "eightoff", label = "Eight Off", desc = "Patience with eight free cells: build down in suit, kings fill empty columns", cat = "Games" },
     { name = "janggi", label = "Janggi", desc = "Korean chess: palace diagonals, striding elephants, jumping cannons; vs computer or 2 players", cat = "Games" },
     { name = "doppelblock", label = "Doppelblock", desc = "Shade two squares per row and column; clues are the sums between them", cat = "Games" },
+    { name = "microbes", label = "Microbes", desc = "Grow next door or jump two; landing converts enemy cells around you. AI or 2 players", cat = "Games" },
 }

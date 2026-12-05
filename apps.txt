@@ -717,3 +717,4 @@ bakersdozen|Baker's Dozen|Open patience: 13 columns, kings underneath, build dow
 eightoff|Eight Off|Patience with eight free cells: build down in suit, kings fill empty columns|Games|2026-12-05
 janggi|Janggi|Korean chess: palace diagonals, striding elephants, jumping cannons; vs computer or 2 players|Games|2026-12-05
 doppelblock|Doppelblock|Shade two squares per row and column; clues are the sums between them|Games|2026-12-05
+microbes|Microbes|Grow next door or jump two; landing converts enemy cells around you. AI or 2 players|Games|2026-12-05
