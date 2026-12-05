@@ -826,7 +826,12 @@ function K.undo(live, max, set)
     return U
 end
 
-function K.seed() math.randomseed(os.time() + math.floor(os.clock() * 1000)) end
+-- seed the RNG; returns the seed. K.seed(s) re-seeds with s, so a "Restart" can deal the same board again.
+function K.seed(s)
+    s = s or (os.time() + math.floor(os.clock() * 1000))
+    math.randomseed(s)
+    return s
+end
 -- English word list (SCOWL, see WORDS_LICENSE.txt): lowercase a-z, 3-8 letters.
 -- K.words() -> { set = {word=true}, list = {...}, byLen = {[n] = {...}} }, loaded once.
 local KIT_DIR = (debug.getinfo(1, "S").source or ""):match("^@(.*/)") or "./"

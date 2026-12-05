@@ -2,7 +2,7 @@
 _G.KT_APPS = rawget(_G, "KT_APPS") or {}
 _G.KT_APPS.gems = function(on_close)
     local K = require("ktkit")
-    K.seed()
+    local seed = K.seed()
     local st = K.settings("gems")
     local level = st:readSetting("level", 1)
     local best = st:readSetting("best", 0)
@@ -110,10 +110,10 @@ _G.KT_APPS.gems = function(on_close)
         else sel = { r, c } end
         status(); G.redraw()
     end
-    setup()
+    seed = K.seed(); setup()
     G = K.game{ title = "Gem Swap", color = K.C.pink, square = true, paint = paint, tap = tap, on_close = on_close, rows = {
-        { { text = "Next ▶", callback = function() if score >= target then level = level + 1 end setup(); status(); G.redraw(true) end },
-          { text = "Retry", callback = function() setup(); status(); G.redraw(true) end },
+        { { text = "Next ▶", callback = function() if score >= target then level = level + 1 end seed = K.seed(); setup(); status(); G.redraw(true) end },
+          { text = "Retry", callback = function() K.seed(seed); setup(); status(); G.redraw(true) end },
           { text = "Hint", callback = function()
             for r = 1, N do for c = 1, N do for _, d in ipairs({ { 0, 1 }, { 1, 0 } }) do
                 local r2, c2 = r + d[1], c + d[2]

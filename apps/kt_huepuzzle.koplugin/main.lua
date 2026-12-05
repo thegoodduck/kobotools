@@ -2,7 +2,7 @@
 _G.KT_APPS = rawget(_G, "KT_APPS") or {}
 _G.KT_APPS.huepuzzle = function(on_close)
     local K = require("ktkit")
-    K.seed()
+    local seed = K.seed()
     local st = K.settings("huepuzzle")
     local level = st:readSetting("level", 1)
     local W, H, pos, fixed, cols, sel, moves, G, won
@@ -71,10 +71,10 @@ _G.KT_APPS.huepuzzle = function(on_close)
         end
         status(); G.redraw(won)
     end
-    setup()
+    seed = K.seed(); setup()
     G = K.game{ title = "Hue Puzzle", color = K.C.pink, paint = paint, tap = tap, on_close = on_close, rows = {
-        { { text = "Next ▶", callback = function() if won then level = level + 1 end setup(); status(); G.redraw(true) end },
-          { text = "Restart", callback = function() setup(); status(); G.redraw(true) end },
+        { { text = "Next ▶", callback = function() if won then level = level + 1 end seed = K.seed(); setup(); status(); G.redraw(true) end },
+          { text = "Restart", callback = function() K.seed(seed); setup(); status(); G.redraw(true) end },
           { text = "Rules", callback = function() K.viewer("Hue Puzzle", "The tiles form a smooth colour gradient between four corner colours — but the free tiles have been shuffled.\n\nTap one tile, then another, to swap them. Tiles with a black dot are fixed in place and help you get your bearings.\n\nEvery level the grid grows and fewer tiles are fixed. Best with the screen in good light.") end } } } }
     status(); G.show()
 end

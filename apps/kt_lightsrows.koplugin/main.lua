@@ -2,7 +2,7 @@
 _G.KT_APPS = rawget(_G, "KT_APPS") or {}
 _G.KT_APPS.lightsrows = function(on_close)
     local K = require("ktkit")
-    K.seed()
+    local seed = K.seed()
     local st = K.settings("lightsrows")
     local level = st:readSetting("level", 1)
     local N, on, moves, G, won
@@ -40,10 +40,10 @@ _G.KT_APPS.lightsrows = function(on_close)
         if solved() then won = true; level = level + 1; st:saveSetting("level", level); st:flush(); level = level - 1 end
         status(); G.redraw(won)
     end
-    setup()
+    seed = K.seed(); setup()
     G = K.game{ title = "Lights Row", color = K.C.orange, paint = paint, tap = tap, on_close = on_close, rows = {
-        { { text = "Next ▶", callback = function() if won then level = level + 1 end setup(); status(); G.redraw(true) end },
-          { text = "Restart", callback = function() setup(); status(); G.redraw(true) end },
+        { { text = "Next ▶", callback = function() if won then level = level + 1 end seed = K.seed(); setup(); status(); G.redraw(true) end },
+          { text = "Restart", callback = function() K.seed(seed); setup(); status(); G.redraw(true) end },
           { text = "Rules", callback = function() K.viewer("Lights Row", "Tapping a lamp switches it and the lamps on either side (on becomes off, off becomes on). Light every lamp. Each level adds a lamp.") end } } } }
     status(); G.show()
 end

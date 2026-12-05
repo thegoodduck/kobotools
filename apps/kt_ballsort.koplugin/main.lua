@@ -2,7 +2,7 @@
 _G.KT_APPS = rawget(_G, "KT_APPS") or {}
 _G.KT_APPS.ballsort = function(on_close)
     local K = require("ktkit")
-    K.seed()
+    local seed = K.seed()
     local st = K.settings("ballsort")
     local level = st:readSetting("level", 1)
     local CAP = 4
@@ -77,15 +77,15 @@ _G.KT_APPS.ballsort = function(on_close)
         end
         status(); G.redraw(won())
     end
-    setup()
+    seed = K.seed(); setup()
     G = K.game{ title = "Ball Sort", color = K.C.purple, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "Undo", callback = function()
             local hst = table.remove(hist)
             if hst then for _ = 1, hst[3] do tubes[hst[1]][#tubes[hst[1]] + 1] = table.remove(tubes[hst[2]]) end moves = moves + 1 end
             sel = nil; status(); G.redraw() end },
-          { text = "Restart", callback = function() setup(); status(); G.redraw(true) end },
-          { text = "Next ▶", callback = function() if won() then level = level + 1 end setup(); status(); G.redraw(true) end },
-          { text = "Level…", callback = function() K.input("Level (1–99)", "", function(t) level = K.clamp(tonumber(t) or level, 1, 99); st:saveSetting("level", level); st:flush(); setup(); status(); G.redraw(true) end, tostring(level), true) end } } } }
+          { text = "Restart", callback = function() K.seed(seed); setup(); status(); G.redraw(true) end },
+          { text = "Next ▶", callback = function() if won() then level = level + 1 end seed = K.seed(); setup(); status(); G.redraw(true) end },
+          { text = "Level…", callback = function() K.input("Level (1–99)", "", function(t) level = K.clamp(tonumber(t) or level, 1, 99); st:saveSetting("level", level); st:flush(); seed = K.seed(); setup(); status(); G.redraw(true) end, tostring(level), true) end } } } }
     status(); G.show()
 end
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
