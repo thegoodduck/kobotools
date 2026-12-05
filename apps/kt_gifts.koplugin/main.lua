@@ -9,7 +9,7 @@ _G.KT_APPS.gifts = function(on_close)
     local SC = { idea = K.C.lblue, bought = K.C.orange, wrapped = K.C.purple, given = K.C.green }
     local function save() st:saveSetting("people", people); st:flush() end
     local function spent(p) local s = 0 for _, g in ipairs(p.gifts) do if g.status ~= "idea" then s = s + (tonumber(g.price) or 0) end end return s end
-    local function geom(w, h) return math.floor(math.min(170, (h - 60) / math.max(1, #people))) end
+    local function geom(w, h) return math.floor(math.min(240, (h - 100) / math.max(1, #people))) end
     local function paint(bb, x, y, w, h)
         local tb, ts = 0, 0
         for _, p in ipairs(people) do tb = tb + (tonumber(p.budget) or 0); ts = ts + spent(p) end
@@ -26,20 +26,29 @@ _G.KT_APPS.gifts = function(on_close)
             local bw = w - 68
             K.rrect(bb, x + 34, ry + 58, bw, 14, K.LIGHT, 7)
             K.rrect(bb, x + 34, ry + 58, math.max(14, math.floor(bw * math.min(1, sp / math.max(1, tonumber(p.budget) or 1)))), 14, sp > (tonumber(p.budget) or 0) and K.C.red or col, 7)
-            local gx = x + 34
-            for _, g in ipairs(p.gifts) do
-                local label = g.what:sub(1, 16)
-                local gw = K.textWidth(label, 20) + 24
-                if gx + gw > x + w - 30 then break end
-                K.rrect(bb, gx, ry + 84, gw, 34, SC[g.status] or K.LIGHT, 17)
-                K.drawText(bb, label, 20, gx, ry + 84, gw, 34, g.status == "idea" and K.BLACK or K.WHITE, true)
+            -- gift chips, wrapping onto as many lines as the card has room for, then "+N more"
+            local gx, gy = x + 34, ry + 84
+            local lines = math.max(1, math.floor((rh - 96) / 42))
+            local line = 1
+            if #p.gifts == 0 then K.drawTextL(bb, "No gifts yet — tap to add an idea", 24, gx, gy + 2, K.GRAY) end
+            for n, g in ipairs(p.gifts) do
+                local label = g.what:sub(1, 22)
+                local gw = K.textWidth(label, 22) + 28
+                if gx + gw > x + w - 30 then
+                    if line >= lines then
+                        K.drawTextL(bb, "+" .. (#p.gifts - n + 1) .. " more", 22, gx, gy + 4, K.DARK, true); break
+                    end
+                    line = line + 1; gx, gy = x + 34, gy + 42
+                end
+                K.rrect(bb, gx, gy, gw, 36, SC[g.status] or K.LIGHT, 18)
+                K.drawText(bb, label, 22, gx, gy, gw, 36, g.status == "idea" and K.BLACK or K.WHITE, true)
                 gx = gx + gw + 8
             end
         end
         local lx = x + 20
         for _, sname in ipairs(STAT) do
-            K.rrect(bb, lx, y + h - 34, 24, 24, SC[sname], 12); K.drawTextL(bb, sname, 20, lx + 30, y + h - 36, K.DARK)
-            lx = lx + 150
+            K.rrect(bb, lx, y + h - 40, 30, 30, SC[sname], 15); K.drawTextL(bb, sname, 26, lx + 38, y + h - 42, K.BLACK)
+            lx = lx + math.floor((w - 40) / 4)
         end
     end
     local function personMenu(p)
@@ -61,7 +70,7 @@ _G.KT_APPS.gifts = function(on_close)
     local function tap(tx, ty)
         local rh = geom(G.bw, G.bh)
         local i = math.floor((ty - 56) / rh) + 1
-        if people[i] then personMenu(people[i]) end
+        if ty >= 56 and people[i] then personMenu(people[i]) end
     end
     G = K.game{ title = "Gift Planner", color = K.C.red, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "＋ Person", callback = function() K.form("New person", { { "Name", "" }, { "Budget", 50, num = true } }, function(v) if v[1] ~= "" then people[#people + 1] = { name = v[1], budget = tonumber(v[2]) or 0, gifts = {} }; save(); G.redraw() end end) end },
