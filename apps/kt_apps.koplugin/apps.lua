@@ -727,4 +727,5 @@ return {
     { name = "fillomino", label = "Fillomino", desc = "Split the grid into regions that match their numbers. 6x6 to 9x9", cat = "Games" },
     { name = "senet", label = "Senet", desc = "The ancient Egyptian race game: throwing sticks and the House of Water", cat = "Games" },
     { name = "galaxies", label = "Galaxies", desc = "Split the grid into regions that look the same turned around their dot. 6x6 to 9x9", cat = "Games" },
+    { name = "ripple", label = "Ripple Effect", desc = "Regions hold 1 to their size; equal numbers n need n squares between them. 6x6 to 8x8", cat = "Games" },
 }
