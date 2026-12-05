@@ -38,15 +38,19 @@ _G.KT_APPS.blocks = function(on_close)
         for r = 1, N do for c = 1, N do
             local cx, cy = gr.xy(r, c)
             if g[r][c] > 0 then K.box(bb, x + cx + 1, y + cy + 1, gr.cell - 2, gr.cell - 2, K.SEQ[g[r][c]], K.BLACK, 2)
-            else K.box(bb, x + cx + 1, y + cy + 1, gr.cell - 2, gr.cell - 2, K.GRAY_E, K.LIGHT, 1) end
+            else K.box(bb, x + cx + 1, y + cy + 1, gr.cell - 2, gr.cell - 2, K.GRAY_E, K.GRAY, 1) end
         end end
         local slot = math.floor(w / 3)
         for i, hd in ipairs(hand) do
             local sx, sy = x + (i - 1) * slot, y + bh + 10
             if sel == i then K.rbox(bb, sx + 4, sy, slot - 8, 215, K.C.lyellow, K.C.orange, 5, 16) end
             if hd then
-                local cs = 40
-                for _, cell in ipairs(PIECES[hd.p]) do K.box(bb, sx + 20 + cell[2] * cs, sy + 10 + cell[1] * cs, cs - 2, cs - 2, K.SEQ[hd.col], K.BLACK, 2) end
+                -- each piece as big as its slot allows (up to 60 px cells), centred in the slot
+                local pw, ph = 1, 1
+                for _, cell in ipairs(PIECES[hd.p]) do pw = math.max(pw, cell[2] + 1); ph = math.max(ph, cell[1] + 1) end
+                local cs = math.floor(math.min(60, (slot - 40) / pw, 195 / ph))
+                local ox, oy = sx + math.floor((slot - pw * cs) / 2), sy + math.floor((215 - ph * cs) / 2)
+                for _, cell in ipairs(PIECES[hd.p]) do K.box(bb, ox + cell[2] * cs, oy + cell[1] * cs, cs - 2, cs - 2, K.SEQ[hd.col], K.BLACK, 2) end
             end
         end
     end
@@ -59,6 +63,13 @@ _G.KT_APPS.blocks = function(on_close)
         elseif sel then
             local gr = K.grid(G.bw, bh, N, N)
             local r, c = gr.hit(tx, ty)
+            if r then
+                -- the tap is the piece's centre; fall back to its top-left corner (the old rule)
+                local pw, ph = 1, 1
+                for _, cell in ipairs(PIECES[hand[sel].p]) do pw = math.max(pw, cell[2] + 1); ph = math.max(ph, cell[1] + 1) end
+                local r2, c2 = r - math.floor((ph - 1) / 2), c - math.floor((pw - 1) / 2)
+                if fits(hand[sel].p, r2, c2) then r, c = r2, c2 end
+            end
             if r and fits(hand[sel].p, r, c) then
                 for _, cell in ipairs(PIECES[hand[sel].p]) do g[r + cell[1]][c + cell[2]] = hand[sel].col end
                 score = score + #PIECES[hand[sel].p]

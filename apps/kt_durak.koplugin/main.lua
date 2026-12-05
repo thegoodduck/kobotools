@@ -219,18 +219,25 @@ _G.KT_APPS.durak = function(on_close)
             elseif mine and #s.tab > 0 then
                 K.rrect(bb, bx, by, bw, bh, K.C.yellow, 10); K.drawText(bb, "Done", fs * 1.1, bx, by, bw, bh, K.BLACK, true)
             end
-            -- log
-            local ly = ty + ch * 2.6
-            for i, t in ipairs(s.log) do K.drawTextL(bb, t, math.floor(fs * (i == 1 and 0.95 or 0.8)), x + 12, ly, i == 1 and K.WHITE or K.C.lgreen, i == 1); ly = ly + fs * 1.2 end
-            -- your hand
+            -- your hand (position needed for the log)
             local hy = y + h - ch - 10
+            local label_y = hy - ch * 0.12 - fs * 1.3
+            -- log: as many lines as fit between the table and the hand label, newest first
+            local table_bottom = ty + ((#s.tab > 3) and 2.55 or (#s.tab > 0 and 1.3 or 0)) * ch
+            local lh = fs * 1.2
+            local nfit = math.max(0, math.min(#s.log, math.floor((label_y - table_bottom - 6) / lh)))
+            local ly = label_y - 6 - nfit * lh
+            for i = 1, nfit do
+                K.drawTextL(bb, s.log[i], math.floor(fs * (i == 1 and 0.95 or 0.8)), x + 12, ly, i == 1 and K.WHITE or K.C.lgreen, i == 1)
+                ly = ly + lh
+            end
             local legal = {}
             if mine then for _, m in ipairs(moves(s)) do if m.add then legal[m.add] = true elseif m.beat then legal[m.beat] = true end end end
             for i, c in ipairs(s.hands[1]) do
                 local hx = handX(w, #s.hands[1], cw, i)
                 K.card(bb, x + hx, hy - (legal[c] and ch * 0.12 or 0), cw, ch, kr(c), suit(c), true, legal[c])
             end
-            K.drawTextL(bb, s.att == 1 and "you attack" or "you defend", fs, x + 12, hy - ch * 0.12 - fs * 1.3, K.C.lyellow, true)
+            K.drawTextL(bb, s.att == 1 and "you attack" or "you defend", fs, x + 12, label_y, K.C.lyellow, true)
         end,
         tap = function(s, ui, tx, ty, w, h)
             if s.turn ~= 1 then return end
