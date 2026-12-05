@@ -721,4 +721,5 @@ return {
     { name = "simplesimon", label = "Simple Simon", desc = "Open spider patience: ten columns, build down by rank, clear K-A suits", cat = "Games" },
     { name = "germanwhist", label = "German Whist", desc = "Two-player whist: win the face-up stock card, then the last 13 tricks", cat = "Games" },
     { name = "harehounds", label = "Hare and Hounds", desc = "Three hounds that never step back try to trap the hare. AI or 2 players", cat = "Games" },
+    { name = "sixgolf", label = "Six-Card Golf", desc = "The card game Golf vs the computer: lowest score over nine holes, column pairs count zero", cat = "Games" },
 }

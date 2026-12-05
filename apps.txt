@@ -721,3 +721,4 @@ microbes|Microbes|Grow next door or jump two; landing converts enemy cells aroun
 simplesimon|Simple Simon|Open spider patience: ten columns, build down by rank, clear K-A suits|Games|2026-12-05
 germanwhist|German Whist|Two-player whist: win the face-up stock card, then the last 13 tricks|Games|2026-12-05
 harehounds|Hare and Hounds|Three hounds that never step back try to trap the hare. AI or 2 players|Games|2026-12-05
+sixgolf|Six-Card Golf|The card game Golf vs the computer: lowest score over nine holes, column pairs count zero|Games|2026-12-05
