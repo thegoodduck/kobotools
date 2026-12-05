@@ -294,7 +294,7 @@ mosaic|Star Mosaic|Islamic-style geometric star tilings generated in colour|Crea
 textart|Text Art|Turn words into big block-letter banners and boxed text you can read off the screen|Creative
 melody|Melody Writer|Write simple melodies on a music staff with coloured notes; see note names|Creative
 tangram|Tangram|Rotate and place the seven colour tans to recreate silhouettes|Creative
-hearts|Hearts|The classic trick-taking card game against three computer players (to 100 points)|Games
+hearts|Hearts|The classic trick-taking card game against three computer players: pass three cards, avoid the queen, to 100|Games
 spades|Spades|Partnership trick-taking card game: you and North against West and East. Bid, make your contract, mind the bags|Games
 backgammon|Backgammon|Backgammon against the computer: hitting, bar entry and bearing off|Games
 pentago|Pentago|Place a marble, then twist a quadrant. Five in a row wins. vs CPU|Games

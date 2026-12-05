@@ -5,6 +5,9 @@ return function(on_close)
     local st = K.settings("hearts")
     local stats = st:readSetting("stats", { games = 0, wins = 0 })
     local hands, trick, leader, turn, scores, round, broken, msg, G
+    -- passing: before each hand three cards go left, right, across, then a hand with no passing
+    local phase, handno, sel = "play", 0, {}
+    local PASS = { { to = 1, name = "West" }, { to = 3, name = "East" }, { to = 2, name = "North" } }
     local NAMES = { "You", "West", "North", "East" }
     local function val(c) return c.r == 1 and 14 or c.r end
     local function pts(c) return (c.s == 2 and 1 or 0) + ((c.s == 1 and c.r == 12) and 13 or 0) end
@@ -17,8 +20,60 @@ return function(on_close)
         table.sort(hands[1], function(a, b) if a.s ~= b.s then return a.s < b.s end return val(a) < val(b) end)
         round = { 0, 0, 0, 0 }
         trick, broken = {}, false
+        handno = handno + 1
+        sel = {}
+        if PASS[(handno - 1) % 4 + 1] then
+            phase, turn = "pass", 1
+        else
+            phase = "play"
+            for p = 1, 4 do for _, c in ipairs(hands[p]) do if c.s == 4 and c.r == 2 then leader = p end end end
+            turn = leader
+        end
+    end
+    local function sortMine()
+        table.sort(hands[1], function(a, b) if a.s ~= b.s then return a.s < b.s end return val(a) < val(b) end)
+    end
+    -- the computer passes its most dangerous cards: the queen, ace and king of spades, then high hearts, then high cards
+    local function cpuPass(p)
+        local h = hands[p]
+        local idx = {}
+        for i = 1, #h do idx[i] = i end
+        local function danger(c)
+            if c.s == 1 and c.r == 12 then return 100 end
+            if c.s == 1 and val(c) > 12 then return 90 + val(c) end
+            if c.s == 2 then return 30 + val(c) end
+            return val(c)
+        end
+        table.sort(idx, function(a, b) return danger(h[a]) > danger(h[b]) end)
+        return { idx[1], idx[2], idx[3] }
+    end
+    local advance
+    local function doPass()
+        local dir = PASS[(handno - 1) % 4 + 1]
+        local out = {}
+        for p = 1, 4 do
+            local pick = p == 1 and {} or cpuPass(p)
+            if p == 1 then for i in pairs(sel) do pick[#pick + 1] = i end end
+            table.sort(pick, function(a, b) return a > b end)
+            out[p] = {}
+            for _, i in ipairs(pick) do out[p][#out[p] + 1] = table.remove(hands[p], i) end
+        end
+        for _, c in ipairs(hands[1]) do c.got = nil end
+        local got = {}
+        for p = 1, 4 do
+            local to = (p + dir.to - 1) % 4 + 1
+            for _, c in ipairs(out[p]) do
+                if to == 1 then c.got = true; got[#got + 1] = ({ "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K" })[c.r] .. K.SUITS[c.s] end
+                table.insert(hands[to], c)
+            end
+        end
+        sortMine()
+        sel = {}
+        phase = "play"
         for p = 1, 4 do for _, c in ipairs(hands[p]) do if c.s == 4 and c.r == 2 then leader = p end end end
         turn = leader
+        msg = "You got " .. table.concat(got, " ") .. " (marked)"
+        advance()
     end
     local function legal(p, c)
         local h = hands[p]
@@ -56,9 +111,9 @@ return function(on_close)
         for _, i in ipairs(opts) do if pts(h[i]) > pts(h[worst]) or (pts(h[i]) == pts(h[worst]) and val(h[i]) > val(h[worst])) then worst = i end end
         return worst
     end
-    local advance
     local function play(p, i)
         local c = table.remove(hands[p], i)
+        if p == 1 then for _, x in ipairs(hands[1]) do x.got = nil end end
         trick[#trick + 1] = { p = p, c = c }
         if c.s == 2 then broken = true end
         turn = p % 4 + 1
@@ -98,10 +153,11 @@ return function(on_close)
     advance = function()
         G.set(string.format("You %d · W %d · N %d · E %d   (this hand %d)", scores[1], scores[2], scores[3], scores[4], round[1]))
         G.redraw()
-        if turn ~= 1 and #trick < 4 then
+        if phase == "play" and turn ~= 1 and #trick < 4 then
             require("ui/uimanager"):scheduleIn(0.7, function() if turn ~= 1 and #trick < 4 then play(turn, cpuPick(turn)) end end)
         end
     end
+    local passButton
     -- hand layout: one row up to 7 cards, else two overlapping rows (back row shows its corners),
     -- so every rank and suit stays readable. Returns card width/height, per-card x, y (top), top.
     local function handLayout(w, h)
@@ -123,6 +179,7 @@ return function(on_close)
         end
         return cw, ch, pos, top
     end
+    function passButton(w, htop) return math.floor(w / 2) - 200, htop - 200, 400, 90 end
     local function paint(bb, x, y, w, h)
         K.fill(bb, x, y, w, h, K.C.felt)
         local cw = 150
@@ -138,15 +195,33 @@ return function(on_close)
         K.drawText(bb, "North " .. #hands[3], 26, x, y + 6, w, 36, K.WHITE, true)
         K.drawText(bb, "West " .. #hands[2], 26, x + 10, y + h / 2 - 200, 180, 36, K.WHITE, true)
         K.drawText(bb, "East " .. #hands[4], 26, x + w - 190, y + h / 2 - 200, 180, 36, K.WHITE, true)
-        K.drawText(bb, msg or (turn == 1 and "Your turn — tap a raised card" or ""), 28, x, y + htop - 85, w, 40, K.C.lyellow, true)
+        if phase == "pass" then
+            local dir = PASS[(handno - 1) % 4 + 1]
+            local n = 0 for _ in pairs(sel) do n = n + 1 end
+            K.drawText(bb, string.format("Choose 3 cards to pass to %s  (%d of 3)", dir.name, n), 28, x, y + htop - 85, w, 40, K.C.lyellow, true)
+            local bx, by, bw, bh = passButton(w, htop)
+            K.rbox(bb, x + bx, y + by, bw, bh, n == 3 and K.C.lyellow or K.GRAY_E, K.BLACK, 3, 20)
+            K.drawText(bb, "Pass to " .. dir.name .. "  →", 32, x + bx, y + by, bw, bh, n == 3 and K.BLACK or K.GRAY, true)
+        else
+            K.drawText(bb, msg or (turn == 1 and "Your turn — tap a raised card" or ""), 28, x, y + htop - 85, w, 40, K.C.lyellow, true)
+        end
         for i, c in ipairs(hands[1]) do
-            local up = turn == 1 and #trick < 4 and legal(1, c)
-            K.card(bb, x + hpos[i].x, y + hpos[i].y - (up and 30 or 0), hcw, hch, c.r, c.s, true)
+            local up = phase == "play" and turn == 1 and #trick < 4 and legal(1, c)
+            if phase == "pass" then up = sel[i] end
+            K.card(bb, x + hpos[i].x, y + hpos[i].y - (up and 30 or 0), hcw, hch, c.r, c.s, true, (phase == "pass" and sel[i]) or (phase == "play" and c.got) or nil)
         end
     end
     local function tap(tx, ty)
         if turn ~= 1 or #trick >= 4 then return end
-        local hcw, hch, hpos = handLayout(G.bw, G.bh)
+        local hcw, hch, hpos, htop = handLayout(G.bw, G.bh)
+        if phase == "pass" then
+            local n = 0 for _ in pairs(sel) do n = n + 1 end
+            local bx, by, bw, bh = passButton(G.bw, htop)
+            if tx >= bx and tx < bx + bw and ty >= by and ty < by + bh then
+                if n == 3 then doPass() end
+                return
+            end
+        end
         -- topmost card under the finger (later cards are drawn over earlier ones)
         local hit
         for i = #hands[1], 1, -1 do
@@ -154,17 +229,23 @@ return function(on_close)
             if tx >= p.x and tx < p.x + hcw and ty >= p.y - 30 and ty < p.y + hch then hit = i; break end
         end
         if not hit then return end
+        if phase == "pass" then
+            local n = 0 for _ in pairs(sel) do n = n + 1 end
+            if sel[hit] then sel[hit] = nil elseif n < 3 then sel[hit] = true end
+            G.redraw()
+            return
+        end
         local c = hands[1][hit]
         if legal(1, c) then msg = nil; play(1, hit) else msg = "You can't play that card now"; G.redraw() end
     end
     scores = { 0, 0, 0, 0 }
     deal()
     G = K.game{ keep = { app = "hearts",
-        get = function() if turn ~= 1 or #trick >= 4 then return false end return { hands = hands, trick = trick, leader = leader, scores = scores, round = round, broken = broken } end,
-        set = function(t) if type(t.hands) ~= "table" or #t.hands ~= 4 or type(t.scores) ~= "table" or type(t.round) ~= "table" then return false end hands, trick, leader, turn, scores, round, broken, msg = t.hands, t.trick or {}, t.leader, 1, t.scores, t.round, t.broken == true, "Game resumed — your turn" end },
+        get = function() if turn ~= 1 or #trick >= 4 then return false end return { hands = hands, trick = trick, leader = leader, scores = scores, round = round, broken = broken, phase = phase, handno = handno } end,
+        set = function(t) if type(t.hands) ~= "table" or #t.hands ~= 4 or type(t.scores) ~= "table" or type(t.round) ~= "table" then return false end hands, trick, leader, turn, scores, round, broken, msg = t.hands, t.trick or {}, t.leader, 1, t.scores, t.round, t.broken == true, "Game resumed — your turn"; phase = t.phase == "pass" and "pass" or "play"; handno = tonumber(t.handno) or 4; sel = {} end },
         title = "Hearts", color = K.C.red, paint = paint, tap = tap, on_close = on_close, rows = {
-        { { text = "New game", callback = function() scores = { 0, 0, 0, 0 }; deal(); msg = nil; advance() end },
+        { { text = "New game", callback = function() if turn ~= 1 and phase == "play" then return end scores = { 0, 0, 0, 0 }; handno = 0; deal(); msg = nil; advance() end },
           { text = "Stats", callback = function() K.info(string.format("Games %d, won %d", stats.games, stats.wins)) end },
-          { text = "Rules", callback = function() K.viewer("Hearts", "Avoid points: each heart is 1, the queen of spades 13. The 2 of clubs leads the first trick. Follow suit if you can; otherwise play anything (no points on the first trick). Hearts can't be led until one has been played. Take all 26 points to 'shoot the moon' (everyone else gets 26). Lowest score when someone reaches 100 wins. (No passing in this version.)") end } } } }
+          { text = "Rules", callback = function() K.viewer("Hearts", "Avoid points: each heart is 1, the queen of spades 13. The 2 of clubs leads the first trick. Follow suit if you can; otherwise play anything (no points on the first trick). Hearts can't be led until one has been played. Take all 26 points to 'shoot the moon' (everyone else gets 26). Lowest score when someone reaches 100 wins. Before each hand you pass three cards: to the left (West), then the right (East), then across (North); every fourth hand nobody passes. The cards you receive are marked until you play.") end } } } }
     advance(); G.show()
 end
