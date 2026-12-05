@@ -696,3 +696,4 @@ baghchal|Bagh-Chal|Tigers and goats from Nepal: 4 tigers hunt by jumping, 20 goa
 scopa|Scopa|The Italian fishing card game against the computer: capture by rank or by sum, sweep the table for a scopa. First to 11|Games|2026-12-05
 cheat|Cheat|The bluffing card game against three computer players: claim the next rank face down, call Cheat on the liars|Games|2026-12-05
 sevens|Sevens|Fan Tan against three computer players: build each suit out from its 7, hold back the cards others need|Games|2026-12-05
+president|President|The climbing card game against three computer players: beat the last play with a higher set, be first out|Games|2026-12-05
