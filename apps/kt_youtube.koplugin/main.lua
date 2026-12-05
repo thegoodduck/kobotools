@@ -715,6 +715,40 @@ function App.fillLibrary(v)
     }
 end
 
+-- Settings -> Playback report (see PlayerView:endDiag)
+function App.playReport()
+    local function cut(t, n)
+        local out, k = {}, 0
+        for ch in tostring(t):gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+            k = k + 1
+            if k > n then out[#out + 1] = "…" break end
+            out[#out + 1] = ch
+        end
+        return table.concat(out)
+    end
+    local log = App.store:get("playlog", {})
+    local out = { "What each video got on this Kobo, newest first. To compare a setting (Colour processing, mode, quality), play the same video with it on, then off." }
+    if #log == 0 then out[#out + 1] = "\nNothing yet: play a video for a minute, then look here again." end
+    for _, r in ipairs(log) do
+        out[#out + 1] = string.format("\n● %s · watched %s · %s", os.date("%d %b %H:%M", r.t or 0), A.clock(r.secs or 0), cut(r.title or "?", 50))
+        if (r.frames or 0) > 0 then
+            out[#out + 1] = string.format("   %.1f fps · %s · %s · colour processing %s", r.fps or 0, tostring(r.mode), tostring(r.size),
+                r.fx == "Kobo" and "on the Kobo" or "in Chromium")
+            out[#out + 1] = string.format("   per frame: decode %.1f ms, show %.1f ms (screen driver %.1f ms) · %d frames",
+                r.dec or 0, r.pres or 0, r.wait or 0, r.frames)
+        end
+        local b = r.breaks or {}
+        local tail = r.ended and (" · " .. r.ended) or ""
+        if #b == 0 then out[#out + 1] = "   stream: no breaks" .. tail
+        else
+            local parts = {}
+            for _, x in ipairs(b) do parts[#parts + 1] = A.clock(x.at or 0) .. " " .. tostring(x.why) .. (x.ok and " → recovered" or " → not recovered") end
+            out[#out + 1] = "   stream breaks: " .. table.concat(parts, "; ") .. tail
+        end
+    end
+    K.viewer("Playback report", table.concat(out, "\n"))
+end
+
 function App.settingsSummary()
     local m = E.BY_KEY[App.store:get("mode", "hybrid")] or E.MODES[1]
     local q = App.store:get("quality", "small")
@@ -1461,6 +1495,8 @@ function App.openSettings()
                 s:set("colorfx", not s:get("colorfx", true)); s:flush()
                 if App.player and App.player.visible and App.player.item then App.player:applyCapture() end
                 App.refreshTop() end },
+            { icon = "≋", icon_bg = K.C.teal, text = "Playback report",
+              sub = "fps, timings and stream breaks of the last 12 videos, measured on this Kobo", fn = function() App.playReport() end },
             { icon = "◐", icon_bg = K.C.orange, text = "Auto colour balance: " .. ({ off = "off", gentle = "gentle", strong = "strong" })[s:get("autocolor", "gentle")],
               sub = "Fixes orange / blue-tinted videos by itself, per video. Strong = more neutral, gentle keeps sunsets warm", fn = function()
                 local d = ({ gentle = "strong", strong = "off", off = "gentle" })[s:get("autocolor", "gentle")] or "gentle"
@@ -1747,7 +1783,27 @@ function PlayerView:buildFX(mode, gains)
     self.fx = E.makeFX{ gains = { t[1][1], t[2][1], t[3][1] }, ex = t[1][2], sat = c.sat, A = c.A, D = c.D }
 end
 
+-- Playback report: what each video actually got on this Kobo (fps, timings, stream breaks), kept for
+-- the last 12 videos and shown in Settings -> Playback report. Lets you compare settings on the device.
+function PlayerView:endDiag()
+    local d = self.diag
+    self.diag = nil
+    if not d or (d.n == 0 and #d.breaks == 0) then return end
+    local log = App.store:get("playlog", {})
+    table.insert(log, 1, {
+        t = d.t0, secs = os.time() - d.t0, title = d.title, mode = d.mode, size = d.size, fx = d.fx,
+        fps = d.fps_n > 0 and d.fps_s / d.fps_n or 0, dec = d.n > 0 and d.dec / d.n * 1000 or 0,
+        pres = d.n > 0 and d.pres / d.n * 1000 or 0, wait = d.n > 0 and d.wait / d.n * 1000 or 0,
+        frames = d.n, breaks = d.breaks, ended = d.ended,
+    })
+    while #log > 12 do table.remove(log) end
+    App.store:set("playlog", log); App.store:flush()
+end
+
 function PlayerView:open(it, list, idx)
+    self:endDiag()
+    self.diag = { t0 = os.time(), title = tostring(it.title or it.id or "?"), n = 0, dec = 0, pres = 0, wait = 0,
+        fps_s = 0, fps_n = 0, breaks = {} }
     self.item, self.list, self.idx = it, list or { it }, idx or 1
     self.status = {}
     self.paused_hq = false
@@ -1794,6 +1850,7 @@ end
 function PlayerView:videoRect() local g = self.geo; return g.x, g.y, g.vw, g.vh end
 
 function PlayerView:close()
+    self:endDiag()
     local S = App.session
     if self.item and self.status and self.status.t then App.store:setResume(self.item.id, self.status.t, self.status.d); App.store:flush() end
     S:cmd("pause")
@@ -1861,6 +1918,13 @@ function PlayerView:frameTick()
             pf.pres = pf.pres + (E.now() - pf.t_pres)
             pf.n = pf.n + 1
             if pf.n >= 60 then
+                local d = self.diag
+                if d then
+                    d.n, d.dec, d.pres, d.wait = d.n + pf.n, d.dec + pf.dec, d.pres + pf.pres, d.wait + (self.engine.sub_wait or 0)
+                    local f = self.engine:fps()
+                    if f > 0 then d.fps_s, d.fps_n = d.fps_s + f, d.fps_n + 1 end
+                    d.mode, d.size, d.fx = mode.key, iw .. "×" .. ih, self.fx and "Kobo" or "Chromium"
+                end
                 logger.info(string.format("kt_youtube perf: %s %dx%d decode %.1f ms, present %.1f ms (driver wait %.1f), %.2f fps",
                     mode.key, iw, ih, pf.dec / pf.n * 1000, pf.pres / pf.n * 1000, (self.engine.sub_wait or 0) / pf.n * 1000, self.engine:fps()))
                 self.perf = nil
@@ -1933,6 +1997,8 @@ function PlayerView:onStatus(st)
         if self.recover_at and st.t - self.recover_at > 45 then self.recover_n, self.recover_at = 0, nil end
         if not self.good_t or st.t > self.good_t then self.good_t = st.t end
         self.stall_t = nil
+        local b = self.diag and self.diag.breaks[#self.diag.breaks]
+        if b and b.ok == nil and st.t > b.at + 5 then b.ok = true end
     end
     local stalled = false
     if st.s == 3 then
@@ -1951,6 +2017,10 @@ function PlayerView:onStatus(st)
         self.stall_t = nil
         local at = math.max(0, math.floor((self.good_t or st.t or 0) - 1))
         self.recover_at = at
+        if self.diag then
+            local br = self.diag.breaks
+            if #br < 20 then br[#br + 1] = { at = at, why = st.e == 5 and "error 5" or (stalled and "stalled" or "ended early") } end
+        end
         logger.warn("kt_youtube: stream broke (e=" .. tostring(st.e) .. ", stalled=" .. tostring(stalled)
             .. ", premature_end=" .. tostring(premature) .. ") at", at, "of", st.d, "try", self.recover_n)
         K.info("Stream interrupted, reconnecting… (" .. self.recover_n .. "/3)", 2)
@@ -1979,6 +2049,7 @@ function PlayerView:onStatus(st)
     end
     if st.s == 0 and prev.s ~= 0 and premature then
         -- out of retries: keep the place (so the video can be resumed later) and say what happened
+        if self.diag then self.diag.ended = "cut at " .. A.clock(self.good_t or 0) .. " (gave up)" end
         if not self.item.short and self.good_t then App.store:setResume(self.item.id, math.floor(self.good_t), st.d) end
         -- the person decides: another round of retries (fresh Chromium, from the saved place) or move on
         local id = self.item.id
@@ -1997,6 +2068,7 @@ function PlayerView:onStatus(st)
         return
     end
     if st.s == 0 and prev.s ~= 0 then
+        if self.diag then self.diag.ended = "played to the end" end
         App.store:setResume(self.item.id, nil)
         if App.store:get("autoplay", true) and self.list[self.idx + 1] then self:next(1)
         elseif self.item.short then App.session:cmd("seekto", 0); App.session:cmd("play") end
