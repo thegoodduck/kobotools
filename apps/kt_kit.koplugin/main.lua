@@ -56,12 +56,51 @@ if ok and app and app ~= "" then
         local tint = tints[cat or ""] or K.C.lblue
         K.theme = { cat = cat, accent = accent, tint = tint }
         local TitleBar = require("ui/widget/titlebar")
+        local TextWidget = require("ui/widget/textwidget")
+        local Screen = require("device").screen
         local orig = TitleBar.paintTo
+        -- Full-width title bars (menus, lists, text viewers) get the same band as the apps' own headers:
+        -- solid category colour, white bold title, icons on white tiles. Dialog title bars keep a light tint.
+        local light = K.lum(accent) > 175
+        local fg = light and K.BLACK or K.WHITE
+        local function tile(bb, ox, oy, btn)
+            if not btn or not btn.width then return end
+            local s = btn.width + 14
+            local ix = ox + (btn.padding_left or 0) - 7
+            local iy = oy + (btn.padding_top or 0) - 7
+            K.rrect(bb, ix, iy, s, s, K.WHITE, math.floor(s / 5))
+        end
+        local Font = require("ui/font")
+        local orig_tinit = TitleBar.init
+        TitleBar.init = function(self, ...)
+            -- a larger title on full-screen bars, closer to the apps' own 100 px header band
+            if self.fullscreen and not self.title_face and not self.kt_plain then
+                self.title_face = Font:getFace("tfont", 26)
+                self.title_top_padding = self.title_top_padding or Screen:scaleBySize(14)
+                self.button_padding = Screen:scaleBySize(17)
+            end
+            return orig_tinit(self, ...)
+        end
         TitleBar.paintTo = function(self, bb, x, y)
             local sz = self:getSize()
+            local band = (self.fullscreen or sz.w >= Screen:getWidth() - 2) and not self.kt_plain
+                and self.title_widget and getmetatable(self.title_widget) == TextWidget
             pcall(function()
-                K.fill(bb, x, y, sz.w, sz.h, tint)
-                K.fill(bb, x, y + sz.h - 6, sz.w, 6, accent)
+                if band then
+                    local h = self.titlebar_height or sz.h
+                    K.fill(bb, x, y, sz.w, sz.h, K.WHITE)
+                    K.fill(bb, x, y, sz.w, h, accent)
+                    self.title_widget.fgcolor = fg
+                    if self.subtitle_widget and getmetatable(self.subtitle_widget) == TextWidget then self.subtitle_widget.fgcolor = fg end
+                    if self.left_button then tile(bb, x, y, self.left_button) end
+                    if self.right_button then
+                        local rs = self.right_button:getSize()
+                        tile(bb, x + sz.w - rs.w, y, self.right_button)
+                    end
+                else
+                    K.fill(bb, x, y, sz.w, sz.h, tint)
+                    K.fill(bb, x, y + sz.h - 6, sz.w, 6, accent)
+                end
             end)
             return orig(self, bb, x, y)
         end
