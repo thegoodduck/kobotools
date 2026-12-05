@@ -84,7 +84,10 @@ _G.KT_APPS.wordladder = function(on_close)
         status(); G.redraw(won)
     end
     setup()
-    G = K.game{ title = "Word Ladder", color = K.C.teal, paint = paint, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "wordladder",
+        get = function() if won then return nil end return { s = start, g = goal, sol = sol, ch = chain, lv = level, L = L } end,
+        set = function(t) if t.lv ~= level or type(t.s) ~= "string" or type(t.g) ~= "string" or type(t.sol) ~= "table" or type(t.ch) ~= "table" or #t.ch < 1 or #t.s ~= t.L then return false end start, goal, sol, chain, L, won = t.s, t.g, t.sol, t.ch, t.L, false end },
+        title = "Word Ladder", color = K.C.teal, paint = paint, on_close = on_close, rows = {
         { { text = "Next word…", callback = function() if not won then K.input("Change one letter of " .. chain[#chain]:upper(), "", try) end end },
           { text = "Undo", callback = function() if #chain > 1 and not won then table.remove(chain); status(); G.redraw() end end },
           { text = "Hint", callback = function()

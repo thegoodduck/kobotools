@@ -114,7 +114,10 @@ _G.KT_APPS.wordgrid = function(on_close)
         status(); G.redraw()
     end
     setup()
-    G = K.game{ title = "Word Grid", color = K.C.orange, paint = paint, tap = tap, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "wordgrid",
+        get = function() if over then return nil end local g = {} for r = 1, N do g[r] = table.concat(grid[r]) end return { g = g, all = all, f = found, sc = score, tg = target, lv = level } end,
+        set = function(t) if t.lv ~= level or type(t.g) ~= "table" or #t.g ~= N or type(t.all) ~= "table" or type(t.f) ~= "table" then return false end local ng = {} for r = 1, N do if type(t.g[r]) ~= "string" or #t.g[r] ~= N then return false end ng[r] = {} for c = 1, N do ng[r][c] = t.g[r]:sub(c, c) end end grid, all, found, score, target, path, over = ng, t.all, t.f, tonumber(t.sc) or 0, tonumber(t.tg) or #t.all, {}, false end },
+        title = "Word Grid", color = K.C.orange, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "Enter ⏎", callback = submit }, { text = "Clear", callback = function() path = {}; G.redraw() end },
           { text = "Reveal", callback = function() over = true; local t = {} for _, w in ipairs(all) do t[#t + 1] = (found[w] and "✓ " or "   ") .. w end K.viewer(#all .. " words in this grid", table.concat(t, "\n"), { mono = true, font_size = 24 }); status(); G.redraw() end },
           { text = "Next ▶", callback = function() if nFound() >= target and not over then level = level + 1 end setup(); status(); G.redraw(true) end } } } }

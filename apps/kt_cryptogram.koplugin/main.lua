@@ -111,7 +111,10 @@ _G.KT_APPS.cryptogram = function(on_close)
         end
     end
     newPuzzle()
-    G = K.game{ title = "Cryptogram", color = K.C.navy, paint = paint, tap = tap, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "cryptogram",
+        get = function() if solved() then return nil end local qi for i, v in ipairs(QUOTES) do if v == q then qi = i end end if not qi then return nil end return { qi = qi, key = key, guess = guess, h = hinted } end,
+        set = function(t) if not QUOTES[t.qi] or type(t.key) ~= "table" or type(t.guess) ~= "table" then return false end for i = 65, 90 do if type(t.key[string.char(i)]) ~= "string" then return false end end q, key, guess, hinted, sel = QUOTES[t.qi], t.key, t.guess, tonumber(t.h) or 0, nil end },
+        title = "Cryptogram", color = K.C.navy, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "New", callback = function() newPuzzle(); G.set("Tap a cipher letter, then its real letter"); G.redraw(true) end },
           { text = "Hint", callback = function()
             for c in q[1]:upper():gmatch("%a") do if guess[key[c]] ~= c then for k, v in pairs(guess) do if v == c then guess[k] = nil end end guess[key[c]] = c; hinted = hinted + 1; break end end
