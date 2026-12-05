@@ -738,4 +738,5 @@ return {
     { name = "lasca", label = "Lasca", desc = "Column checkers on a 7x7 board: captured men stack under the taker and can be freed; vs CPU or 2 players", cat = "Games" },
     { name = "dara", label = "Dara", desc = "West African game of threes: drop 12 pieces, then step to make lines of three and take; vs CPU or 2 players", cat = "Games" },
     { name = "yinyang", label = "Yin-Yang", desc = "Logic puzzle: fill the grid black and white, each colour one connected group, no 2x2 of one colour", cat = "Games" },
+    { name = "creek", label = "Creek", desc = "Logic puzzle: shade squares so corner numbers count them and the white squares stay joined", cat = "Games" },
 }
