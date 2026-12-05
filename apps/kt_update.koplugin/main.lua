@@ -319,8 +319,43 @@ _G.KT_APPS.update = function(on_close)
             K.viewer("Updates", msg)
         end)
     end
+    -- Recent commit messages of the chosen branch (what an update would bring).
+    local function ghNews()
+        K.work("Asking GitHub what's new on " .. ghRef() .. "…", function()
+            local path = "/tmp/kt-ghupdate-news.json"
+            local h = { Accept = "application/vnd.github+json" }
+            local tok = ghToken()
+            if tok then h.Authorization = "Bearer " .. tok end
+            local base = st:readSetting("gh_api") or "https://api.github.com"
+            local c, err = httpGet(base .. "/repos/" .. ghRepo() .. "/commits?per_page=20&sha=" .. K.urlencode(ghRef()), path, h)
+            if not c then return nil, err end
+            local f = io.open(path, "rb"); local body = f and f:read("*a") or ""; if f then f:close() end
+            os.remove(path)
+            if c == 401 then return nil, "GitHub refused the token (401): it may have expired." end
+            if c == 404 or c == 422 then return nil, tok and ("branch \"" .. ghRef() .. "\" not found, or the token can't read " .. ghRepo() .. ".")
+                or "not found: the repository is private (or the branch doesn't exist). Make it public, or set a GitHub token." end
+            if c == 403 then return nil, "GitHub is rate-limiting this network (HTTP 403). Try again in an hour, or set a token." end
+            if c ~= 200 then return nil, "GitHub answered HTTP " .. tostring(c) end
+            local ok, list = pcall(json.decode, body)
+            if not ok or type(list) ~= "table" then return nil, "GitHub's answer didn't make sense." end
+            local lines, last = {}, st:readSetting("last")
+            for _, it in ipairs(list) do
+                local cm = type(it) == "table" and type(it.commit) == "table" and it.commit or {}
+                local msg = tostring(type(cm.message) == "string" and cm.message or ""):match("^[^\n]*") or ""
+                local date = type(cm.author) == "table" and type(cm.author.date) == "string" and cm.author.date or ""
+                date = date:match("^(%d+%-%d+%-%d+)") or ""
+                if msg ~= "" then lines[#lines + 1] = "• " .. (date ~= "" and (date .. "  ") or "") .. msg end
+            end
+            if #lines == 0 then return nil, "no commits found on " .. ghRef() .. "." end
+            return table.concat(lines, "\n\n") .. (last and ("\n\n— Last installed: " .. tostring(last)) or "")
+        end, function(r, err)
+            if not r then return K.info("Couldn't read what's new: " .. tostring(err), 8) end
+            K.viewer("What's new on " .. ghRef(), r)
+        end)
+    end
     ghItems = function()
         return {
+            { text = "What's new on GitHub (" .. ghRef() .. ")", callback = ghNews },
             { text = "⇩ Update from GitHub: " .. ghRepo() .. " @ " .. ghRef(), callback = function()
                 K.confirm("Download " .. ghRepo() .. " (" .. ghRef() .. ", about 2 MB) and install every changed app?", ghUpdate)
             end },
