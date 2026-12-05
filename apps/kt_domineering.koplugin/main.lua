@@ -80,7 +80,10 @@ _G.KT_APPS.domineering = function(on_close)
     -- take back: the position before your last move (and the computer's answer)
     local U = K.undo(function() return { B = B, turn = turn, over = over } end, 300, function(t) B, turn, over = t.B, t.turn, t.over end)
     reset = (function(f) return function(...) U.reset(); return f(...) end end)(reset)
-    G = K.game{ title = "Domineering", color = K.C.red, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "domineering",
+        get = function() if over then return nil end if turn ~= 1 then return false end return { N = N, B = B } end,
+        set = function(t) if t.N ~= N or type(t.B) ~= "table" then return false end B, turn, over = t.B, 1, false; for r = 1, N do B[r] = B[r] or {} end end },
+        title = "Domineering", color = K.C.red, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
         { { text = "↶ Take back", callback = function() if turn == 2 then G.set("Wait for the computer…"); return G.redraw() end if U.pop() then status(); G.redraw() else G.set("Nothing to take back"); G.redraw() end end }, { text = "New game", callback = function() reset(); status(); G.redraw(true) end },
           { text = "Board…", callback = function() K.choose("Board", { "5×5", "6×6", "7×7", "8×8" }, function(i) N = i + 4; st:saveSetting("n", N); st:flush(); reset(); status(); G.redraw(true) end) end },
           { text = "Level…", callback = function() K.choose("Computer strength", { "Easy", "Medium", "Hard" }, function(i) depth = i; st:saveSetting("depth", i); st:flush(); status() end) end },

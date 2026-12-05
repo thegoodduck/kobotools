@@ -104,7 +104,10 @@ _G.KT_APPS.tents = function(on_close)
     end
     setup()
     local U = K.undo(function() return { g } end)
-    G = K.game{ title = "Tents & Trees", color = K.C.green, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+    G = K.game{ keep = { app = "tents",
+        get = function() if check() then return nil end return { level = level, N = N, trees = trees, tents = tents, g = g, rc = rc, cc = cc } end,
+        set = function(t) if t.level ~= level or type(t.trees) ~= "table" or type(t.g) ~= "table" or #t.g ~= t.N then return false end N, trees, tents, g, rc, cc = t.N, t.trees, t.tents or {}, t.g, t.rc, t.cc; for r = 1, N do trees[r] = trees[r] or {}; tents[r] = tents[r] or {} end end },
+        title = "Tents & Trees", color = K.C.green, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "Next ▶", callback = function() U.reset(); if check() then level = level + 1 end setup(); status(); G.redraw(true) end },
           { text = "Clear", callback = U.wrap(function() for r = 1, N do for c = 1, N do g[r][c] = 0 end end status(); G.redraw() end) },
           { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },

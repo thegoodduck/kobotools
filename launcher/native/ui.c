@@ -295,6 +295,17 @@ void ui_set_cat(UI *ui, int cat)
     }
 }
 
+void ui_mark_saved(UI *ui, const char *datadir)
+{
+    char path[512];
+    for (int i = 0; i < ui->napps; i++) {
+        snprintf(path, sizeof path, "%s/%s/game.lua", datadir, ui->apps[i].name);
+        FILE *f = fopen(path, "r");
+        ui->apps[i].saved = f != NULL;
+        if (f) fclose(f);
+    }
+}
+
 void ui_set_recent(UI *ui, char names[][48], int n)
 {
     ui->nrecent = 0;
@@ -403,7 +414,14 @@ void ui_render(UI *ui, Canvas *c)
         rrect(c, x, y, cw, ch, P(22), 3, ac, tint(ac, 40));
         fill(c, x + P(3), y + P(18), P(12), ch - P(36), ac); // accent stripe
         int pad = P(28);
-        fit(buf, sizeof buf, a->label, P(40), 1, cw - 2 * pad);
+        int tagw = 0;
+        if (a->saved) { // "Continue" tag in the top-right corner: a game in progress is saved
+            tagw = text_w("Continue", P(24), 1) + P(28);
+            rrect(c, x + cw - tagw - P(14), y + P(14), tagw, P(44), P(14), 0, ac, ac);
+            text(c, x + cw - tagw - P(14) + P(14), y + P(14) + P(31), "Continue", P(24), 1, GREY(255));
+            tagw += P(20);
+        }
+        fit(buf, sizeof buf, a->label, P(40), 1, cw - 2 * pad - tagw);
         text(c, x + pad, y + pad + P(30), buf, P(40), 1, ac);
         char lines[2][160];
         int n = wrap(lines, 2, a->desc, P(26), cw - 2 * pad);

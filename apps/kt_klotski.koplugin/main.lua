@@ -64,7 +64,10 @@ _G.KT_APPS.klotski = function(on_close)
     setup()
     local U = K.undo(function() return { blocks = blocks, moves = moves } end, 300, function(t) blocks, moves = t.blocks, t.moves end)
     setup = (function(f) return function(...) U.reset(); return f(...) end end)(setup) -- new level: fresh history
-    G = K.game{ title = "Klotski", color = K.C.brown, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+    G = K.game{ keep = { app = "klotski",
+        get = function() if won() then return nil end return { lvl = lvl, blocks = blocks, moves = moves } end,
+        set = function(t) if t.lvl ~= lvl or type(t.blocks) ~= "table" or #t.blocks == 0 then return false end blocks, moves, sel = t.blocks, t.moves or 0, nil end },
+        title = "Klotski", color = K.C.brown, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end }, { text = "◀ Puzzle", callback = function() lvl = (lvl - 2) % #LEVELS + 1; st:saveSetting("lvl", lvl); st:flush(); setup(); status(); G.redraw(true) end },
           { text = "Puzzle ▶", callback = function() lvl = lvl % #LEVELS + 1; st:saveSetting("lvl", lvl); st:flush(); setup(); status(); G.redraw(true) end },
           { text = "Restart", callback = function() setup(); status(); G.redraw(true) end },

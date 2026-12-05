@@ -127,7 +127,10 @@ _G.KT_APPS.rollblock = function(on_close)
         end
     end
     setup()
-    G = K.game{ title = "Roll the Block", color = K.C.orange, paint = paint, on_close = on_close,
+    G = K.game{ keep = { app = "rollblock",
+        get = function() if won then return nil end return { level = level, W = W, H = H, tile = tile, hole = hole, start = start, blk = blk, moves = moves, best = best, fell = fell } end,
+        set = function(t) if t.level ~= level or type(t.tile) ~= "table" or type(t.blk) ~= "table" or #t.tile ~= t.H then return false end W, H, tile, hole, start, blk, moves, best, won, fell = t.W, t.H, t.tile, t.hole, t.start, t.blk, t.moves or 0, t.best or best, false, t.fell == true end },
+        title = "Roll the Block", color = K.C.orange, paint = paint, on_close = on_close,
         on_swipe = function(dir) if dir == "east" then move(1, 0) elseif dir == "west" then move(-1, 0) elseif dir == "north" then move(0, -1) elseif dir == "south" then move(0, 1) end end, rows = {
         { { text = "◀", callback = function() move(-1, 0) end }, { text = "▲", callback = function() move(0, -1) end }, { text = "▼", callback = function() move(0, 1) end }, { text = "▶", callback = function() move(1, 0) end } },
         { { text = "↶ Undo", callback = function()

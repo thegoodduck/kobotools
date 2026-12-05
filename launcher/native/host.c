@@ -25,6 +25,7 @@ int main(int argc, char **argv)
     static UI ui;
     if (ui_fonts(argv[2], argv[3])) { fprintf(stderr, "font load failed\n"); return 1; }
     if (ui_load(&ui, argv[1], NULL) < 0) { fprintf(stderr, "can't read %s\n", argv[1]); return 1; }
+    if (getenv("KT_DATA")) ui_mark_saved(&ui, getenv("KT_DATA")); // preview the "Continue" tags
     const char *rp = getenv("KT_RECENT"); // comma-separated app names, for previewing the Recent tab
     if (rp) {
         static char names[MAX_RECENT][48];

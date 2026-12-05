@@ -80,7 +80,10 @@ _G.KT_APPS.picslide = function(on_close)
         status(); G.redraw(won)
     end)
     setup()
-    G = K.game{ title = "Picture Slide", color = K.C.teal, paint = paint, tap = tap, square = true, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "picslide",
+        get = function() if won then return nil end return { level = level, N = N, tiles = tiles, blank = blank, moves = moves } end,
+        set = function(t) if t.level ~= level or type(t.tiles) ~= "table" or #t.tiles ~= t.N * t.N then return false end N, tiles, blank, moves, won = t.N, t.tiles, t.blank, t.moves or 0, false end },
+        title = "Picture Slide", color = K.C.teal, paint = paint, tap = tap, square = true, on_close = on_close, rows = {
         { { text = "Next ▶", callback = function() if won then level = level + 1 end setup(); U.reset(); status(); G.redraw(true) end },
           { text = "↶ Undo", callback = function()
               if won then return end

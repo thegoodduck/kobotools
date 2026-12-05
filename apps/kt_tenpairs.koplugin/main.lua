@@ -84,7 +84,10 @@ _G.KT_APPS.tenpairs = function(on_close)
         status(); G.redraw(left() == 0)
     end)
     setup()
-    G = K.game{ title = "Ten Pairs", color = K.C.teal, paint = paint, tap = tap, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "tenpairs",
+        get = function() if left() == 0 then return nil end return { cells = cells, score = score, adds = adds } end,
+        set = function(t) if type(t.cells) ~= "table" or #t.cells == 0 then return false end cells, score, adds, sel = t.cells, t.score or 0, t.adds or 0, nil end },
+        title = "Ten Pairs", color = K.C.teal, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "Add numbers", bg = K.C.lteal, callback = U.wrap(function()
             local rest = {}
             for k = 1, #cells do if cells[k] ~= 0 then rest[#rest + 1] = cells[k] end end

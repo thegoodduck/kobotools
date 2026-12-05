@@ -85,7 +85,10 @@ _G.KT_APPS.picross = function(on_close)
     end
     setup()
     local U = K.undo(function() return { g } end)
-    G = K.game{ title = "Picross Endless", color = K.C.navy, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+    G = K.game{ keep = { app = "picross",
+        get = function() if solved() then return nil end return { level = level, N = N, sol = sol, g = g, rowC = rowC, colC = colC } end,
+        set = function(t) if t.level ~= level or type(t.g) ~= "table" or type(t.sol) ~= "table" or #t.g ~= t.N then return false end N, sol, g, rowC, colC = t.N, t.sol, t.g, t.rowC, t.colC end },
+        title = "Picross Endless", color = K.C.navy, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "Next ▶", callback = function() U.reset(); if solved() then level = level + 1 end setup(); status(); G.redraw(true) end },
           { text = "Clear", callback = U.wrap(function() for r = 1, N do g[r] = {} end status(); G.redraw() end) },
           { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },

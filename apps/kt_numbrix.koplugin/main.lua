@@ -73,7 +73,10 @@ _G.KT_APPS.numbrix = function(on_close)
         end), g[r][c] and tostring(g[r][c]) or "", true)
     end
     setup()
-    G = K.game{ title = "Numbrix", color = K.C.teal, square = true, paint = paint, tap = tap, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "numbrix",
+        get = function() if solved() then return nil end return { level = level, N = N, sol = sol, given = given, g = g } end,
+        set = function(t) if t.level ~= level or type(t.g) ~= "table" or type(t.sol) ~= "table" or #t.g ~= t.N then return false end N, sol, given, g = t.N, t.sol, t.given or {}, t.g; for r = 1, N do given[r] = given[r] or {} end end },
+        title = "Numbrix", color = K.C.teal, square = true, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "Next ▶", callback = function() U.reset(); if solved() then level = level + 1 end K.work("Building puzzle…", setup, function() status(); G.redraw(true) end) end },
           { text = "Hint", callback = function()
             for r = 1, N do for c = 1, N do if not g[r][c] then g[r][c] = sol[r][c]; given[r][c] = true; status(); G.redraw(); return end end end end },

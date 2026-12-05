@@ -79,7 +79,10 @@ _G.KT_APPS.starbattle = function(on_close)
     end
     setup()
     local U = K.undo(function() return { star } end)
-    G = K.game{ title = "Star Battle", color = K.C.red, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+    G = K.game{ keep = { app = "starbattle",
+        get = function() if solved() then return nil end return { level = level, N = N, reg = reg, star = star } end,
+        set = function(t) if t.level ~= level or type(t.reg) ~= "table" or type(t.star) ~= "table" or #t.reg ~= t.N then return false end N, reg, star = t.N, t.reg, t.star end },
+        title = "Star Battle", color = K.C.red, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "Next ▶", callback = function() U.reset(); if solved() then level = level + 1 end setup(); status(); G.redraw(true) end },
           { text = "Clear", callback = U.wrap(function() for r = 1, N do star[r] = {} end status(); G.redraw() end) },
           { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },

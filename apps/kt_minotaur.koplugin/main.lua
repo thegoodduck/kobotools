@@ -109,7 +109,10 @@ _G.KT_APPS.minotaur = function(on_close)
     local U = K.undo(function() return { th = th, mi = mi, moves = moves, state = state } end, 300, function(t) th, mi, moves, state = t.th, t.mi, t.moves, t.state end)
     setup = (function(f) return function(...) U.reset(); return f(...) end end)(setup) -- new level: fresh history
     move = U.wrap(move)
-    G = K.game{ title = "Minotaur Maze", color = K.C.brown, square = true, paint = paint, tap = tap, on_close = on_close,
+    G = K.game{ keep = { app = "minotaur",
+        get = function() if state == "won" then return nil end return { state = state, level = level, N = N, wallR = wallR, wallD = wallD, th = th, mi = mi, ex = ex, moves = moves, par = par, sth = startTh, smi = startMi } end,
+        set = function(t) if t.level ~= level or type(t.wallR) ~= "table" or type(t.th) ~= "table" or type(t.mi) ~= "table" then return false end N, wallR, wallD, th, mi, ex, moves, par, state = t.N, t.wallR, t.wallD, t.th, t.mi, t.ex, t.moves or 0, t.par, t.state == "lost" and "lost" or "play"; startTh, startMi = t.sth or startTh, t.smi or startMi end },
+        title = "Minotaur Maze", color = K.C.brown, square = true, paint = paint, tap = tap, on_close = on_close,
         on_swipe = function(d) if d == "north" then move(DIRS[1]) elseif d == "south" then move(DIRS[2]) elseif d == "west" then move(DIRS[3]) elseif d == "east" then move(DIRS[4]) end end,
         rows = { { { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end }, { text = "Wait", callback = function() move({ 0, 0 }) end },
             { text = "Restart", callback = function() th, mi = K.copy(startTh), K.copy(startMi); moves, state = 0, "play"; status(); G.redraw(true) end },

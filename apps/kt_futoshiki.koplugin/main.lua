@@ -79,7 +79,10 @@ _G.KT_APPS.futoshiki = function(on_close)
     setup()
     local function size(n) return { text = n .. "×" .. n, callback = function() N = n; st:saveSetting("n", n); st:flush(); setup(); status(); G.redraw(true) end } end
     local U = K.undo(function() return { g } end)
-    G = K.game{ title = "Futoshiki", color = K.C.red, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+    G = K.game{ keep = { app = "futoshiki",
+        get = function() if done() then return nil end return { N = N, sol = sol, g = g, given = given, hs = hs, vs = vs } end,
+        set = function(t) if t.N ~= N or type(t.g) ~= "table" or type(t.sol) ~= "table" or #t.g ~= N then return false end sol, g, given, hs, vs = t.sol, t.g, t.given or {}, t.hs or {}, t.vs or {}; for r = 1, N do given[r] = given[r] or {}; hs[r] = hs[r] or {}; vs[r] = vs[r] or {} end end },
+        title = "Futoshiki", color = K.C.red, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "New", callback = function() setup(); status(); G.redraw(true) end }, size(4), size(5), size(6), size(7),
           { text = "↶", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end }, { text = "?", callback = function() K.viewer("Futoshiki", "Fill the grid so every row and column contains 1…N once. The < > ∧ ∨ signs between cells must hold (∧ means the upper cell is smaller). Blue cells are given.") end } } } }
     status(); G.show()

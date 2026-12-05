@@ -98,7 +98,10 @@ _G.KT_APPS.blocks = function(on_close)
         status(); G.redraw()
     end)
     setup()
-    G = K.game{ title = "Block Puzzle", color = K.C.orange, paint = paint, tap = tap, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "blocks",
+        get = function() if over then return nil end return { g = g, hand = hand, score = score } end,
+        set = function(t) if type(t.g) ~= "table" or #t.g ~= N or type(t.hand) ~= "table" then return false end g, hand, score, sel, over = t.g, t.hand, t.score or 0, nil, false end },
+        title = "Block Puzzle", color = K.C.orange, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "↶ Undo", callback = function()
               if U.pop() then status() else G.set("Nothing to undo (up to 3 moves back).") end
               G.redraw() end },

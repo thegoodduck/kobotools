@@ -105,7 +105,10 @@ _G.KT_APPS.takuzu = function(on_close)
     local function newGame() K.work("Generating puzzle…", function() setup() end, function() status(); G.redraw(true) end) end
     setup()
     local U = K.undo(function() return { g } end)
-    G = K.game{ title = "Takuzu", color = K.C.blue, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+    G = K.game{ keep = { app = "takuzu",
+        get = function() if full() and valid(g, N) then return nil end return { N = N, sol = sol, givens = givens, g = g } end,
+        set = function(t) if t.N ~= N or type(t.g) ~= "table" or #t.g ~= N then return false end sol, givens, g = t.sol, t.givens, t.g end },
+        title = "Takuzu", color = K.C.blue, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "New", callback = newGame },
           { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end }, { text = "Size " .. N, callback = function() si = si % #sizes + 1; st:saveSetting("size", si); st:flush(); G.buttons[1][2]:setText("Size " .. sizes[si], G.buttons[1][2].width); newGame() end },
           { text = "Check", callback = function()

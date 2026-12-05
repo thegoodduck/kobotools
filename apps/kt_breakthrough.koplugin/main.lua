@@ -115,7 +115,10 @@ _G.KT_APPS.breakthrough = function(on_close)
     -- take back: the position before your last move (and the computer's answer)
     local U = K.undo(function() return { B = B, turn = turn, over = over } end, 300, function(t) B, turn, over, sel = t.B, t.turn, t.over, nil end)
     reset = (function(f) return function(...) U.reset(); return f(...) end end)(reset)
-    G = K.game{ title = "Breakthrough", color = K.C.indigo or K.C.navy, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "breakthrough",
+        get = function() if over then return nil end if turn ~= 1 then return false end return { N = N, B = B } end,
+        set = function(t) if t.N ~= N or type(t.B) ~= "table" or #t.B ~= N then return false end B, turn, over, sel = t.B, 1, false, nil end },
+        title = "Breakthrough", color = K.C.indigo or K.C.navy, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
         { { text = "↶ Take back", callback = function() if turn == 2 then G.set("Wait for the computer…"); return G.redraw() end if U.pop() then status(); G.redraw() else G.set("Nothing to take back"); G.redraw() end end }, { text = "New game", callback = function() reset(); status(); G.redraw(true) end },
           { text = "Level…", callback = function() K.choose("Computer strength", { "Easy", "Medium", "Hard" }, function(i) depth = i; st:saveSetting("depth", i); st:flush(); status() end) end },
           { text = "Board…", callback = function() K.choose("Board size", { "6×6 (quick)", "7×7", "8×8 (classic)" }, function(i) N = i + 5; st:saveSetting("n", N); st:flush(); reset(); status(); G.redraw(true) end) end },

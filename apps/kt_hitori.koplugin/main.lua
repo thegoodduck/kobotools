@@ -94,7 +94,10 @@ _G.KT_APPS.hitori = function(on_close)
     end
     setup()
     local U = K.undo(function() return { shade } end)
-    G = K.game{ title = "Hitori", color = K.C.navy, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+    G = K.game{ keep = { app = "hitori",
+        get = function() if solved() then return nil end return { level = level, N = N, g = g, shade = shade } end,
+        set = function(t) if t.level ~= level or type(t.g) ~= "table" or type(t.shade) ~= "table" or #t.g ~= t.N then return false end N, g, shade = t.N, t.g, t.shade end },
+        title = "Hitori", color = K.C.navy, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "Next ▶", callback = function() U.reset(); if solved() then level = level + 1 end setup(); status(); G.redraw(true) end },
           { text = "Clear", callback = U.wrap(function() for r = 1, N do shade[r] = {} end status(); G.redraw() end) },
           { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },

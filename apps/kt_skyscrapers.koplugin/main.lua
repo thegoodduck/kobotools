@@ -83,7 +83,10 @@ _G.KT_APPS.skyscrapers = function(on_close)
     end
     setup()
     local U = K.undo(function() return { g } end)
-    G = K.game{ title = "Skyscrapers", color = K.C.navy, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+    G = K.game{ keep = { app = "skyscrapers",
+        get = function() if solved() then return nil end return { N = N, sol = sol, g = g, clues = clues } end,
+        set = function(t) if t.N ~= N or type(t.g) ~= "table" or type(t.clues) ~= "table" or #t.g ~= N then return false end sol, g, clues = t.sol, t.g, t.clues end },
+        title = "Skyscrapers", color = K.C.navy, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "New", callback = function() setup(); status(); G.redraw(true) end },
           { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end }, { text = "4×4", callback = function() N = 4; st:saveSetting("n", N); st:flush(); setup(); status(); G.redraw(true) end },
           { text = "5×5", callback = function() N = 5; st:saveSetting("n", N); st:flush(); setup(); status(); G.redraw(true) end },

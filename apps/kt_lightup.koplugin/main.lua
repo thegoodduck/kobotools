@@ -84,7 +84,10 @@ _G.KT_APPS.lightup = function(on_close)
     end
     setup()
     local U = K.undo(function() return { bulb, mark } end)
-    G = K.game{ title = "Light Up", color = K.C.yellow, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+    G = K.game{ keep = { app = "lightup",
+        get = function() if solved() then return nil end return { level = level, N = N, blk = blk, num = num, bulb = bulb, mark = mark } end,
+        set = function(t) if t.level ~= level or type(t.blk) ~= "table" or type(t.bulb) ~= "table" or #t.blk ~= t.N then return false end N, blk, num, bulb, mark = t.N, t.blk, t.num or {}, t.bulb, t.mark or {}; for r = 1, N do num[r] = num[r] or {}; mark[r] = mark[r] or {}; bulb[r] = bulb[r] or {}; blk[r] = blk[r] or {} end end },
+        title = "Light Up", color = K.C.yellow, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "Next ▶", callback = function() U.reset(); if solved() then level = level + 1 end setup(); status(); G.redraw(true) end },
           { text = "Clear", callback = U.wrap(function() for r = 1, N do bulb[r], mark[r] = {}, {} end status(); G.redraw() end) },
           { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },

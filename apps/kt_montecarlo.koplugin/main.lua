@@ -59,7 +59,10 @@ _G.KT_APPS.montecarlo = function(on_close)
     end
     deal()
     local U = K.undo(function() return { grid = grid, stock = stock, over = over } end, 300, function(t) grid, stock, over, sel = t.grid, t.stock, t.over, nil end)
-    G = K.game{ title = "Monte Carlo", color = K.C.green, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+    G = K.game{ keep = { app = "montecarlo",
+        get = function() if over then return nil end return { grid = grid, stock = stock } end,
+        set = function(t) if type(t.grid) ~= "table" or type(t.stock) ~= "table" then return false end grid, stock, sel, over = t.grid, t.stock, nil, nil end },
+        title = "Monte Carlo", color = K.C.green, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "Close gaps", callback = U.wrap(function()
               if anyPair() then K.info("There are still touching pairs to remove.") return end
               local before = left()

@@ -150,7 +150,10 @@ _G.KT_APPS.lasers = function(on_close)
     seed = K.seed(); setup(); scrambleCheck()
     local U = K.undo(function() return { mir = mir, moves = moves, won = won } end, 300, function(t) mir, moves, won = t.mir, t.moves, t.won end)
     setup = (function(f) return function(...) U.reset(); return f(...) end end)(setup) -- new level: fresh history
-    G = K.game{ title = "Laser Mirrors", color = K.C.red, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "lasers",
+        get = function() if won then return nil end return { level = level, N = N, mir = mir, target = target, wall = wall, startRow = startRow, moves = moves } end,
+        set = function(t) if t.level ~= level or type(t.mir) ~= "table" or type(t.target) ~= "table" then return false end N, mir, target, wall, startRow, moves, won = t.N, t.mir, t.target, t.wall or {}, t.startRow, t.moves or 0, false end },
+        title = "Laser Mirrors", color = K.C.red, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
         { { text = "↶ Undo", callback = function() if U.pop() then local _, hit = trace(); status(hit); G.redraw() else G.set("Nothing to undo"); G.redraw() end end }, { text = "Next ▶", callback = function() if won then level = level + 1 end seed = K.seed(); setup(); scrambleCheck(); local _, hit = trace(); status(hit); G.redraw(true) end },
           { text = "Reset", callback = function() K.seed(seed); setup(); scrambleCheck(); local _, hit = trace(); status(hit); G.redraw(true) end },
           { text = "Rules", callback = function() K.viewer("Laser Mirrors", "The laser fires from the red box on the left. Tap a mirror to flip it between / and \\. Light up every diamond crystal with the beam.\n\nBrown squares are walls that stop the beam. Not every mirror is needed — some are decoys.\n\nEach level adds crystals, mirrors and walls, and the grid grows every two levels.") end } } } }

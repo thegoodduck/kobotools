@@ -92,7 +92,10 @@ _G.KT_APPS.lines = function(on_close)
         status(); G.redraw()
     end)
     setup()
-    G = K.game{ title = "Colour Lines", color = K.C.blue, paint = paint, tap = tap, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "lines",
+        get = function() if over then return nil end return { g = g, nextb = nextb, score = score } end,
+        set = function(t) if type(t.g) ~= "table" or #t.g == 0 or type(t.nextb) ~= "table" then return false end g, nextb, score, sel, over = t.g, t.nextb, t.score or 0, nil, false end },
+        title = "Colour Lines", color = K.C.blue, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "↶ Undo", callback = function()
               if U.pop() then status() else G.set("Nothing to undo.") end
               G.redraw() end },

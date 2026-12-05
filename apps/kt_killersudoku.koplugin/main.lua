@@ -118,7 +118,10 @@ _G.KT_APPS.killersudoku = function(on_close)
     setup()
     local function size(n) return { text = n .. "×" .. n, callback = function() N = n; st:saveSetting("n", n); st:flush(); K.work("Generating…", setup, function() status(); G.redraw(true) end) end } end
     local U = K.undo(function() return { g } end)
-    G = K.game{ title = "Killer Sudoku", color = K.C.red, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+    G = K.game{ keep = { app = "killersudoku",
+        get = function() if valid() then return nil end return { N = N, sol = sol, g = g, cage = cage, sums = sums } end,
+        set = function(t) if t.N ~= N or type(t.g) ~= "table" or type(t.cage) ~= "table" or type(t.sums) ~= "table" then return false end sol, g, cage, sums, sel = t.sol, t.g, t.cage, t.sums, nil; for r = 1, N do g[r] = g[r] or {} end end },
+        title = "Killer Sudoku", color = K.C.red, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "New", callback = function() K.work("Generating…", setup, function() status(); G.redraw(true) end) end }, size(4), size(6), size(9),
           { text = "↶", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end }, { text = "Hint", callback = U.wrap(function() if sel then g[sel[1]][sel[2]] = sol[sel[1]][sel[2]]; status(); G.redraw() end end) },
           { text = "Rules", callback = function() K.viewer("Killer Sudoku", "Fill the grid so each row, column and bold box has every digit once. Coloured cages show a sum in their corner: the digits in a cage add up to it, and never repeat within the cage. There are no starting digits — the cages are all your clues. Hint fills the selected cell.") end } } } }

@@ -374,13 +374,23 @@ _G.KT_APPS.spotify = function(on_close)
         NetworkMgr:runWhenOnline(function()
             local q, err = api:queue()
             if not q then return K.info(tostring(err)) end
-            local lines = {}
+            -- a list: tap a song to skip forward to it, hold it to see the album
+            local items = {}
             for i, t in ipairs(q) do
                 if i > 30 then break end
-                if type(t) == "table" then lines[#lines + 1] = string.format("%2d.  %s  —  %s", i, tostring(t.name or "?"), artists(t)) end
+                if type(t) == "table" then
+                    items[#items + 1] = { text = string.format("%d.  %s  —  %s", i, tostring(t.name or "?"), artists(t)), callback = function()
+                        if i > 10 then return K.info("That's " .. i .. " songs ahead. Skip with ▶▶, or search for it and play it.", 4) end
+                        playNow(function()
+                            local ok, err
+                            for _ = 1, i do ok, err = api:next(); if not ok then break end end
+                            return ok, err
+                        end)
+                    end }
+                end
             end
-            if #lines == 0 then return K.info("Nothing queued after this track.", 3) end
-            K.viewer("Up next", table.concat(lines, "\n"))
+            if #items == 0 then return K.info("Nothing queued after this track.", 3) end
+            menu{ title = "Up next · tap a song to skip to it", items = items }
         end)
     end
     -- ---------------------------------------------------------------- player screen

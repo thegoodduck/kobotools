@@ -151,7 +151,10 @@ _G.KT_APPS.morris = function(on_close)
     -- take back: restores the position before your last move (and the computer's answer to it)
     local U = K.undo(function() return { b = b, toPlace = toPlace, onBoard = onBoard, turn = turn, phase = phase } end, 300, function(t) b, toPlace, onBoard, turn, phase, sel = t.b, t.toPlace, t.onBoard, t.turn, t.phase, nil end)
     setup = (function(f) return function(...) U.reset(); return f(...) end end)(setup)
-    G = K.game{ title = "Nine Men's Morris", color = K.C.brown, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+    G = K.game{ keep = { app = "morris",
+        get = function() if vsCpu and turn == 2 then return false end return { vsCpu = vsCpu, b = b, toPlace = toPlace, onBoard = onBoard, turn = turn, phase = phase } end,
+        set = function(t) if t.vsCpu ~= vsCpu or type(t.b) ~= "table" or type(t.toPlace) ~= "table" then return false end b, toPlace, onBoard, turn, phase, sel = t.b, t.toPlace, t.onBoard, t.turn, t.phase, nil end },
+        title = "Nine Men's Morris", color = K.C.brown, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "↶ Take back", callback = function() if vsCpu and turn == 2 then G.set("Wait for the computer…"); return G.redraw() end if U.pop() then status(); G.redraw() else G.set("Nothing to take back"); G.redraw() end end }, { text = "New", callback = function() setup(); status(); G.redraw(true) end },
           { text = vsCpu and "vs CPU" or "2 players", callback = function() vsCpu = not vsCpu; st:saveSetting("cpu", vsCpu); st:flush(); G.buttons[1][2]:setText(vsCpu and "vs CPU" or "2 players", G.buttons[1][2].width); setup(); status(); G.redraw(true) end },
           { text = "Rules", callback = function() K.viewer("Nine Men's Morris", "Each player has 9 pieces. First place them one at a time, then move them along the lines to an adjacent empty point. Three in a row along a line is a mill: remove one of the opponent's pieces (not from a mill, unless all are in mills). With only 3 pieces left you may jump anywhere. A player with 2 pieces or no moves loses.") end } } } }

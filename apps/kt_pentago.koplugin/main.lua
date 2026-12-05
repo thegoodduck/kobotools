@@ -122,7 +122,10 @@ _G.KT_APPS.pentago = function(on_close)
     twist = U.wrap(twist)
     local row = {}
     for q = 1, 4 do row[#row + 1] = { text = q .. " R", callback = function() twist(q, true) end }; row[#row + 1] = { text = q .. " L", callback = function() twist(q, false) end } end
-    G = K.game{ title = "Pentago", color = K.C.red, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = { row,
+    G = K.game{ keep = { app = "pentago",
+        get = function() if winner then return nil end if turn == 2 then return false end return { b = b, phase = phase } end,
+        set = function(t) if type(t.b) ~= "table" or #t.b ~= 36 then return false end b, phase, turn, winner = t.b, t.phase or "place", 1, nil end },
+        title = "Pentago", color = K.C.red, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = { row,
         { { text = "↶ Take back", callback = function() if turn == 2 then G.set("Wait for the computer…"); return G.redraw() end if U.pop() then status(); G.redraw() else G.set("Nothing to take back"); G.redraw() end end }, { text = "New game", callback = function() setup(); status(); G.redraw(true) end },
           { text = "Rules", callback = function() K.viewer("Pentago", "On your turn place a white marble on any empty spot, then twist any one of the four 3×3 quadrants 90° clockwise (R) or anticlockwise (L). Get five in a row — across, down or diagonal — to win. The computer plays black.") end } } } }
     status(); G.show()

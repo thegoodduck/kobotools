@@ -94,7 +94,10 @@ _G.KT_APPS.bimaru = function(on_close)
     end
     setup()
     local U = K.undo(function() return { g } end)
-    G = K.game{ title = "Bimaru", color = K.C.navy, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+    G = K.game{ keep = { app = "bimaru",
+        get = function() if solved() then return nil end return { level = level, N = N, ship = ship, g = g, rc = rc, cc = cc, hints = hints, fleet = fleet } end,
+        set = function(t) if t.level ~= level or type(t.g) ~= "table" or type(t.ship) ~= "table" or #t.g ~= t.N then return false end N, ship, g, rc, cc, hints, fleet = t.N, t.ship, t.g, t.rc, t.cc, t.hints or {}, t.fleet; for r = 1, N do ship[r] = ship[r] or {} end end },
+        title = "Bimaru", color = K.C.navy, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "Next ▶", callback = function() U.reset(); if solved() then level = level + 1 end setup(); status(); G.redraw(true) end },
           { text = "Fill water", callback = function()
             for r = 1, N do local n = 0 for c = 1, N do if g[r][c] == 1 then n = n + 1 end end if n == rc[r] then for c = 1, N do if g[r][c] == 0 then g[r][c] = 2 end end end end

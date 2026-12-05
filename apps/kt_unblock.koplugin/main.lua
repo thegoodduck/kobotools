@@ -117,7 +117,10 @@ _G.KT_APPS.unblock = function(on_close)
     setup()
     local U = K.undo(function() return { cars = cars, moves = moves } end, 300, function(t) cars, moves = t.cars, t.moves end)
     setup = (function(f) return function(...) U.reset(); return f(...) end end)(setup) -- new level: fresh history
-    G = K.game{ title = "Unblock", color = K.C.red, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+    G = K.game{ keep = { app = "unblock",
+        get = function() if won() then return nil end return { level = level, cars = cars, moves = moves } end,
+        set = function(t) if t.level ~= level or type(t.cars) ~= "table" or #t.cars == 0 then return false end cars, moves, sel = t.cars, t.moves or 0, nil end },
+        title = "Unblock", color = K.C.red, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end }, { text = "Next ▶", callback = function() if won() then level = level + 1 end setup(); status(); G.redraw(true) end },
           { text = "New puzzle", callback = function() setup(); status(); G.redraw(true) end },
           { text = "Rules", callback = function() K.viewer("Unblock", "Slide the cars along their direction to clear a path, then drive the red car out through the green exit on the right. Tap a car to select it, then tap an empty square in its row/column to slide it there.") end } } } }

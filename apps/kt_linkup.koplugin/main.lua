@@ -162,7 +162,10 @@ _G.KT_APPS.linkup = function(on_close)
     end
     setup(); rebuildOwner()
     local U = K.undo(function() return { paths } end)
-    G = K.game{ title = "Link Up", color = K.C.blue, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "linkup",
+        get = function() if won then return nil end return { level = level, N = N, ends = ends, owner = owner, paths = paths } end,
+        set = function(t) if t.level ~= level or type(t.ends) ~= "table" or type(t.owner) ~= "table" or type(t.paths) ~= "table" or #t.owner ~= t.N then return false end N, ends, owner, paths, active, won = t.N, t.ends, t.owner, t.paths, nil, false end },
+        title = "Link Up", color = K.C.blue, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
         { { text = "Next ▶", callback = function() U.reset(); if won then level = level + 1 end setup(); rebuildOwner(); status(); G.redraw(true) end },
           { text = "Clear", callback = U.wrap(function() for col in pairs(paths) do paths[col] = {} end active = nil; won = false; rebuildOwner(); status(); G.redraw() end) },
           { text = "↶ Undo", callback = function() if won then G.set("Solved! Tap Next for a new puzzle"); return G.redraw() end if U.pop() then active = nil; rebuildOwner(); status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },

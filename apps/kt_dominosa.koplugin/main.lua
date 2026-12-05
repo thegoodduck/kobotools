@@ -93,14 +93,27 @@ _G.KT_APPS.dominosa = function(on_close)
             end
         end end
         -- set checklist
-        local ty = oy + R * cell + 20
+        -- set checklist: the biggest domino tiles that fit the space left under the grid
+        local ty = oy + R * cell + 24
+        local avail = y + h - ty - 6
+        local n = (M + 1) * (M + 2) / 2
+        local per, tw, th = n, 0, 0
+        for p = 1, n do
+            local w1 = math.min(150, math.floor((w - 40) / p) - 10)
+            local h1 = math.floor(w1 * 0.55)
+            if math.ceil(n / p) * (h1 + 10) <= avail then per, tw, th = p, w1, h1 break end
+        end
+        if tw == 0 then per = math.max(1, math.floor((w - 40) / 70)); tw, th = 60, 34 end
         local k = 0
-        local per = math.floor((w - 40) / 70)
+        local sx = x + math.floor((w - per * (tw + 10) + 10) / 2)
         for a = 0, M do for b = a, M do
             local done = (u[a * 10 + b] or 0) > 0
-            local px, py = x + 20 + (k % per) * 70, ty + math.floor(k / per) * 46
-            K.rbox(bb, px, py, 62, 38, done and K.C.lgreen or K.WHITE, done and K.C.green or K.LIGHT, 2, 8)
-            K.drawText(bb, a .. "|" .. b, 18, px, py, 62, 38, done and K.C.green or K.DARK, true)
+            local px, py = sx + (k % per) * (tw + 10), ty + math.floor(k / per) * (th + 10)
+            K.rbox(bb, px, py, tw, th, done and K.C.lgreen or K.WHITE, done and K.C.green or K.DARK, 2, 8)
+            K.fill(bb, px + math.floor(tw / 2) - 1, py + 6, 2, th - 12, done and K.C.green or K.DARK)
+            local fs = math.max(16, math.floor(th * 0.55))
+            K.drawText(bb, a, fs, px, py, math.floor(tw / 2), th, done and K.C.green or K.BLACK, true)
+            K.drawText(bb, b, fs, px + math.floor(tw / 2), py, math.floor(tw / 2), th, done and K.C.green or K.BLACK, true)
             k = k + 1
         end end
     end
@@ -120,7 +133,10 @@ _G.KT_APPS.dominosa = function(on_close)
     end
     setup()
     local U = K.undo(function() return { pair } end)
-    G = K.game{ title = "Dominosa", color = K.C.brown, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+    G = K.game{ keep = { app = "dominosa",
+        get = function() if won then return nil end return { level = level, M = M, R = R, C = C, num = num, pair = pair } end,
+        set = function(t) if t.level ~= level or type(t.num) ~= "table" or type(t.pair) ~= "table" or #t.num ~= t.R then return false end M, R, C, num, pair, sel, won = t.M, t.R, t.C, t.num, t.pair, nil, false; for r = 1, R do pair[r] = pair[r] or {} end end },
+        title = "Dominosa", color = K.C.brown, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "Next ▶", callback = function() U.reset(); if won then level = level + 1 end setup(); status(); G.redraw(true) end },
           { text = "Clear", callback = U.wrap(function() for r = 1, R do pair[r] = {} end sel = nil; won = false; status(); G.redraw() end) },
           { text = "↶ Undo", callback = function() if won then G.set("Solved! Tap Next for a new puzzle"); return G.redraw() end if U.pop() then sel = nil; status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },

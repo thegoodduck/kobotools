@@ -5,7 +5,7 @@ _G.KT_APPS.twisttiles = function(on_close)
     K.seed()
     local st = K.settings("twisttiles")
     local level = st:readSetting("level", 1)
-    local N, rot, pic, moves, G, won
+    local N, rot, pic, moves, G, won, peek
     local PICS = {
         function(u, v) -- rings and rays
             local dx, dy = u - 0.5, v - 0.5
@@ -58,7 +58,7 @@ _G.KT_APPS.twisttiles = function(on_close)
         local cache = {}
         for r = 1, N do for c = 1, N do
             local ax, ay = gr.xy(r, c); ax, ay = x + ax, y + ay
-            local k = rot[r][c]
+            local k = peek and 0 or rot[r][c]
             for j = 0, cell - 1, B do
                 local i = 0
                 while i < cell do
@@ -74,12 +74,13 @@ _G.KT_APPS.twisttiles = function(on_close)
                     i = i + B
                 end
             end
-            if not won then K.border(bb, ax, ay, cell, cell, 2, K.WHITE) end
+            if not won and not peek then K.border(bb, ax, ay, cell, cell, 2, K.WHITE) end
         end end
         K.border(bb, x + gr.ox - 3, y + gr.oy - 3, cell * N + 6, cell * N + 6, 3, K.BLACK)
     end
     local function status() G.set(won and ("Level " .. level .. " restored in " .. moves .. " turns! ★ Next ▶") or ("Level " .. level .. " · " .. N .. "×" .. N .. " · " .. moves .. " turns · tap a tile to rotate")) end
     local function tap(tx, ty)
+        if peek then peek = false; status(); G.redraw(); return end
         if won then return end
         local gr = K.grid(G.bw, G.bh, N, N)
         local r, c = gr.hit(tx, ty)
@@ -92,9 +93,12 @@ _G.KT_APPS.twisttiles = function(on_close)
     setup()
     local U = K.undo(function() return { rot = rot, moves = moves, won = won } end, 300, function(t) rot, moves, won = t.rot, t.moves, t.won end)
     setup = (function(f) return function(...) U.reset(); return f(...) end end)(setup) -- new level: fresh history
-    G = K.game{ title = "Twist Tiles", color = K.C.orange, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "twisttiles",
+        get = function() if won then return nil end return { level = level, N = N, rot = rot, moves = moves } end,
+        set = function(t) if t.level ~= level or type(t.rot) ~= "table" or #t.rot ~= t.N then return false end N, rot, moves, won = t.N, t.rot, t.moves or 0, false end },
+        title = "Twist Tiles", color = K.C.orange, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
         { { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end }, { text = "Next ▶", callback = function() if won then level = level + 1 end setup(); status(); G.redraw(true) end },
-          { text = "Peek", callback = function() local saved = rot; rot = {} for r = 1, N do rot[r] = {} for c = 1, N do rot[r][c] = 0 end end won = true; G.redraw(true); rot = saved; won = false; G.set("That's the picture — tap any tile to continue") end },
+          { text = "Peek", callback = function() if won then return end peek = true; G.set("That's the picture — tap anywhere on it to continue"); G.root:refresh(true) end },
           { text = "Rules", callback = function() K.viewer("Twist Tiles", "The picture has been cut into squares and each square turned. Tap a square to rotate it a quarter turn clockwise until the whole picture is restored.\n\nPeek shows the finished picture for a moment. Every level adds more tiles (up to 8×8) and cycles through four pictures.") end } } } }
     status(); G.show()
 end

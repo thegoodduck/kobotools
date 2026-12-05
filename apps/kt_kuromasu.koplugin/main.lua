@@ -84,7 +84,10 @@ _G.KT_APPS.kuromasu = function(on_close)
     end
     setup()
     local U = K.undo(function() return { s } end)
-    G = K.game{ title = "Kuromasu", color = K.C.purple, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "kuromasu",
+        get = function() if won then return nil end return { level = level, N = N, clue = clue, s = s } end,
+        set = function(t) if t.level ~= level or type(t.s) ~= "table" or type(t.clue) ~= "table" or #t.s ~= t.N then return false end N, clue, s, won = t.N, t.clue, t.s, false; for r = 1, N do clue[r] = clue[r] or {} end end },
+        title = "Kuromasu", color = K.C.purple, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
         { { text = "Next ▶", callback = function() U.reset(); if won then level = level + 1 end setup(); status(); G.redraw(true) end },
           { text = "Clear", callback = U.wrap(function() for r = 1, N do for c = 1, N do s[r][c] = 0 end end won = false; status(); G.redraw() end) },
           { text = "↶ Undo", callback = function() if won then G.set("Solved! Tap Next for a new puzzle"); return G.redraw() end if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },

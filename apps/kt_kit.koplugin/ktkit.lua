@@ -271,12 +271,12 @@ function K.card(bb, x, y, w, h, rank, suit, faceup, sel)
 end
 
 -- ---------------------------------------------------------------- settings
-function K.settings(app)
+function K.settings(app, file)
     local ok, res = pcall(function()
         local KT = package.loaded["kt_common"]
         local dir = KT and KT.dataDir(app) or ("/tmp/kobotools-" .. app)
         if not KT then pcall(function() require("libs/libkoreader-lfs").mkdir(dir) end) end
-        return require("luasettings"):open(dir .. "/state.lua")
+        return require("luasettings"):open(dir .. "/" .. (file or "state.lua"))
     end)
     if ok then return res end
     logger.warn("ktkit settings:", res)
@@ -491,7 +491,28 @@ function K.game(o)
     local boardw = CenterContainer:new{ dimen = Geom:new{ w = L.W, h = bh }, G.board }
     G.root = K.root(L, { title = o.title, color = o.color, status = G.status, board = boardw, rows = rows,
         on_close = o.on_close, on_swipe = o.on_swipe, left = o.left, on_exit = o.on_exit, bg = o.bg })
-    function G.redraw(full) G.root:refresh(full) end
+    -- o.keep = { app = name, get = fn -> table (nil = nothing to keep, e.g. solved; false = leave the last save alone),
+    --           set = fn(t) -> false if unusable }
+    -- keeps the game in progress in <app>/game.lua: saved at every redraw, restored here when the app opens.
+    local persist
+    if o.keep then
+        local kst = K.settings(o.keep.app, "game.lua")
+        persist = function()
+            local ok, t = pcall(o.keep.get)
+            if not ok then logger.warn("ktkit keep:", t) return end
+            if t == false then return end -- e.g. the computer is thinking: keep the last save
+            if type(t) == "table" then kst:saveSetting("game", t) else kst:delSetting("game") end
+            pcall(kst.flush, kst)
+        end
+        local saved = kst:readSetting("game")
+        if type(saved) == "table" then
+            local ok, good = pcall(o.keep.set, saved)
+            if not ok then logger.warn("ktkit keep restore:", good) end
+            if not ok or good == false then kst:delSetting("game"); pcall(kst.flush, kst) else G.resumed = true end
+        end
+        G.persist = persist
+    end
+    function G.redraw(full) if persist then persist() end G.root:refresh(full) end
     if o.board_widget then o.board_widget.root = G.root end
     function G.show() UIManager:show(G.root); G.root:refresh(true) end
     function G.exit() G.root:exit() end

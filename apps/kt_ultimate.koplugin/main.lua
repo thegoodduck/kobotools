@@ -92,7 +92,10 @@ _G.KT_APPS.ultimate = function(on_close)
     -- take back: restores the position before your last move (and the computer's answer to it)
     local U = K.undo(function() return { cells = cells, small = small, nextB = nextB, turn = turn, winner = winner } end, 300, function(t) cells, small, nextB, turn, winner = t.cells, t.small, t.nextB, t.turn, t.winner end)
     setup = (function(f) return function(...) U.reset(); return f(...) end end)(setup)
-    G = K.game{ title = "Ultimate Tic-Tac-Toe", color = K.C.red, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
+    G = K.game{ keep = { app = "ultimate",
+        get = function() if winner ~= 0 then return nil end if vsCpu and turn == 2 then return false end return { vsCpu = vsCpu, cells = cells, small = small, nextB = nextB, turn = turn } end,
+        set = function(t) if t.vsCpu ~= vsCpu or type(t.cells) ~= "table" or type(t.small) ~= "table" then return false end cells, small, nextB, turn, winner = t.cells, t.small, t.nextB, t.turn or 1, 0 end },
+        title = "Ultimate Tic-Tac-Toe", color = K.C.red, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "↶ Take back", callback = function() if vsCpu and turn == 2 then G.set("Wait for the computer…"); return G.redraw() end if U.pop() then status(); G.redraw() else G.set("Nothing to take back"); G.redraw() end end }, { text = "New", callback = function() setup(); status(); G.redraw(true) end },
           { text = vsCpu and "vs CPU" or "2 players", callback = function() vsCpu = not vsCpu; st:saveSetting("cpu", vsCpu); st:flush(); G.buttons[1][2]:setText(vsCpu and "vs CPU" or "2 players", G.buttons[1][2].width); setup(); status(); G.redraw(true) end },
           { text = "Rules", callback = function() K.viewer("Ultimate Tic-Tac-Toe", "Win three small boards in a row. The cell you play in decides which small board your opponent must play in next (highlighted yellow). If that board is already won or full, they may play anywhere.") end } } } }

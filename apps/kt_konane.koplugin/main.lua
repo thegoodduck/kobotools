@@ -107,7 +107,10 @@ _G.KT_APPS.konane = function(on_close)
     -- take back: the position before your last move (and the computer's answer)
     local U = K.undo(function() return { B = B, turn = turn, over = over } end, 300, function(t) B, turn, over, sel = t.B, t.turn, t.over, nil end)
     reset = (function(f) return function(...) U.reset(); return f(...) end end)(reset)
-    G = K.game{ title = "Konane", color = K.C.brown, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "konane",
+        get = function() if over then return nil end if turn ~= 1 then return false end return { N = N, B = B } end,
+        set = function(t) if type(t.B) ~= "table" or (t.N ~= 6 and t.N ~= 8) or #t.B ~= t.N then return false end N, B, turn, over, sel = t.N, t.B, 1, false, nil end },
+        title = "Konane", color = K.C.brown, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
         { { text = "↶ Take back", callback = function() if turn == 2 then G.set("Wait for the computer…"); return G.redraw() end if U.pop() then status(); G.redraw() else G.set("Nothing to take back"); G.redraw() end end }, { text = "New game", callback = function() reset(); status(); G.redraw(true) end },
           { text = "Level…", callback = function() K.choose("Computer strength", { "Easy", "Medium", "Hard" }, function(i) depth = i; st:saveSetting("depth", i); st:flush(); status() end) end },
           { text = "Board…", callback = function() K.choose("Board", { "6×6", "8×8" }, function(i) N = i == 1 and 6 or 8; reset(); status(); G.redraw(true) end) end },

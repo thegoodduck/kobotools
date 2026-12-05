@@ -206,6 +206,7 @@ int main(int argc, char **argv)
     if (ui_fonts(argv[3], argv[4])) { lg("font load failed: %s %s", argv[3], argv[4]); return 3; }
     if (ui_load(&ui, argv[1], keep) < 0) { lg("can't read %s", argv[1]); return 3; }
     load_recent(argv[1]);
+    ui_mark_saved(&ui, getenv("KT_DATA") ? getenv("KT_DATA") : "/mnt/onboard/.kobotools");
     ui_set_recent(&ui, recent_names, nrecent_names);
     load_state(state, &ui);
 

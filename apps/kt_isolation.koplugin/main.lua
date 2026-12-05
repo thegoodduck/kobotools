@@ -84,7 +84,10 @@ _G.KT_APPS.isolation = function(on_close)
     -- take back: the position before your last move (and the computer's answer)
     local U = K.undo(function() return { B = B, pos = pos, turn = turn, over = over } end, 300, function(t) B, pos, turn, over = t.B, t.pos, t.turn, t.over end)
     reset = (function(f) return function(...) U.reset(); return f(...) end end)(reset)
-    G = K.game{ title = "Isolation", color = K.C.blue, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "isolation",
+        get = function() if over then return nil end if turn ~= 1 then return false end return { B = B, pos = pos } end,
+        set = function(t) if type(t.B) ~= "table" or #t.B ~= N or type(t.pos) ~= "table" then return false end B, pos, turn, over = t.B, t.pos, 1, false end },
+        title = "Isolation", color = K.C.blue, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
         { { text = "↶ Take back", callback = function() if turn == 2 then G.set("Wait for the computer…"); return G.redraw() end if U.pop() then status(); G.redraw() else G.set("Nothing to take back"); G.redraw() end end }, { text = "New game", callback = function() reset(); status(); G.redraw(true) end },
           { text = "Level…", callback = function() K.choose("Computer strength", { "Easy", "Medium", "Hard" }, function(i) depth = i; st:saveSetting("depth", i); st:flush(); status() end) end },
           { text = "Rules", callback = function() K.viewer("Isolation", "Each turn, move your piece one square in any direction, like a chess king, onto a square that still exists and isn't occupied. The square you leave crumbles and can never be used again.\n\nWhoever cannot move on their turn loses. Green squares are your legal moves.") end } } } }
