@@ -726,4 +726,5 @@ return {
     { name = "straights", label = "Straights", desc = "No repeats in a line; every white run holds consecutive numbers. 6x6 to 9x9", cat = "Games" },
     { name = "fillomino", label = "Fillomino", desc = "Split the grid into regions that match their numbers. 6x6 to 9x9", cat = "Games" },
     { name = "senet", label = "Senet", desc = "The ancient Egyptian race game: throwing sticks and the House of Water", cat = "Games" },
+    { name = "galaxies", label = "Galaxies", desc = "Split the grid into regions that look the same turned around their dot. 6x6 to 9x9", cat = "Games" },
 }
