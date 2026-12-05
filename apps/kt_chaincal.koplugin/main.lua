@@ -32,7 +32,11 @@ _G.KT_APPS.chaincal = function(on_close)
             local on = days[ymd]
             if dn <= endDay then
                 K.rbox(bb, cx + 4, cy + 4, cw - 8, ch - 8, on and K.C.green or K.GRAY_E, ymd == K.today() and K.C.red or K.WHITE, ymd == K.today() and 4 or 1, 10)
-                K.drawText(bb, ymd:sub(9, 10), 20, cx, cy, cw, ch, on and K.WHITE or K.DARK)
+                -- day number; the 1st of a month (and the first cell) carries the month's name
+                local d = tonumber(ymd:sub(9, 10))
+                local MON = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" }
+                local label = (d == 1 or k == 0) and (MON[tonumber(ymd:sub(6, 7))] .. " " .. d) or tostring(d)
+                K.drawText(bb, label, (d == 1 or k == 0) and 22 or 20, cx, cy, cw, ch, on and K.WHITE or K.DARK, d == 1 or k == 0)
                 if on and days[K.ymd(dn + 1)] and (k % 7) < 6 then K.fill(bb, cx + cw - 6, cy + ch / 2 - 4, 12, 8, K.C.green) end
             end
         end
