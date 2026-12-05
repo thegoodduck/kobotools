@@ -60,7 +60,10 @@ _G.KT_APPS.crosssums = function(on_close)
         end, g[r][c] and tostring(g[r][c]) or "", true)
     end
     setup()
-    G = K.game{ title = "Cross Sums", color = K.C.teal, paint = paint, tap = tap, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "crosssums",
+        get = function() if solved() then return nil end return { sol = sol, gv = given, g = g, rs = rowS, cs = colS, mx = maxV, lv = level } end,
+        set = function(t) if t.lv ~= level or type(t.sol) ~= "table" or #t.sol ~= N or type(t.g) ~= "table" or type(t.gv) ~= "table" or type(t.rs) ~= "table" or type(t.cs) ~= "table" then return false end for r = 1, N do t.g[r] = t.g[r] or {} t.gv[r] = t.gv[r] or {} if type(t.sol[r]) ~= "table" then return false end end sol, given, g, rowS, colS, maxV, sel = t.sol, t.gv, t.g, t.rs, t.cs, tonumber(t.mx) or maxV, nil end },
+        title = "Cross Sums", color = K.C.teal, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "Next ▶", callback = function() if solved() then level = level + 1 end setup(); status(); G.redraw(true) end },
           { text = "Restart", callback = function() for r = 1, N do for c = 1, N do if not given[r][c] then g[r][c] = nil end end end status(); G.redraw() end },
           { text = "Rules", callback = function() K.viewer("Cross Sums", "Fill each blank cell with a whole number so that every row adds up to the total on its right and every column adds up to the total underneath. Totals turn green when they match. Blue cells are given. Any numbers that balance count!") end } } } }

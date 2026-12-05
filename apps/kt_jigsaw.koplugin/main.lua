@@ -8,12 +8,13 @@ _G.KT_APPS.jigsaw = function(on_close)
     local L = K.layout(1)
     local S = math.min(L.bw, L.avail)
     local Blitbuffer = require("ffi/blitbuffer")
-    local pic, N, perm, sel, moves, G
-    local function picture()
+    local pic, N, perm, sel, moves, G, pstyle
+    local function picture(want)
         if pic then pic:free() end
         pic = Blitbuffer.new(S, S, Blitbuffer.TYPE_BBRGB32)
         pic:paintRectRGB32(0, 0, S, S, K.WHITE:getColorRGB32())
-        local style = math.random(3)
+        local style = want or math.random(3)
+        pstyle = style
         local cx, cy = S / 2, S / 2
         if style == 1 then
             for ring = 8, 1, -1 do K.circle(pic, cx, cy, S * 0.07 * ring, K.SEQ[ring]) end
@@ -70,7 +71,10 @@ _G.KT_APPS.jigsaw = function(on_close)
         status(); G.redraw(solved())
     end
     setup()
-    G = K.game{ title = "Jigsaw Swap", color = K.C.orange, square = true, paint = paint, tap = tap, on_close = on_close, on_exit = function() if pic then pic:free(); pic = nil end end, rows = {
+    G = K.game{ keep = { app = "jigsaw",
+        get = function() if solved() then return nil end return { p = perm, m = moves, lv = level, ps = pstyle } end,
+        set = function(t) if t.lv ~= level or type(t.p) ~= "table" or #t.p ~= N * N or not (t.ps == 1 or t.ps == 2 or t.ps == 3) then return false end picture(t.ps); perm, moves, sel = t.p, tonumber(t.m) or 0, nil end },
+        title = "Jigsaw Swap", color = K.C.orange, square = true, paint = paint, tap = tap, on_close = on_close, on_exit = function() if pic then pic:free(); pic = nil end end, rows = {
         { { text = "Next ▶", callback = function() if solved() then level = level + 1 end setup(); status(); G.redraw(true) end },
           { text = "Peek", callback = function() local save = perm; perm = {} for i = 1, N * N do perm[i] = i end G.redraw(); require("ui/uimanager"):scheduleIn(2, function() perm = save; G.redraw() end) end },
           { text = "Level 1", callback = function() level = 1; st:saveSetting("level", 1); st:flush(); setup(); status(); G.redraw(true) end } } } }

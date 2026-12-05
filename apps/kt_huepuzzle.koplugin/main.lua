@@ -72,7 +72,10 @@ _G.KT_APPS.huepuzzle = function(on_close)
         status(); G.redraw(won)
     end
     seed = K.seed(); setup()
-    G = K.game{ title = "Hue Puzzle", color = K.C.pink, paint = paint, tap = tap, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "huepuzzle",
+        get = function() if won then return nil end return { p = pos, m = moves, lv = level } end,
+        set = function(t) if t.lv ~= level or type(t.p) ~= "table" or #t.p ~= W * H then return false end for i = 1, W * H do if fixed[i] and t.p[i] ~= i then return false end end pos, moves, sel, won = t.p, tonumber(t.m) or 0, nil, false end },
+        title = "Hue Puzzle", color = K.C.pink, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "Next ▶", callback = function() if won then level = level + 1 end seed = K.seed(); setup(); status(); G.redraw(true) end },
           { text = "Restart", callback = function() K.seed(seed); setup(); status(); G.redraw(true) end },
           { text = "Rules", callback = function() K.viewer("Hue Puzzle", "The tiles form a smooth colour gradient between four corner colours — but the free tiles have been shuffled.\n\nTap one tile, then another, to swap them. Tiles with a black dot are fixed in place and help you get your bearings.\n\nEvery level the grid grows and fewer tiles are fixed. Best with the screen in good light.") end } } } }

@@ -78,7 +78,10 @@ _G.KT_APPS.ballsort = function(on_close)
         status(); G.redraw(won())
     end
     seed = K.seed(); setup()
-    G = K.game{ title = "Ball Sort", color = K.C.purple, paint = paint, tap = tap, on_close = on_close, rows = {
+    G = K.game{ keep = { app = "ballsort",
+        get = function() if won() then return nil end return { t = tubes, m = moves, lv = level } end,
+        set = function(t) if t.lv ~= level or type(t.t) ~= "table" or #t.t ~= #tubes then return false end for _, tb in ipairs(t.t) do if type(tb) ~= "table" then return false end end tubes, moves, sel, hist = t.t, tonumber(t.m) or 0, nil, {} end },
+        title = "Ball Sort", color = K.C.purple, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "Undo", callback = function()
             local hst = table.remove(hist)
             if hst then for _ = 1, hst[3] do tubes[hst[1]][#tubes[hst[1]] + 1] = table.remove(tubes[hst[2]]) end moves = moves + 1 end

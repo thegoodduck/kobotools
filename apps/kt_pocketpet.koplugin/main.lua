@@ -52,13 +52,20 @@ _G.KT_APPS.pocketpet = function(on_close)
             K.rrect(bb, x + 160, yy + 6, math.max(26, math.floor((w - 200) * b[2] / 100)), 26, b[2] < 25 and K.C.red or b[3], 13)
         end
     end
-    local function act(f, text) if not p then return end decay(); f(); save(); G.set(text); G.redraw() end
+    -- f() returns the message (decided after the action, from the pet's state at that moment)
+    local function act(f) if not p then return end decay(); local text = f(); save(); G.set(text or ""); G.redraw() end
     if p then decay(); save() end
     G = K.game{ title = "Pocket Pet", color = K.C.pink, paint = paint, on_close = on_close, rows = {
-        { { text = "Feed", callback = function() act(function() if p.asleep then return end p.food = math.min(100, p.food + 30) end, p and p.asleep and "Shh, sleeping…" or "Yum!") end },
-          { text = "Play", callback = function() act(function() if p.asleep then return end p.fun = math.min(100, p.fun + 30); p.energy = math.max(0, p.energy - 10) end, "Whee!") end },
-          { text = "Clean", callback = function() act(function() p.clean = 100 end, "Sparkling!") end },
-          { text = "Sleep/Wake", callback = function() act(function() p.asleep = not p.asleep end, p and (p.asleep and "Good morning!" or "Good night…") or "") end } },
+        { { text = "Feed", callback = function() act(function()
+              if p.asleep then return "Shh, " .. p.name .. " is sleeping…" end
+              if p.food >= 100 then return p.name .. " is full!" end
+              p.food = math.min(100, p.food + 30); return "Yum!" end) end },
+          { text = "Play", callback = function() act(function()
+              if p.asleep then return "Shh, " .. p.name .. " is sleeping…" end
+              if p.energy < 10 then return p.name .. " is too tired to play. Let it sleep." end
+              p.fun = math.min(100, p.fun + 30); p.energy = math.max(0, p.energy - 10); return "Whee!" end) end },
+          { text = "Clean", callback = function() act(function() p.clean = 100; return "Sparkling!" end) end },
+          { text = "Sleep/Wake", callback = function() act(function() p.asleep = not p.asleep; return p.asleep and "Good night…" or "Good morning!" end) end } },
         { { text = "Adopt…", callback = function() local o = {} for i, k in ipairs(KINDS) do o[i] = k[1] end K.choose(p and "Adopt a new pet (replaces " .. p.name .. ")" or "Choose a pet", o, function(i) K.input("Name your " .. KINDS[i][1], "", function(t) newPet(i, t ~= "" and t or KINDS[i][1]); G.set("Welcome, " .. p.name .. "!"); G.redraw(true) end) end) end } } } }
     G.set(p and ("Welcome back! " .. p.name .. " is " .. mood()) or "Tap Adopt to get a pet"); G.show()
     if not p then newPet(1, "Blobby"); G.set("Meet Blobby! Feed, play and clean to keep it happy"); G.redraw(true) end
