@@ -40,6 +40,35 @@ if ok and app and app ~= "" then
             end
             return orig_init(self)
         end
+        -- Tap feedback on a coloured button: KOReader swaps the radius to Size.radius.button for the
+        -- highlight and sets it to nil afterwards, so every tinted button came back with square corners
+        -- after its first tap. Here the highlight keeps the button's own radius and undo restores it.
+        -- (If the callback rebuilt the button, e.g. a relabel, the new frame is left alone.)
+        local UIManager = require("ui/uimanager")
+        local orig_do, orig_undo = Button._doFeedbackHighlight, Button._undoFeedbackHighlight
+        Button._doFeedbackHighlight = function(self, ...)
+            local f = self[1]
+            if not (self.text and self.background and f and f.background and self.label_widget) then return orig_do(self, ...) end
+            f.background = f.background:invert()
+            self.label_widget.fgcolor = self.label_widget.fgcolor:invert()
+            self.kt_hl = f
+            UIManager:widgetRepaint(f, f.dimen.x, f.dimen.y)
+            UIManager:setDirty(nil, "fast", f.dimen)
+        end
+        Button._undoFeedbackHighlight = function(self, is_translucent)
+            local hl = self.kt_hl
+            if not hl then return orig_undo(self, is_translucent) end
+            self.kt_hl = nil
+            local f = self[1]
+            if f == hl then
+                f.background = f.background:invert()
+                self.label_widget.fgcolor = self.label_widget.fgcolor:invert()
+            end
+            if not f or not f.dimen then return end
+            UIManager:widgetRepaint(f, f.dimen.x, f.dimen.y)
+            if is_translucent then UIManager:setDirty(self.show_parent, "ui", f.dimen)
+            else UIManager:setDirty(nil, self.enabled and "fast" or "ui", f.dimen) end
+        end
     end)
     if not okt then logger.warn("kt_kit theme:", err) end
 end

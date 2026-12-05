@@ -984,8 +984,8 @@ function K.dayNum(ymd) -- days since epoch for "YYYY-MM-DD"
 end
 function K.ymd(daynum) return os.date("%Y-%m-%d", daynum * 86400 + 43200) end
 
--- multi-field form. fields = { {label, value, num=bool, hint=}, ... } -> cb({values})
-function K.form(title, fields, cb)
+-- multi-field form. fields = { {label, value, num=bool, hint=}, ... } -> cb({values}); ok_text = button (default "Save")
+function K.form(title, fields, cb, ok_text)
     local MultiInputDialog = require("ui/widget/multiinputdialog")
     local dlg
     local f = {}
@@ -996,7 +996,7 @@ function K.form(title, fields, cb)
         title = title, fields = f,
         buttons = {{
             { text = "Cancel", id = "close", callback = function() UIManager:close(dlg) end },
-            { text = "Save", is_enter_default = true, callback = function()
+            { text = ok_text or "Save", is_enter_default = true, callback = function()
                 local vals = dlg:getFields()
                 UIManager:close(dlg)
                 local ok, err = pcall(cb, vals)

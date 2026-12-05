@@ -357,7 +357,7 @@ mindmap|Mind Map|Radial colour mind maps: a central topic with branches and sub-
 timeline|Project Timeline|Gantt-style timeline: tasks as colour bars across weeks, with progress|Productivity
 addingmachine|Adding Machine|Calculator with a paper tape: running totals you can review, edit and save|Productivity
 cashcounter|Cash Counter|Count banknotes and coins by denomination for a quick till or savings total|Productivity
-lyrics|Lyrics Finder|Look up song lyrics by artist and title (lyrics.ovh) and keep favourites|Network
+lyrics|Lyrics Finder|Look up song lyrics by title (and artist), from lrclib.net or lyrics.ovh, and keep favourites|Network
 tvguide|TV Guide|Tonight's TV schedule by country and show search with summaries (TVmaze)|Network
 football|Football Scores|Recent results and upcoming fixtures for top football leagues (TheSportsDB)|Network
 formula1|Formula 1|Latest race results, driver and constructor standings and the season calendar|Network
@@ -685,5 +685,5 @@ update|Updates|Install new and changed apps over Wi-Fi from your PC, no USB need
 light|Light|Screen brightness and warmth: big tap-to-set bars, presets, on/off; kept for every app|Tools
 btcheck|BT Check|Read-only report of Bluetooth and audio setup (for adding Bluetooth headphones)|Tools
 bluetooth|Bluetooth|Connect headphones and other Bluetooth devices, play a test tone|Tools
-spotify|Spotify|Spotify remote: now playing with cover art, play/pause/skip, volume, devices, playlists and Liked Songs (Premium)|Network
+spotify|Spotify|Spotify remote: now playing with cover art, play/pause/skip, volume, devices, playlists, Liked Songs, synced lyrics, sleep timer (Premium)|Network
 findapp|Find an App|Search all apps by name or what they do, browse categories, or open a random one|Tools

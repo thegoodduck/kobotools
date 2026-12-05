@@ -27,12 +27,20 @@ _G.KT_APPS.spotify = function(on_close)
     local cover = { url = nil, bb = nil }
     local setup         -- running setup server
     local poll_at = 0
+    -- lyrics (lrclib.net) in place of the cover: .key = track uri, .data = kspot_lyrics result, .rect = box on screen
+    local Lyr = require("kspot_lyrics")
+    local Geom = require("ui/geometry")
+    local lyr = { on = store:readSetting("lyrics") == true }
+    local st_at = 0 -- when st was read: the lyrics move on between the 5 s polls
+    local LYR_GREEN = K.rgb(0x0E, 0x7A, 0x36)
+    local function clock() local ok, so = pcall(require, "socket"); return ok and so.gettime() or os.time() end
 
     local function freeCover() if cover.bb then pcall(function() cover.bb:free() end) end cover.bb, cover.url = nil, nil end
     local function stopSetup() if setup then setup.stop(); setup = nil end end
     local sleep -- sleep timer: { at = os.time() } or { track = uri }; nil = off
     local function quit()
         closed = true
+        lyr.on = false
         if sleep then sleep = nil; K.keepAwake(false) end
         stopSetup()
         freeCover()
@@ -86,6 +94,7 @@ _G.KT_APPS.spotify = function(on_close)
             K.setBtn(G.buttons[1][2], st.is_playing and "❚❚  Pause" or "▶  Play")
             K.setBtn(G.buttons[2][3], st.shuffle_state and "Shuffle ✓" or "Shuffle")
             K.setBtn(G.buttons[2][4], REPEAT[st.repeat_state or "off"] or "Repeat")
+            K.setBtn(G.buttons[1][4], lyr.on and "Lyrics ✓" or "Lyrics")
         end)
     end
     -- sleep timer: pause the music after N minutes or when the current track ends. Holds the Kobo
@@ -145,6 +154,46 @@ _G.KT_APPS.spotify = function(on_close)
         end)
     end
 
+    local function lyricsPos()
+        local p = st.progress_ms or 0
+        if st.is_playing then p = p + (clock() - st_at) * 1000 end
+        local d = st.item and st.item.duration_ms
+        if d and p > d then p = d end
+        return p
+    end
+    -- repaint only the lyrics box (a small "ui" refresh, no full-screen flash)
+    local function lyricsRefresh()
+        local r = lyr.rect
+        if closed or not G or G.kind ~= "player" or not lyr.on or not r then return end
+        UIManager:setDirty(G.root, function() return "ui", Geom:new{ x = r.x, y = r.y, w = r.w, h = r.h } end)
+    end
+    local function lyricsTimer() lyricsRefresh() end
+    local function lyricsFor(it)
+        if not lyr.on then return end
+        local key = it and it.uri
+        if key == lyr.key then return end
+        lyr.key = key
+        if not it then lyr.data = nil return end
+        lyr.data = { msg = "Looking for lyrics…" }
+        UIManager:scheduleIn(0.3, function()
+            if closed or lyr.key ~= key then return end
+            local ok, d, err = pcall(Lyr.fetch, K, it)
+            if not ok then d, err = nil, "Lyrics: " .. tostring(d) end
+            if lyr.key ~= key then return end
+            lyr.data = d or { msg = err or "No lyrics found." }
+            lyricsRefresh()
+        end)
+    end
+    local function toggleLyrics()
+        lyr.on = not lyr.on
+        store:saveSetting("lyrics", lyr.on); store:flush()
+        lyr.key, lyr.data, lyr.rect = nil, nil, nil
+        UIManager:unschedule(lyricsTimer)
+        if lyr.on then lyricsFor(st.item) end
+        -- relabel after the tap has finished (rebuilding a button inside its own callback breaks its look)
+        UIManager:scheduleIn(0.3, function() if not closed then syncButtons(); if G then G.redraw() end end end)
+    end
+
     -- one round trip to Spotify; errors go to the status line, never thrown
     refreshState = function(after)
         NetworkMgr:runWhenOnline(function()
@@ -158,7 +207,7 @@ _G.KT_APPS.spotify = function(on_close)
                 K.info(tostring(err or "Spotify login expired.") .. "\nLog in again from your phone.", 4)
                 return showSetup()
             end
-            if t then st = t; msg = nil; pcall(loadCover); syncButtons(); checkSleep() else msg = err end
+            if t then st = t; st_at = clock(); msg = nil; pcall(loadCover); syncButtons(); checkSleep(); lyricsFor(st.item) else msg = err end
             local zz = ""
             if sleep then zz = sleep.at and string.format("  ·  ☾ %d min", math.max(1, math.ceil((sleep.at - os.time()) / 60))) or "  ·  ☾ end of track" end
             if G then G.set((msg or (st.device and ("on " .. st.device.name .. (st.device.volume_percent and ("  ·  vol " .. st.device.volume_percent .. "%") or "")) or "Nothing playing")) .. zz); G.redraw() end
@@ -467,7 +516,8 @@ _G.KT_APPS.spotify = function(on_close)
                 { { text = "◀◀", callback = function() act(function() return api:prev() end) end },
                   { text = "▶  Play", callback = function()
                       act(function() if st.is_playing then return api:pause() end return api:play() end) end },
-                  { text = "▶▶", callback = function() act(function() return api:next() end) end } },
+                  { text = "▶▶", callback = function() act(function() return api:next() end) end },
+                  { text = "Lyrics", callback = function() toggleLyrics() end } },
                 { { text = "Vol −", callback = function() volume(-10) end },
                   { text = "Vol +", callback = function() volume(10) end },
                   { text = "Shuffle", callback = function() act(function() return api:shuffle(not st.shuffle_state) end) end },
@@ -507,7 +557,20 @@ _G.KT_APPS.spotify = function(on_close)
                 local pad = math.floor(w * 0.06)
                 local side = math.min(w - 2 * pad, h - 330)
                 local cx = x + math.floor((w - side) / 2)
-                if cover.bb and side > 60 then
+                G.ox, G.oy = x, y -- taps arrive relative to the board; paint works in screen coordinates
+                UIManager:unschedule(lyricsTimer)
+                if lyr.on and side > 60 then
+                    -- text, not a picture: the box takes the full width
+                    local r = { x = x + pad, y = y + pad, w = w - 2 * pad, h = side }
+                    lyr.rect = r
+                    local data = lyr.data or { msg = it and "Looking for lyrics…" or "Lyrics show here while a song plays." }
+                    local ok, nxt = pcall(Lyr.paint, K, bb, data, r.x, r.y, r.w, r.h, lyricsPos(), LYR_GREEN)
+                    if not ok then logger.warn("kt_spotify lyrics:", nxt)
+                    elseif nxt and st.is_playing then
+                        -- wake up for the next line (never faster than ~1 s on e-ink)
+                        UIManager:scheduleIn(math.max(1.2, (nxt - lyricsPos()) / 1000 + 0.1), lyricsTimer)
+                    end
+                elseif cover.bb and side > 60 then
                     -- scale the cover into the square
                     local ok, sc = pcall(function() return cover.bb:scale(side, side) end)
                     if ok and sc then bb:blitFrom(sc, cx, y + pad, 0, 0, side, side); sc:free()
@@ -541,6 +604,12 @@ _G.KT_APPS.spotify = function(on_close)
                 G.seekbar = { x = x + pad, y = by - 30, w = bw, h = 74, dur = dur }
             end,
             tap = function(tx, ty)
+                tx, ty = tx + (G and G.ox or 0), ty + (G and G.oy or 0)
+                local r = lyr.on and lyr.rect
+                if r and tx >= r.x and tx <= r.x + r.w and ty >= r.y and ty <= r.y + r.h and lyr.data and lyr.data.plain then
+                    lyr.data.page = lyr.data.next_page or 1
+                    return lyricsRefresh()
+                end
                 local sb = G and G.seekbar
                 if sb and ty < sb.y - 160 then G.set("Refreshing…"); G.redraw(); return refreshState() end
                 if sb and sb.dur > 0 and tx >= sb.x and tx <= sb.x + sb.w and ty >= sb.y and ty <= sb.y + sb.h then
