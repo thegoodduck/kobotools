@@ -713,3 +713,4 @@ canfield|Canfield|Classic casino patience: a 13-card reserve, foundations from a
 bellelucie|La Belle Lucie|Fan patience: eighteen fans built down in suit onto foundations, two redeals and one merci draw|Games|2026-12-05
 kropki|Kropki|Latin square with dots: white between consecutive numbers, black where one is double the other, no dot: neither|Games|2026-12-05
 gaps|Gaps|Montana patience: slide each suit into order, 2 to King, one gap at a time|Games|2026-12-05
+bakersdozen|Baker's Dozen|Open patience: 13 columns, kings underneath, build down by rank|Games|2026-12-05

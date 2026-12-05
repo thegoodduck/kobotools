@@ -713,4 +713,5 @@ return {
     { name = "bellelucie", label = "La Belle Lucie", desc = "Fan patience: eighteen fans built down in suit onto foundations, two redeals and one merci draw", cat = "Games" },
     { name = "kropki", label = "Kropki", desc = "Latin square with dots: white between consecutive numbers, black where one is double the other, no dot: neither", cat = "Games" },
     { name = "gaps", label = "Gaps", desc = "Montana patience: slide each suit into order, 2 to King, one gap at a time", cat = "Games" },
+    { name = "bakersdozen", label = "Baker's Dozen", desc = "Open patience: 13 columns, kings underneath, build down by rank", cat = "Games" },
 }
