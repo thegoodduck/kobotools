@@ -735,3 +735,4 @@ untangle|Untangle|Move the points until no two lines cross|Games|2026-12-05
 seahaven|Seahaven Towers|Ten columns built down in suit, four free cells|Games|2026-12-05
 flowergarden|Flower Garden|Six beds built down in any suit and a 16-card bouquet to play from|Games|2026-12-05
 seega|Seega|Egyptian board game: place pieces two at a time, then step and trap enemy pieces|Games|2026-12-05
+lasca|Lasca|Column checkers on a 7x7 board: captured men stack under the taker and can be freed; vs CPU or 2 players|Games|2026-12-05
