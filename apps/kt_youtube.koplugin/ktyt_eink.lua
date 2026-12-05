@@ -337,8 +337,14 @@ function E.upscale(src, dw, dh, pool, keep)
         end
         return dst
     end
-    local xmap = ffi.new("int32_t[?]", dw)
-    for x = 0, dw - 1 do xmap[x] = math.min(sw - 1, math.floor(x * sw / dw)) * bpp end
+    -- column map, cached: built once per size instead of once per frame
+    local key = sw * 65536 + dw * 4 + bpp
+    local xmap = pool.xmap_key == key and pool.xmap
+    if not xmap then
+        xmap = ffi.new("int32_t[?]", dw)
+        for x = 0, dw - 1 do xmap[x] = math.min(sw - 1, math.floor(x * sw / dw)) * bpp end
+        pool.xmap, pool.xmap_key = xmap, key
+    end
     local prev_sy = -1
     for y = 0, dh - 1 do
         local sy = math.min(sh - 1, math.floor(y * sh / dh))

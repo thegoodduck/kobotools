@@ -1425,10 +1425,10 @@ function App.openSettings()
             { icon = "◐", icon_bg = RED, text = "Refresh mode: " .. mode.name, sub = mode.about, fn = function() App.chooseMode() end },
             { icon = "◑", icon_bg = K.C.purple or K.C.blue, text = "Colour calibration", sub = "Saturation, contrast, gamma, warmth, tint, hue; tap Tune in the player to adjust live", fn = function() App.tune(nil) end },
             { icon = "Q", icon_bg = K.C.blue, text = "Video quality: " .. qn, sub = "Lower = smoother on the Kobo's CPU (decoding is software)", fn = function() App.chooseQuality() end },
-            { icon = "▤", icon_bg = K.C.green or K.C.blue, text = "Capture size: " .. ({ auto = "Automatic", half = "Half (fastest)", full = "Full" })[s:get("capture", "auto")],
-              sub = "Half: Chromium draws a quarter of the pixels, frames are scaled up here. Same detail up to 360p, more fps", fn = function()
-                local keys = { "auto", "half", "full" }
-                K.choose("Capture size", { "Automatic (half, full for 480p)", "Half (fastest)", "Full (sharpest at 480p)" }, function(i)
+            { icon = "▤", icon_bg = K.C.green or K.C.blue, text = "Capture size: " .. ({ auto = "Automatic", third = "Third (fastest)", half = "Half", full = "Full" })[s:get("capture", "auto")],
+              sub = "Smaller: Chromium draws fewer pixels, frames are scaled up here. Half keeps all the detail up to 360p, a third up to 144p", fn = function()
+                local keys = { "auto", "third", "half", "full" }
+                K.choose("Capture size", { "Automatic (third for 144p, full for 480p, else half)", "Third (fastest, softer)", "Half (same detail up to 360p)", "Full (sharpest at 480p)" }, function(i)
                     s:set("capture", keys[i]); s:flush()
                     if App.player and App.player.visible then App.player:applyCapture() end
                     App.refreshTop()
@@ -1508,7 +1508,10 @@ function App.captureScale()
     local c = App.store:get("capture", "auto")
     if c == "full" then return 1 end
     if c == "half" then return 0.5 end
-    return App.store:get("quality", "small") == "large" and 1 or 0.5
+    if c == "third" then return 1 / 3 end
+    -- automatic: never capture many more pixels than the stream has (144p = 256x144 < a third of the panel)
+    local q = App.store:get("quality", "small")
+    return q == "large" and 1 or (q == "tiny" and 1 / 3 or 0.5)
 end
 function App.chooseQuality(cb)
     local keys = { "tiny", "small", "medium", "large" }
