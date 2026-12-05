@@ -358,16 +358,25 @@ _G.KT_APPS.poems = function(on_close)
         return root
     end
 
+    -- title band: the kit's (category colour, ✕ = back) when it is loaded, else a plain title line
+    local function band(title, back)
+        local KK = package.loaded["ktkit"]
+        if KK and KK.header then
+            return KK.header({ W = W, header = HDR, u = W / 1072 }, title, KK.theme and KK.theme.accent or KK.C.orange, back)
+        end
+        local ttl = K.status(W, HDR, 56)
+        ttl.set(title)
+        return ttl.widget
+    end
+
     -- title + one-line status + paged list of { text, cb } rows + Back
     local function pagedList(o, page)
         local n = #o.items
         local pages = math.max(1, math.ceil(n / ROWS))
         page = math.min(math.max(page or 1, 1), pages)
-        local ttl = K.status(W, HDR, 56)
-        ttl.set(o.title)
         local sub = K.status(W, STAT, 30)
         sub.set(n == 0 and o.empty or string.format("%s  -  page %d of %d", o.sub, page, pages))
-        local ch = { ttl.widget, sub.widget, spacer() }
+        local ch = { band(o.title, o.back), sub.widget, spacer() }
         for i = (page - 1) * ROWS + 1, math.min(n, page * ROWS) do
             ch[#ch + 1] = fullRow({ { text = o.items[i].text, callback = o.items[i].cb } }, LIST_BTN, 32)
             ch[#ch + 1] = spacer()
@@ -386,12 +395,10 @@ _G.KT_APPS.poems = function(on_close)
     function mainMenu()
         local nFav = 0
         for i in ipairs(DATA) do if favs[keyOf(i)] then nFav = nFav + 1 end end
-        local ttl = K.status(W, HDR, 62)
-        ttl.set("Poems")
         local today = math.floor(os.time() / 86400) % #DATA + 1
         local sub = K.status(W, STAT, 30)
         sub.set("Today: " .. DATA[today].title)
-        local ch = { ttl.widget, sub.widget, spacer() }
+        local ch = { band("Poems", quit), sub.widget, spacer() }
         local specs = {
             { "Browse by poet", function() poets(1) end },
             { "Poem of the day", function() reader(today, mainMenu) end },
