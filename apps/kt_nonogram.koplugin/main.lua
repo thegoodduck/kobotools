@@ -284,7 +284,20 @@ function NG:load(id)
         self.g[i] = c
     end
     self.won = self:check()
+    self.hist = {} -- undo: copies of the grid before each change
     self:save()
+end
+function NG:pushUndo()
+    local c = {}
+    for i, v in ipairs(self.g) do c[i] = v end
+    self.hist[#self.hist + 1] = c
+    if #self.hist > 300 then table.remove(self.hist, 1) end
+end
+function NG:undo()
+    local c = self.hist and table.remove(self.hist)
+    if not c or self.won then return end
+    self.g = c
+    self:save(); self:refresh("ui")
 end
 
 function NG:cell(x, y) return self.g[(y - 1) * PUZZLES[self.cur].n + x] end
@@ -308,6 +321,7 @@ function NG:tapCell(x, y)
     if self.won then return end
     local n = PUZZLES[self.cur].n
     local i = (y - 1) * n + x
+    self:pushUndo()
     self.g[i] = (self.g[i] + 1) % 3
     self.won = self:check()
     if self.won then self.solvedset[tostring(self.cur)] = true end
@@ -397,9 +411,11 @@ function NG:drawPlay(bb)
     self:bottomBar(bb, {
         { "Puzzles", function() self.view = "pick"; self:refresh("full") end },
         { "Clear", function()
+            if not self.won then self:pushUndo() end
             for i = 1, #self.g do self.g[i] = 0 end
             self.won = false; self.solvedset[tostring(self.cur)] = nil
             self:save(); self:refresh("full") end },
+        { "↶ Undo", function() self:undo() end },
         { "Exit", function() self:close() end },
     }, 110)
 end
