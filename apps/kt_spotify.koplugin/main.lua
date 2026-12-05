@@ -350,8 +350,20 @@ _G.KT_APPS.spotify = function(on_close)
                   { text = "Search", callback = askSearch },
                   { text = "Up next", callback = showQueue },
                   { text = "⋯", callback = function()
-                      K.choose("Spotify", { "Refresh now", "Log out of Spotify" }, function(i)
-                          if i == 1 then refreshState()
+                      local it = item()
+                      local id = it and it.type ~= "episode" and type(it.uri) == "string" and it.uri:match("^spotify:track:(.+)$")
+                      local opts = { "Refresh now", "Log out of Spotify" }
+                      if id then table.insert(opts, 1, "♥  Like / unlike “" .. tostring(it.name) .. "”") end
+                      K.choose("Spotify", opts, function(i)
+                          if id then i = i - 1 end
+                          if i == 0 then
+                              NetworkMgr:runWhenOnline(function()
+                                  local saved = api:isSaved(id)
+                                  local ok, err = api:save(id, not saved)
+                                  if not ok then return K.info(tostring(err), 6) end
+                                  K.info(saved and "Removed from Liked Songs." or "♥  Added to Liked Songs.", 2)
+                              end)
+                          elseif i == 1 then refreshState()
                           else K.confirm("Log out of Spotify on this Kobo?", function() api:logout(); G.exit() end) end
                       end)
                   end } },
