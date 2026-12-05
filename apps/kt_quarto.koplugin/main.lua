@@ -67,7 +67,9 @@ _G.KT_APPS.quarto = function(on_close)
         local bs = math.floor(math.min(w, h * 0.62))
         local cs = math.floor(bs / 4)
         local ox = x + math.floor((w - bs) / 2)
-        K.circle(bb, ox + bs / 2, y + bs / 2, bs / 2 + 10, K.C.wood)
+        -- board: a rounded square (a round one left the corner holes hanging off its edge)
+        local bx = math.max(x, ox - 8)
+        K.rrect(bb, bx, y, math.min(x + w, ox + bs + 8) - bx, bs, K.C.wood, math.floor(cs * 0.35))
         for i = 1, 16 do
             local cx, cy = ox + ((i - 1) % 4) * cs + cs / 2, y + math.floor((i - 1) / 4) * cs + cs / 2
             K.ring(bb, cx, cy, cs * 0.45, K.C.brown, 3)
