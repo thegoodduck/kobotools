@@ -229,9 +229,24 @@ function S:playlistTracks(id)
     if not c then return nil, t end
     return t and t.items or {}
 end
-function S:liked() local c, t = self:call("GET", "/me/tracks", { limit = 50 }); if not c then return nil, t end; return t and t.items or {} end
+-- one page of Liked Songs; also returns the total so the list can offer "more"
+function S:liked(offset)
+    local c, t = self:call("GET", "/me/tracks", { limit = 50, offset = offset or 0 })
+    if not c then return nil, t end
+    return t and t.items or {}, t and tonumber(t.total) or 0
+end
+function S:albumTracks(id)
+    local c, t = self:call("GET", "/albums/" .. urlencode(id) .. "/tracks", { limit = 50 })
+    if not c then return nil, t end
+    return t and t.items or {}
+end
+function S:artistTop(id)
+    local c, t = self:call("GET", "/artists/" .. urlencode(id) .. "/top-tracks", { market = "from_token" })
+    if not c then return nil, t end
+    return t and t.tracks or {}
+end
 function S:search(q)
-    local c, t = self:call("GET", "/search", { q = q, type = "track,album,playlist", limit = 15 })
+    local c, t = self:call("GET", "/search", { q = q, type = "track,artist,album,playlist", limit = 15 })
     if not c then return nil, t end
     return t or {}
 end

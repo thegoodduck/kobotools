@@ -189,20 +189,83 @@ _G.KT_APPS.spotify = function(on_close)
             menu{ title = "Playlists", items = items }
         end)
     end
+    -- Liked Songs, 50 at a time ("More…" loads the next page into the same list)
     local function pickLiked()
         NetworkMgr:runWhenOnline(function()
-            local list, err = api:liked()
-            if not list then return K.info(err) end
-            local uris, items = {}, {}
-            for _, s in ipairs(list) do if s.track and s.track.uri then uris[#uris + 1] = s.track.uri end end
-            for i, s in ipairs(list) do
-                if s.track and s.track.uri then
-                    items[#items + 1] = { text = s.track.name .. "  —  " .. artists(s.track), hold_callback = queueHold(s.track), callback = function()
-                        playNow(function() return api:play({ uris = uris, offset = { position = i - 1 } }) end) end }
+            local tracks, total = {}, 0
+            local function load()
+                local list, t = api:liked(#tracks)
+                if not list then return nil, t end
+                total = t
+                for _, s in ipairs(list) do if type(s) == "table" and type(s.track) == "table" and s.track.uri then tracks[#tracks + 1] = s.track end end
+                return #list
+            end
+            local n, err = load()
+            if not n then return K.info(err) end
+            if #tracks == 0 then return K.info("No Liked Songs yet.") end
+            local m
+            local function build()
+                local uris, items = {}, {}
+                for _, t in ipairs(tracks) do uris[#uris + 1] = t.uri end
+                for i, t in ipairs(tracks) do
+                    items[#items + 1] = { text = tostring(t.name) .. "  —  " .. artists(t), hold_callback = queueHold(t), callback = function()
+                        -- Spotify plays at most a few hundred uris; start from the tapped song
+                        local from = math.max(1, i - 50)
+                        playNow(function() return api:play({ uris = { unpack(uris, from, math.min(#uris, from + 199)) }, offset = { position = i - from } }) end) end }
+                end
+                if #tracks < total then
+                    items[#items + 1] = { text = "More…  (" .. #tracks .. " of " .. total .. ")", callback = function()
+                        NetworkMgr:runWhenOnline(function()
+                            local first = #tracks + 1
+                            local got, e = load()
+                            if not got then return K.info(e) end
+                            if got == 0 then total = #tracks end
+                            -- same list, opened at the first new song
+                            m:switchItemTable(nil, build(), math.min(first, #tracks))
+                        end)
+                    end }
+                end
+                return items
+            end
+            menu{ title = "Liked Songs · " .. total .. " · hold to queue", items = build() }
+            m = menus[#menus]
+        end)
+    end
+    -- an album: play it, or start from one of its songs
+    local function openAlbum(a)
+        NetworkMgr:runWhenOnline(function()
+            local items = {
+                { text = "▶  Play album", callback = function() playNow(function() return api:play({ context_uri = a.uri }) end) end },
+            }
+            for i, t in ipairs(a.id and api:albumTracks(a.id) or {}) do
+                if type(t) == "table" and t.uri then
+                    items[#items + 1] = { text = i .. ".  " .. tostring(t.name), hold_callback = queueHold(t), callback = function()
+                        playNow(function() return api:play({ context_uri = a.uri, offset = { position = i - 1 } }) end) end }
                 end
             end
-            if #items == 0 then return K.info("No Liked Songs yet.") end
-            menu{ title = "Liked Songs · hold to queue", items = items }
+            menu{ title = tostring(a.name) .. "  —  " .. artists(a), items = items }
+        end)
+    end
+    -- an artist: their popular songs (Spotify's artist radio is the context)
+    local function openArtist(ar)
+        NetworkMgr:runWhenOnline(function()
+            local items = {
+                { text = "▶  Play " .. tostring(ar.name), callback = function() playNow(function() return api:play({ context_uri = ar.uri }) end) end },
+            }
+            local top = ar.id and api:artistTop(ar.id) or {}
+            local uris = {}
+            for _, t in ipairs(top) do if type(t) == "table" and t.uri then uris[#uris + 1] = t.uri end end
+            local i = 0
+            for _, t in ipairs(top) do
+                if type(t) == "table" and t.uri then
+                    i = i + 1
+                    local pos = i - 1
+                    items[#items + 1] = { text = "♪ " .. tostring(t.name) .. ((type(t.album) == "table" and t.album.name) and ("  ·  " .. tostring(t.album.name)) or ""),
+                        hold_callback = queueHold(t), callback = function()
+                        playNow(function() return api:play({ uris = uris, offset = { position = pos } }) end) end }
+                end
+            end
+            menu{ title = tostring(ar.name) .. " · popular", items = items }
         end)
     end
 
@@ -222,10 +285,16 @@ _G.KT_APPS.spotify = function(on_close)
                         playNow(function() return api:play({ uris = uris, offset = { position = i - 1 } }) end) end }
                 end
             end
+            for n, ar in ipairs((r.artists and r.artists.items) or {}) do
+                if n > 5 then break end
+                if type(ar) == "table" and ar.uri then
+                    items[#items + 1] = { text = "◆ " .. tostring(ar.name) .. "  (artist)", callback = function() openArtist(ar) end }
+                end
+            end
             for _, a in ipairs((r.albums and r.albums.items) or {}) do
-                if a and a.uri then
-                    items[#items + 1] = { text = "◉ " .. tostring(a.name) .. "  —  " .. artists(a), callback = function()
-                        playNow(function() return api:play({ context_uri = a.uri }) end) end }
+                if type(a) == "table" and a.uri then
+                    items[#items + 1] = { text = "◉ " .. tostring(a.name) .. "  —  " .. artists(a), callback = function() openAlbum(a) end,
+                        hold_callback = function() playNow(function() return api:play({ context_uri = a.uri }) end) end }
                 end
             end
             for _, p in ipairs((r.playlists and r.playlists.items) or {}) do
