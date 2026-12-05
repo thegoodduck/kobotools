@@ -493,7 +493,7 @@ H.register("weather", function(on_close)
                 H.refill(main, "Weather", buildMain())
             end }
         if #favs == 0 then
-            items[#items + 1] = { text = "No saved places yet - search a city, open it and tap Favourite.",
+            items[#items + 1] = { text = "No saved places yet: search a city above",
                 dim = true, select_enabled = false }
         else
             for i, p in ipairs(favs) do
