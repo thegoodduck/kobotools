@@ -34,7 +34,7 @@ end
 -- Items: { text=, mandatory=, callback=, bold=, dim=, hold_callback= }
 -- Only the root menu gets on_close (quits the app); sub-menus just close.
 function H.menu(o)
-    local m = Menu:new{
+    local m = (o.max_lines and require("ktkit").tallMenu() or Menu):new{
         title = o.title,
         item_table = o.items or {},
         width = Screen:getWidth(),

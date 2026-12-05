@@ -564,8 +564,10 @@ local function kmenuClass()
     return KMenu
 end
 
+K.tallMenu = kmenuClass
+
 function K.menu(o)
-    local Menu = o.multiline and kmenuClass() or require("ui/widget/menu")
+    local Menu = (o.multiline or o.max_lines) and kmenuClass() or require("ui/widget/menu")
     local m = Menu:new{
         title = o.title, item_table = o.items or {},
         width = Screen:getWidth(), height = Screen:getHeight(),
