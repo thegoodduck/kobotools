@@ -158,7 +158,10 @@ _G.KT_APPS.dungeon = function(on_close)
         if math.abs(dx) > math.abs(dy) then step(dx > 0 and 1 or -1, 0) else step(0, dy > 0 and 1 or -1) end
     end
     newGame()
-    G = K.game{ title = "Dungeon Crawl", color = K.rgb(0x60, 0x50, 0x48), paint = paint, tap = tap, on_close = on_close,
+    G = K.game{ keep = { app = "dungeon",
+        get = function() return { map = map, seen = seen, mons = mons, items = items, p = p, depth = depth, log = log } end,
+        set = function(t) if type(t.map) ~= "table" or #t.map ~= H or type(t.seen) ~= "table" or type(t.p) ~= "table" or type(t.p.hp) ~= "number" or t.p.hp <= 0 or type(t.mons) ~= "table" or type(t.items) ~= "table" then return false end for y = 1, H do if type(t.map[y]) ~= "table" then return false end t.seen[y] = t.seen[y] or {} end local MC = { rat = K.C.brown, goblin = K.C.green, orc = K.C.lime, troll = K.C.teal, dragon = K.C.red } for _, m in ipairs(t.mons) do m.col = MC[m.name] or K.C.red end map, seen, mons, items, p, depth, log = t.map, t.seen, t.mons, t.items, t.p, tonumber(t.depth) or 1, type(t.log) == "table" and t.log or {} end },
+        title = "Dungeon Crawl", color = K.rgb(0x60, 0x50, 0x48), paint = paint, tap = tap, on_close = on_close,
         on_swipe = function(d) if d == "north" then step(0, -1) elseif d == "south" then step(0, 1) elseif d == "west" then step(-1, 0) elseif d == "east" then step(1, 0) end end,
         rows = { { { text = "◀", callback = function() step(-1, 0) end }, { text = "▲", callback = function() step(0, -1) end },
             { text = "▼", callback = function() step(0, 1) end }, { text = "▶", callback = function() step(1, 0) end },

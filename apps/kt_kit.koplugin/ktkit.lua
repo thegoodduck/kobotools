@@ -502,7 +502,7 @@ function K.game(o)
             local ok, t = pcall(o.keep.get)
             if not ok then logger.warn("ktkit keep:", t) return end
             if t == false then return end -- e.g. the computer is thinking: keep the last save
-            if type(t) == "table" then kst:saveSetting("game", t) else kst:delSetting("game") end
+            if type(t) == "table" then kst:saveSetting("game", K.plain(t)) else kst:delSetting("game") end
             pcall(kst.flush, kst)
         end
         local saved = kst:readSetting("game")
@@ -528,6 +528,24 @@ function K.game(o)
     end
     function G.exit() G.root:exit() end
     return G
+end
+
+-- Deep copy keeping only what LuaSettings can write back (numbers, strings, booleans, tables):
+-- a colour (cdata) or function in a saved table would otherwise leave an unreadable file.
+function K.plain(t, seen)
+    seen = seen or {}
+    if seen[t] then return nil end
+    seen[t] = true
+    local o = {}
+    for k, v in pairs(t) do
+        local tk, tv = type(k), type(v)
+        if (tk == "number" or tk == "string") then
+            if tv == "table" then o[k] = K.plain(v, seen)
+            elseif tv == "number" or tv == "string" or tv == "boolean" then o[k] = v end
+        end
+    end
+    seen[t] = nil
+    return o
 end
 
 -- cell geometry helper for an R x C grid inside w x h, square cells, centred.
