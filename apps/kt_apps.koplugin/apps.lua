@@ -699,4 +699,8 @@ return {
     { name = "president", label = "President", desc = "The climbing card game against three computer players: beat the last play with a higher set, be first out", cat = "Games" },
     { name = "masyu", label = "Masyu", desc = "Pearl loop puzzle: draw one loop through every pearl, turning on black pearls and going straight through white ones", cat = "Games" },
     { name = "norinori", label = "Norinori", desc = "Shade two squares in every region so the shaded squares pair up into dominoes that never touch side by side", cat = "Games" },
+    { name = "suguru", label = "Suguru", desc = "Number regions: fill each region with 1 to its size; touching squares, diagonals too, never repeat a number", cat = "Games" },
+    { name = "makruk", label = "Makruk", desc = "Thai chess: short-stepping Met and Khon, pawns on the third row that promote early; vs computer or 2 players", cat = "Games" },
+    { name = "briscola", label = "Briscola", desc = "Italian trick-taking for two: no need to follow suit, trumps win, aces and threes are worth the most", cat = "Games" },
+    { name = "aquapuzzle", label = "Aquarium Puzzle", desc = "Fill the tanks with water so every row and column holds the given number of water squares", cat = "Games" },
 }
