@@ -496,6 +496,23 @@ local function collect()
     add("Device", deviceName(), true)
     add("KOReader", koreaderVersion(), true)
     add("Kernel", kernel() or "n/a", true)
+
+    -- how long apps take to open from the launcher (recorded by kt_kit, last 20 launches)
+    local okk, Kit = pcall(require, "ktkit")
+    local log = okk and Kit.settings("startup"):readSetting("log")
+    if type(log) == "table" and #log > 0 then
+        local n, tot, ini, sh = 0, 0, 0, 0
+        for i = 1, math.min(10, #log) do
+            local r = log[i]
+            if type(r) == "table" and r.total then n = n + 1; tot = tot + r.total; ini = ini + (r.init or 0); sh = sh + (r.shell or 0) end
+        end
+        if n > 0 then
+            add("App opening time", string.format("%.1f s  (average of %d)", tot / n, n), true)
+            add("   KOReader starting + loading apps", string.format("%.1f s", ini / n))
+            add("   launcher to KOReader", string.format("%.1f s", sh / n))
+            add("   last: " .. tostring(log[1].app), string.format("%.1f s", log[1].total or 0))
+        end
+    end
     return rows
 end
 

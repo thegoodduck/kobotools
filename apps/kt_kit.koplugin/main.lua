@@ -7,6 +7,40 @@ local ok, K = pcall(require, "ktkit")
 if ok then package.loaded["ktkit"] = K else logger.warn("kt_kit: ktkit failed:", K) end
 
 local app = os.getenv("KT_APP")
+
+-- How long an app takes to open on the Kobo: the session script stamps the launch (KT_LAUNCH_UP,
+-- from /proc/uptime); here we note when KOReader's process started and when the app was opened.
+-- The last 20 launches are kept in <data>/startup/state.lua (System info shows them).
+if ok and app and app ~= "" and os.getenv("KT_LAUNCH_UP") then
+    pcall(function()
+        local function uptime()
+            local f = io.open("/proc/uptime"); if not f then return end
+            local v = tonumber(((f:read("*l") or ""):match("^(%S+)"))); f:close(); return v
+        end
+        local function procStart() -- field 22 of /proc/self/stat, in clock ticks (100 per second)
+            local f = io.open("/proc/self/stat"); if not f then return end
+            local line = f:read("*l") or ""; f:close()
+            local i = 2
+            for v in (line:match("%) (.*)$") or ""):gmatch("%S+") do
+                i = i + 1
+                if i == 22 then return tonumber(v) and tonumber(v) / 100 end
+            end
+        end
+        local t_kit = uptime()
+        _G.KT_STARTUP_HOOK = function(name)
+            local t0, now, ps = tonumber(os.getenv("KT_LAUNCH_UP")), uptime(), procStart()
+            if not (t0 and now) or now < t0 or now - t0 > 600 then return end
+            local st = K.settings("startup")
+            local log = st:readSetting("log") or {}
+            table.insert(log, 1, { app = name, t = os.time(), total = now - t0,
+                shell = ps and ps >= t0 and (ps - t0) or nil, init = ps and (now - ps) or nil,
+                kit = ps and t_kit and (t_kit - ps) or nil })
+            while #log > 20 do table.remove(log) end
+            st:saveSetting("log", log); st:flush()
+        end
+    end)
+end
+
 if ok and app and app ~= "" then
     local okt, err = pcall(function()
         local cat
@@ -81,7 +115,12 @@ if ok then
         local RULES = require("ktrules")
         local reg = rawget(_G, "KT_APPS") or {}
         _G.KT_APPS = reg
-        local function wrap(name, fn) return function(...) _G.KT_CURRENT = name; return fn(...) end end
+        local function wrap(name, fn) return function(...)
+            _G.KT_CURRENT = name
+            local hook = rawget(_G, "KT_STARTUP_HOOK")
+            if hook then _G.KT_STARTUP_HOOK = nil; pcall(hook, name) end
+            return fn(...)
+        end end
         for k, f in pairs(reg) do if type(f) == "function" then reg[k] = wrap(k, f) end end
         setmetatable(reg, { __newindex = function(t, k, v)
             if type(v) == "function" then v = wrap(k, v) end

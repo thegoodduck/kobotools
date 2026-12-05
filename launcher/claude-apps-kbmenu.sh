@@ -66,7 +66,8 @@ while :; do
     [ "$KRC" -eq 0 ] || break
     [ -n "$APP" ] || break
     echo "launch $APP" >>"$LOG"
-    KT_APP="$APP" "$KODIR/koreader.sh"
+    # KT_LAUNCH_UP: when the app was picked (seconds since boot), so the app can tell how long it took to open
+    KT_LAUNCH_UP="$(cut -d' ' -f1 /proc/uptime 2>/dev/null)" KT_APP="$APP" "$KODIR/koreader.sh"
     RC=$?
     echo "koreader exit $RC" >>"$LOG"
     # 88: the user asked KOReader to power off / reboot; it's already on its way.
