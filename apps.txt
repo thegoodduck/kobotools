@@ -730,3 +730,4 @@ galaxies|Galaxies|Split the grid into regions that look the same turned around t
 ripple|Ripple Effect|Regions hold 1 to their size; equal numbers n need n squares between them. 6x6 to 8x8|Games|2026-12-05
 ecarte|Ecarte|The 32-card French duel: exchange or play, then take three of five tricks|Games|2026-12-05
 hasami|Hasami Shogi|The Japanese sandwich game: trap enemy pieces between two of yours|Games|2026-12-05
+sternhalma|Chinese Checkers|Race ten pegs across the star with steps and chains of jumps|Games|2026-12-05
