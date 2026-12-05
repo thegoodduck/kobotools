@@ -220,6 +220,12 @@ function S:seek(ms) return self:call("PUT", "/me/player/seek", { position_ms = m
 function S:devices() local c, t = self:call("GET", "/me/player/devices"); if not c then return nil, t end; return t and t.devices or {} end
 function S:transfer(id, play) return self:call("PUT", "/me/player", nil, { device_ids = { id }, play = play and true or false }) end
 function S:playlists() local c, t = self:call("GET", "/me/playlists", { limit = 50 }); if not c then return nil, t end; return t and t.items or {} end
+function S:playlistTracks(id)
+    local c, t = self:call("GET", "/playlists/" .. urlencode(id) .. "/tracks",
+        { limit = 100, fields = "items(track(name,uri,artists(name)))" })
+    if not c then return nil, t end
+    return t and t.items or {}
+end
 function S:liked() local c, t = self:call("GET", "/me/tracks", { limit = 50 }); if not c then return nil, t end; return t and t.items or {} end
 function S:search(q)
     local c, t = self:call("GET", "/search", { q = q, type = "track,album,playlist", limit = 15 })

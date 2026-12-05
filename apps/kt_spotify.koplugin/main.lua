@@ -130,19 +130,44 @@ _G.KT_APPS.spotify = function(on_close)
             K.choose("Play on…", names, function(i) act(function() return api:transfer(list[i].id, true) end) end)
         end)
     end
+    -- menus opened from the player; closed once something starts playing so the player shows
+    local menus = {}
+    local function closeMenus() for _, m in ipairs(menus) do UIManager:close(m) end menus = {} end
+    local function menu(o) menus[#menus + 1] = K.menu(o) end
+    local function playNow(fn) closeMenus(); act(fn) end
+
+    local function openPlaylist(p)
+        NetworkMgr:runWhenOnline(function()
+            local items = {
+                { text = "▶  Play", callback = function() playNow(function() return api:play({ context_uri = p.uri }) end) end },
+                { text = "⤮  Shuffle play", callback = function()
+                    playNow(function() api:shuffle(true); return api:play({ context_uri = p.uri }) end) end },
+            }
+            -- the track list is a bonus: Spotify refuses it for some playlists (e.g. its own mixes)
+            local list = p.id and api:playlistTracks(p.id) or nil
+            for i, it in ipairs(list or {}) do
+                local t = type(it) == "table" and it.track
+                if type(t) == "table" and t.uri then
+                    items[#items + 1] = { text = tostring(t.name) .. "  —  " .. artists(t), callback = function()
+                        playNow(function() return api:play({ context_uri = p.uri, offset = { position = i - 1 } }) end) end }
+                end
+            end
+            menu{ title = tostring(p.name), items = items }
+        end)
+    end
     local function pickPlaylist()
         NetworkMgr:runWhenOnline(function()
             local list, err = api:playlists()
             if not list then return K.info(err) end
             local items = {}
             for _, p in ipairs(list) do
-                if p and p.uri then
-                    items[#items + 1] = { text = p.name .. ((p.tracks and p.tracks.total) and ("  ·  " .. p.tracks.total) or ""),
-                        callback = function() act(function() return api:play({ context_uri = p.uri }) end) end }
+                if type(p) == "table" and p.uri then
+                    items[#items + 1] = { text = tostring(p.name) .. ((p.tracks and p.tracks.total) and ("  ·  " .. p.tracks.total) or ""),
+                        callback = function() openPlaylist(p) end }
                 end
             end
             if #items == 0 then return K.info("No playlists on this account.") end
-            K.menu{ title = "Playlists", items = items }
+            menu{ title = "Playlists", items = items }
         end)
     end
     local function pickLiked()
@@ -154,11 +179,11 @@ _G.KT_APPS.spotify = function(on_close)
             for i, s in ipairs(list) do
                 if s.track and s.track.uri then
                     items[#items + 1] = { text = s.track.name .. "  —  " .. artists(s.track), callback = function()
-                        act(function() return api:play({ uris = uris, offset = { position = i - 1 } }) end) end }
+                        playNow(function() return api:play({ uris = uris, offset = { position = i - 1 } }) end) end }
                 end
             end
             if #items == 0 then return K.info("No Liked Songs yet.") end
-            K.menu{ title = "Liked Songs", items = items }
+            menu{ title = "Liked Songs", items = items }
         end)
     end
 
@@ -175,23 +200,22 @@ _G.KT_APPS.spotify = function(on_close)
             for i, t in ipairs(tracks) do
                 if t and t.uri then
                     items[#items + 1] = { text = "♪ " .. tostring(t.name) .. "  —  " .. artists(t), callback = function()
-                        act(function() return api:play({ uris = uris, offset = { position = i - 1 } }) end) end }
+                        playNow(function() return api:play({ uris = uris, offset = { position = i - 1 } }) end) end }
                 end
             end
             for _, a in ipairs((r.albums and r.albums.items) or {}) do
                 if a and a.uri then
                     items[#items + 1] = { text = "◉ " .. tostring(a.name) .. "  —  " .. artists(a), callback = function()
-                        act(function() return api:play({ context_uri = a.uri }) end) end }
+                        playNow(function() return api:play({ context_uri = a.uri }) end) end }
                 end
             end
             for _, p in ipairs((r.playlists and r.playlists.items) or {}) do
                 if type(p) == "table" and p.uri then -- Spotify returns null entries here sometimes
-                    items[#items + 1] = { text = "≡ " .. tostring(p.name), callback = function()
-                        act(function() return api:play({ context_uri = p.uri }) end) end }
+                    items[#items + 1] = { text = "≡ " .. tostring(p.name), callback = function() openPlaylist(p) end }
                 end
             end
             if #items == 0 then return K.info("Nothing found for “" .. q .. "”.") end
-            K.menu{ title = "“" .. q .. "”  (♪ song  ◉ album  ≡ playlist)", items = items }
+            menu{ title = "“" .. q .. "”  (♪ song  ◉ album  ≡ playlist)", items = items }
         end)
     end
     local function askSearch()
