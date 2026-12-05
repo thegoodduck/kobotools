@@ -710,4 +710,5 @@ return {
     { name = "jigsawsudoku", label = "Jigsaw Sudoku", desc = "Sudoku with irregular regions: every row, column and outlined region holds each number once; 6×6 and 9×9", cat = "Games" },
     { name = "fortythieves", label = "Forty Thieves", desc = "Two-deck patience: ten columns built down in suit, eight foundations, one pass through the stock", cat = "Games" },
     { name = "canfield", label = "Canfield", desc = "Classic casino patience: a 13-card reserve, foundations from a random base rank, stock dealt by threes", cat = "Games" },
+    { name = "bellelucie", label = "La Belle Lucie", desc = "Fan patience: eighteen fans built down in suit onto foundations, two redeals and one merci draw", cat = "Games" },
 }
