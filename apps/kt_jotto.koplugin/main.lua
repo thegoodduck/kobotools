@@ -15,9 +15,18 @@ _G.KT_APPS.jotto = function(on_close)
         guesses, marks, over = {}, {}, false
     end
     local function common(a, b) local n = 0 for i = 1, #a do if b:find(a:sub(i, i), 1, true) then n = n + 1 end end return n end
-    local function status() G.set(over or string.format("%d guesses · tap letters to mark them (in / out / ?) · wins %d", #guesses, wins)) end
+    local function status() G.set(over or string.format("%d %s · tap letters to mark them (in / out / ?) · wins %d", #guesses, #guesses == 1 and "guess" or "guesses", wins)) end
     local function paint(bb, x, y, w, h)
-        local rh = 56
+        -- guess history: up to 10 rows, as big as the space above the alphabet allows
+        local rh = math.max(56, math.min(110, math.floor((h - 350) / math.max(6, math.min(10, #guesses)))))
+        local tw = math.floor(rh * 1.2)
+        local gx = x + math.floor((w - (5 * (tw + 8) + rh + 30)) / 2)
+        if #guesses == 0 then
+            K.drawText(bb, "Guess a 5-letter word (Guess… below).", 34, x, y + 120, w, 60, K.BLACK, true)
+            K.drawText(bb, "The circle shows how many of its letters", 30, x, y + 200, w, 50, K.DARK)
+            K.drawText(bb, "are in the secret word, anywhere.", 30, x, y + 250, w, 50, K.DARK)
+            K.drawText(bb, "Tap letters below to mark them: in → out → maybe.", 30, x, y + 330, w, 50, K.DARK)
+        end
         local start = math.max(1, #guesses - 9)
         for i = start, #guesses do
             local g = guesses[i]
@@ -25,11 +34,13 @@ _G.KT_APPS.jotto = function(on_close)
             for k = 1, 5 do
                 local ch = g[1]:sub(k, k)
                 local m = marks[ch]
-                K.rrect(bb, x + 40 + (k - 1) * 70, yy, 62, rh - 8, m == 1 and K.C.green or (m == 2 and K.C.lred or K.C.lblue), 10)
-                K.drawText(bb, ch:upper(), 30, x + 40 + (k - 1) * 70, yy, 62, rh - 8, m == 1 and K.WHITE or K.BLACK, true)
+                local tx = gx + (k - 1) * (tw + 8)
+                K.rrect(bb, tx, yy, tw, rh - 10, m == 1 and K.C.green or (m == 2 and K.LIGHT or (m == 3 and K.C.yellow or K.C.lblue)), 10)
+                K.drawText(bb, ch:upper(), math.floor(rh * 0.5), tx, yy, tw, rh - 10, m == 1 and K.WHITE or (m == 2 and K.GRAY or K.BLACK), true)
             end
-            K.circle(bb, x + 460, yy + rh / 2 - 4, 24, g[2] == 5 and K.C.green or K.C.navy)
-            K.drawText(bb, tostring(g[2]), 28, x + 436, yy - 4, 48, rh, K.WHITE, true)
+            local cx = gx + 5 * (tw + 8) + 22 + rh / 2
+            K.circle(bb, cx, yy + (rh - 10) / 2, math.floor(rh * 0.42), g[2] == 5 and K.C.green or K.C.navy)
+            K.drawText(bb, tostring(g[2]), math.floor(rh * 0.45), cx - rh / 2, yy, rh, rh - 10, K.WHITE, true)
         end
         -- alphabet board
         local ay = y + h - 330
