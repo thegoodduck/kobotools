@@ -792,3 +792,4 @@ climb|Dice Climb|Push-your-luck dice race: pair four dice, climb the columns and
 bots|Park the Bot|Sliding puzzle: robots slide until they bump into each other; park the red one in the centre. Generated levels|Games|2026-12-06
 pushfive|Push Five|Take an edge cube, push it back in from another end: five of your marks in a line wins. AI or 2 players|Games|2026-12-06
 sukoro|Sukoro|Logic puzzle: pick the number squares; each counts its numbered neighbours, equal numbers never touch|Games|2026-12-06
+penguin|Penguin|Skill patience: the beak sets the foundations, suits wrap round, runs move together, seven flipper cells|Games|2026-12-06
