@@ -675,34 +675,55 @@ return function(on_close)
         NetworkMgr:runWhenOnline(function()
             local r, err = api:search(q)
             if not r then return K.info(err) end
-            local items, uris = {}, {}
-            local tracks = (r.tracks and r.tracks.items) or {}
-            for _, t in ipairs(tracks) do if t and t.uri then uris[#uris + 1] = t.uri end end
-            for i, t in ipairs(tracks) do
-                if t and t.uri then
+            local tracks = {}
+            for _, t in ipairs((r.tracks and r.tracks.items) or {}) do if type(t) == "table" and t.uri then tracks[#tracks + 1] = t end end
+            local moreSongs = r.tracks and (r.tracks.next ~= nil and r.tracks.next ~= false) or false
+            local m
+            local function build()
+                local items, uris = {}, {}
+                for _, t in ipairs(tracks) do uris[#uris + 1] = t.uri end
+                for i, t in ipairs(tracks) do
                     items[#items + 1] = { text = "♪ " .. tostring(t.name) .. "  —  " .. artists(t), hold_callback = queueHold(t), callback = function()
                         playNow(function() return api:play({ uris = uris, offset = { position = i - 1 } }) end) end }
                 end
-            end
-            for n, ar in ipairs((r.artists and r.artists.items) or {}) do
-                if n > 5 then break end
-                if type(ar) == "table" and ar.uri then
-                    items[#items + 1] = { text = "◆ " .. tostring(ar.name) .. "  (artist)", callback = function() openArtist(ar) end }
+                if moreSongs and #tracks < 50 then
+                    items[#items + 1] = { text = "♪  More songs…  (" .. #tracks .. " so far)", callback = function()
+                        NetworkMgr:runWhenOnline(function()
+                            local first = #tracks + 1
+                            local r2, e = api:search(q, "track", #tracks)
+                            if not r2 then return K.info(tostring(e)) end
+                            local got = 0
+                            for _, t in ipairs((r2.tracks and r2.tracks.items) or {}) do
+                                if type(t) == "table" and t.uri then tracks[#tracks + 1] = t; got = got + 1 end
+                            end
+                            moreSongs = got > 0 and r2.tracks.next ~= nil and r2.tracks.next ~= false
+                            if m then m:switchItemTable(nil, build(), math.min(first, #tracks)) end
+                        end)
+                    end }
                 end
-            end
-            for _, a in ipairs((r.albums and r.albums.items) or {}) do
-                if type(a) == "table" and a.uri then
-                    items[#items + 1] = { text = "◉ " .. tostring(a.name) .. "  —  " .. artists(a), callback = function() openAlbum(a) end,
-                        hold_callback = function() playNow(function() return api:play({ context_uri = a.uri }) end) end }
+                for n, ar in ipairs((r.artists and r.artists.items) or {}) do
+                    if n > 5 then break end
+                    if type(ar) == "table" and ar.uri then
+                        items[#items + 1] = { text = "◆ " .. tostring(ar.name) .. "  (artist)", callback = function() openArtist(ar) end }
+                    end
                 end
-            end
-            for _, p in ipairs((r.playlists and r.playlists.items) or {}) do
-                if type(p) == "table" and p.uri then -- Spotify returns null entries here sometimes
-                    items[#items + 1] = { text = "≡ " .. tostring(p.name), callback = function() openPlaylist(p) end }
+                for _, a in ipairs((r.albums and r.albums.items) or {}) do
+                    if type(a) == "table" and a.uri then
+                        items[#items + 1] = { text = "◉ " .. tostring(a.name) .. "  —  " .. artists(a), callback = function() openAlbum(a) end,
+                            hold_callback = function() playNow(function() return api:play({ context_uri = a.uri }) end) end }
+                    end
                 end
+                for _, p in ipairs((r.playlists and r.playlists.items) or {}) do
+                    if type(p) == "table" and p.uri then -- Spotify returns null entries here sometimes
+                        items[#items + 1] = { text = "≡ " .. tostring(p.name), callback = function() openPlaylist(p) end }
+                    end
+                end
+                return items
             end
+            local items = build()
             if #items == 0 then return K.info("Nothing found for “" .. q .. "”.") end
             menu{ title = "“" .. q .. "” · hold a ♪ song to queue it", items = items }
+            m = menus[#menus]
         end)
     end
     local function askSearch()

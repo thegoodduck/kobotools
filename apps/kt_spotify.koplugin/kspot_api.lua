@@ -307,8 +307,9 @@ function S:artistAlbums(id)
     if not c then return nil, t end
     return t and t.items or {}
 end
-function S:search(q)
-    local c, t = self:call("GET", "/search", { q = q, type = "track,artist,album,playlist", limit = 10 })
+-- Spotify returns at most 10 of each kind per request since 2026; page with offset
+function S:search(q, types, offset)
+    local c, t = self:call("GET", "/search", { q = q, type = types or "track,artist,album,playlist", limit = 10, offset = offset or 0 })
     if not c then return nil, t end
     return t or {}
 end
