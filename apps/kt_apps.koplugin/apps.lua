@@ -753,4 +753,5 @@ return {
     { name = "slant", label = "Slant", desc = "Logic puzzle: a diagonal in every square, numbered corners touch that many lines, no loops", cat = "Games" },
     { name = "tapa", label = "Tapa", desc = "Logic puzzle: shade squares so clues list the shaded runs around them, one joined wall, no 2x2", cat = "Games" },
     { name = "heyawake", label = "Heyawake", desc = "Logic puzzle: shade squares to match room numbers; shaded never touch, white stays joined, short white lines", cat = "Games" },
+    { name = "lits", label = "LITS", desc = "Logic puzzle: shade an L, I, T or S in every region; all joined, no 2x2, same shapes never touch", cat = "Games" },
 }
