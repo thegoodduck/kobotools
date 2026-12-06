@@ -262,6 +262,17 @@ An empty pile stays empty.
 When you are stuck, Redeal: the piles are gathered up in order, from the first to the last, and dealt out again in fours without shuffling. You may redeal as often as it changes something.
 
 Tap a pile to pick up its top card, then tap where it should go; tap the same pile again (or the foundations) to send it home. Home ▲ sends every card that can go. You win when all 52 cards are home.]],
+    pinochle = [[Two-handed pinochle, first to 1000. The deck has 48 cards: A 10 K Q J 9, two of each in every suit. They rank A (high), 10, K, Q, J, 9.
+
+Each player gets 12 cards; the next card is turned up for trumps and sits under the stock. A 9 of trumps turned up gives the dealer 10.
+
+While the stock lasts you may play any card. The higher card of the suit led wins, or any trump beats a plain suit; of two identical cards the first played wins. The winner may then lay down one meld (Meld…, or tap the table to skip), and both draw a card, winner first.
+
+Melds: run A 10 K Q J of trumps 150 · royal marriage K Q of trumps 40 · marriage K Q of another suit 20 · pinochle Q♠ J♦ 40 · dix (9 of trumps) 10 · aces around (one of each suit) 100, kings 80, queens 60, jacks 40. Each meld needs a new card from your hand; a melded card may be used again only in a meld of another kind. Melded cards stay on the table and can still be played. Instead of melding, you may swap the dix for the turn-up for 10.
+
+When the stock runs out, the melds go back to the hands. For the last 12 tricks you must follow suit and win the trick if you can; if you can't follow, you must trump if you can.
+
+Counters: each A, 10 and K taken is worth 10, and the last trick 10 more (250 in a hand).]],
     spades = "You and North (across the table) play against West and East. Each hand all 52 cards are dealt and everyone bids how many tricks they will take; your bid and North's add up to your team's contract.\n\nFollow the suit that was led if you can; otherwise play any card. Spades are trumps: the highest spade wins the trick, else the highest card of the suit led. Spades can't be led until one has been played (unless you hold nothing else).\n\nMake the contract: 10 points per trick bid, +1 per extra trick (a 'bag'). Fall short: minus 10 per trick bid. Every 10 bags cost 100 points. Nil: bid to take no tricks at all, +100 if you manage it, -100 if not.\n\nFirst team to 500 wins (a team down at -200 loses).",
     euchre = "You and North (across the table) play against West and East with 24 cards (9 to ace). Everyone gets five cards and one is turned up.\n\nMaking trump: in turn, each player may order the turned-up card's suit as trump (the dealer then picks that card up and discards one) or pass. If all four pass, the card is turned down and each may name another suit, or pass; if it comes back to the dealer, the dealer must name one.\n\nTrumps, highest first: the jack of trump (right bower), the other jack of the same colour (left bower, which counts as trump), then A K Q 10 9. Follow the suit led if you can; the highest trump wins, else the highest card of the suit led.\n\nThe side that made trump scores 1 for taking 3 or 4 tricks and 2 for all five. If it takes fewer than 3 it is euchred and the other side scores 2. First to 10 wins.\n\nGoing alone: whoever makes trump may play without their partner (who sits the hand out). Taking all five tricks alone scores 4.",
     hangman = "Guess the hidden word one letter at a time. Each wrong letter adds a part to the drawing; finish the word before the drawing is complete.",
