@@ -239,11 +239,33 @@ function S:allPlaylists()
     until #list == 0 or #all >= (total or 0) or #all >= 500
     return all
 end
+-- a playlist's songs (first 100). Since 2026 the path is /items and each entry holds "item";
+-- Spotify only lists them for playlists you own or share (403 otherwise).
 function S:playlistTracks(id)
-    local c, t = self:call("GET", "/playlists/" .. urlencode(id) .. "/tracks",
-        { limit = 100, fields = "items(track(name,uri,artists(name)))" })
-    if not c then return nil, t end
-    return t and t.items or {}
+    local out = {}
+    for page = 0, 1 do
+        local c, t, code = self:call("GET", "/playlists/" .. urlencode(id) .. "/items",
+            { limit = 50, offset = page * 50, fields = "total,items(item(name,uri,artists(name)),track(name,uri,artists(name)))" })
+        if not c and code == 404 and page == 0 then
+            c, t, code = self:call("GET", "/playlists/" .. urlencode(id) .. "/tracks",
+                { limit = 100, fields = "items(track(name,uri,artists(name)))" })
+            if c then return t and t.items or {} end
+        end
+        if not c then
+            if page > 0 then break end
+            if code == 403 then return nil, "Spotify only lists the songs of playlists you made or share. ▶ Play still works." end
+            return nil, t
+        end
+        local items = type(t) == "table" and t.items or {}
+        for _, e in ipairs(items) do
+            if type(e) == "table" then
+                local tr = type(e.item) == "table" and e.item or e.track
+                out[#out + 1] = { track = tr }
+            else out[#out + 1] = { track = false } end
+        end
+        if #items < 50 or #out >= (tonumber(t.total) or 0) then break end
+    end
+    return out
 end
 -- one page of Liked Songs; also returns the total so the list can offer "more"
 function S:liked(offset)
@@ -256,10 +278,28 @@ function S:albumTracks(id)
     if not c then return nil, t end
     return t and t.items or {}
 end
-function S:artistTop(id)
+-- an artist's popular songs. Spotify removed top-tracks for small apps in 2026: then search for
+-- songs by that artist instead (search returns the best-known first).
+function S:artistTop(id, name)
     local c, t = self:call("GET", "/artists/" .. urlencode(id) .. "/top-tracks", { market = "from_token" })
-    if not c then return nil, t end
-    return t and t.tracks or {}
+    if c then return t and t.tracks or {} end
+    if not name then return nil, t end
+    local out, seen = {}, {}
+    for page = 0, 1 do
+        local c2, r = self:call("GET", "/search", { q = 'artist:"' .. tostring(name) .. '"', type = "track", limit = 10, offset = page * 10 })
+        if not c2 then if page == 0 then return nil, r end break end
+        local got = type(r) == "table" and r.tracks and r.tracks.items or {}
+        for _, tr in ipairs(got) do
+            local mine = false
+            for _, a in ipairs(type(tr) == "table" and tr.artists or {}) do if a.id == id then mine = true end end
+            if mine and tr.uri and not seen[tostring(tr.name):lower()] then
+                seen[tostring(tr.name):lower()] = true
+                out[#out + 1] = tr
+            end
+        end
+        if #got < 10 then break end
+    end
+    return out
 end
 -- an artist's albums and singles, newest first
 function S:artistAlbums(id)
@@ -268,21 +308,26 @@ function S:artistAlbums(id)
     return t and t.items or {}
 end
 function S:search(q)
-    local c, t = self:call("GET", "/search", { q = q, type = "track,artist,album,playlist", limit = 15 })
+    local c, t = self:call("GET", "/search", { q = q, type = "track,artist,album,playlist", limit = 10 })
     if not c then return nil, t end
     return t or {}
 end
 -- Liked Songs: is this track saved, save / remove it. Older logins lack user-library-modify (403).
-function S:isSaved(id)
-    local c, t = self:call("GET", "/me/tracks/contains", { ids = id })
+-- Since 2026 saving goes through /me/library with URIs; older servers still know /me/tracks.
+function S:inLibrary(kind, id)
+    local c, t, code = self:call("GET", "/me/library/contains", { uris = "spotify:" .. kind .. ":" .. id })
+    if not c and (code == 404 or code == 410) then c, t = self:call("GET", "/me/" .. kind .. "s/contains", { ids = id }) end
     if not c then return nil, t end
     return type(t) == "table" and t[1] == true
 end
-function S:save(id, on)
-    local c, t, code = self:call(on and "PUT" or "DELETE", "/me/tracks", { ids = id })
-    if not c and code == 403 then return nil, "Saving songs needs a new permission: log out of Spotify (⋯ menu) and log in again once." end
+function S:setLibrary(kind, id, on)
+    local c, t, code = self:call(on and "PUT" or "DELETE", "/me/library", { uris = "spotify:" .. kind .. ":" .. id })
+    if not c and (code == 404 or code == 410) then c, t, code = self:call(on and "PUT" or "DELETE", "/me/" .. kind .. "s", { ids = id }) end
+    if not c and code == 403 then return nil, "Saving needs a new permission: log out of Spotify (⋯ menu) and log in again once." end
     return c, t
 end
+function S:isSaved(id) return self:inLibrary("track", id) end
+function S:save(id, on) return self:setLibrary("track", id, on) end
 -- saved albums, 50 at a time, with the total
 function S:savedAlbums(offset)
     local c, t = self:call("GET", "/me/albums", { limit = 50, offset = offset or 0 })
@@ -298,8 +343,8 @@ function S:recent()
 end
 -- add one song to a playlist. Older logins lack the playlist-modify scopes (403).
 function S:addToPlaylist(pid, uri)
-    local c, t, code = self:call("POST", "/playlists/" .. pid .. "/tracks", nil, { uris = { uri } })
-    if not c and (code == 404 or code == 410) then c, t, code = self:call("POST", "/playlists/" .. pid .. "/items", nil, { uris = { uri } }) end
+    local c, t, code = self:call("POST", "/playlists/" .. pid .. "/items", nil, { uris = { uri } })
+    if not c and (code == 404 or code == 410) then c, t, code = self:call("POST", "/playlists/" .. pid .. "/tracks", nil, { uris = { uri } }) end
     if not c and code == 403 then return nil, "Adding to playlists needs a new permission: log out of Spotify (⋯ menu) and log in again once." end
     return c, t
 end
@@ -329,16 +374,8 @@ function S:top(kind, range)
     return t and t.items or {}
 end
 -- saved albums: is this one in the library, save / remove it
-function S:albumSaved(id)
-    local c, t = self:call("GET", "/me/albums/contains", { ids = id })
-    if not c then return nil, t end
-    return type(t) == "table" and t[1] == true
-end
-function S:saveAlbum(id, on)
-    local c, t, code = self:call(on and "PUT" or "DELETE", "/me/albums", { ids = id })
-    if not c and code == 403 then return nil, "Saving albums needs a new permission: log out of Spotify (⋯ menu) and log in again once." end
-    return c, t
-end
+function S:albumSaved(id) return self:inLibrary("album", id) end
+function S:saveAlbum(id, on) return self:setLibrary("album", id, on) end
 function S:me() local c, t = self:call("GET", "/me"); if not c then return nil, t end; return t end
 
 return A

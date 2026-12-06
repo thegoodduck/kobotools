@@ -284,6 +284,11 @@ return function(on_close)
         end
     end
 
+    -- song count of a playlist: "items" since 2026, "tracks" before
+    local function plCount(p)
+        local box = type(p.items) == "table" and p.items or (type(p.tracks) == "table" and p.tracks)
+        return box and tonumber(box.total) or nil
+    end
     local function openPlaylist(p)
         NetworkMgr:runWhenOnline(function()
             local items = {
@@ -292,7 +297,9 @@ return function(on_close)
                     playNow(function() api:shuffle(true); return api:play({ context_uri = p.uri }) end) end },
             }
             -- the track list is a bonus: Spotify refuses it for some playlists (e.g. its own mixes)
-            local list = p.id and api:playlistTracks(p.id) or nil
+            local list, why = nil, nil
+            if p.id then list, why = api:playlistTracks(p.id) end
+            if not list and why then items[#items + 1] = { text = "ⓘ  " .. tostring(why), callback = function() K.info(tostring(why), 6) end } end
             for i, it in ipairs(list or {}) do
                 local t = type(it) == "table" and it.track
                 if type(t) == "table" and t.uri then
@@ -322,7 +329,7 @@ return function(on_close)
             local function build()
                 local items = {}
                 for _, p in ipairs(lists) do
-                    items[#items + 1] = { text = tostring(p.name) .. ((p.tracks and p.tracks.total) and ("  ·  " .. p.tracks.total) or ""),
+                    items[#items + 1] = { text = tostring(p.name) .. (plCount(p) and ("  ·  " .. plCount(p)) or ""),
                         callback = function() openPlaylist(p) end,
                         hold_callback = function() playNow(function() return api:play({ context_uri = p.uri }) end) end }
                 end
@@ -523,7 +530,7 @@ return function(on_close)
                     end)
                 end }
             end
-            local top = ar.id and api:artistTop(ar.id) or {}
+            local top = ar.id and api:artistTop(ar.id, ar.name) or {}
             local uris = {}
             for _, t in ipairs(top) do if type(t) == "table" and t.uri then uris[#uris + 1] = t.uri end end
             local i = 0
