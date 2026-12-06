@@ -89,18 +89,6 @@ A tie carries the prize over: the next prize is worth both together.
 After 13 rounds the higher total wins (91 points are in play). The bar at the top shows which cards the computer still has. Spend your high cards wisely: a K wins once and only once.
 
 Level… sets how cleverly the computer bids; on Hard it also bluffs.]],
-    castle = [[An open solitaire: every card is visible from the start, so careful planning wins most deals.
-
-Beleaguered Castle: the four aces start on the foundations and the other 48 cards are dealt into eight rows of six. Streets and Alleys (choose it with New…) deals all 52 cards, aces included.
-
-Only the last card of each row (on the right) can move. It may go:
-• home to its foundation, which builds up by suit from ace to king;
-• onto the end of another row whose last card is one rank higher, in any suit (a 7♦ on an 8♠);
-• into an empty row (any card).
-
-Tap a row to pick up its last card, then tap the row it should go to. Tap the same row again, or the foundations, to send it home. Home ▲ sends every card that can go.
-
-Undo takes back moves. You win when all 52 cards are home.]],
     abc = [[Place the letters (A to C, A to D or A to E, depending on the size) so that every row and every column holds each letter exactly once. The other squares in each row and column stay empty.
 
 A letter outside the grid is the first letter you meet looking in from that side, skipping empty squares. It turns green once that row or column shows it, and red if a different letter comes first.
