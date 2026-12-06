@@ -762,4 +762,5 @@ return {
     { name = "signpost", label = "Signpost", desc = "Logic puzzle: link every square into one numbered path, each next square along the arrow", cat = "Games" },
     { name = "whist", label = "Whist", desc = "Classic partnership trick-taking: you and North against East and West, trumps from the last card, game to 5", cat = "Games" },
     { name = "ninuki", label = "Ninuki", desc = "Five in a row with captures: flank two stones to take them, five pairs also win (Pente's ancestor)", cat = "Games" },
+    { name = "palace", label = "Palace", desc = "Shedding card game: hand, face-up and blind cards; 2 resets, 10 burns, don't be the last one holding cards", cat = "Games" },
 }
