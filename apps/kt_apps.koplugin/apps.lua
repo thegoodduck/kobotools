@@ -767,4 +767,5 @@ return {
     { name = "castle", label = "Beleaguered Castle", desc = "Open solitaire with eight rows, built down in any suit; Streets and Alleys variant too", cat = "Games" },
     { name = "abc", label = "Easy as ABC", desc = "Logic puzzle: each letter once per row and column, edge letters show which comes first", cat = "Games" },
     { name = "tracks", label = "Train Tracks", desc = "Lay one railway from entrance to exit; row and column numbers count the track squares", cat = "Games" },
+    { name = "yajilin", label = "Yajilin", desc = "Shade squares and draw one loop through the rest; arrow clues count the shaded squares", cat = "Games" },
 }
