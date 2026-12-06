@@ -1,0 +1,497 @@
+# word|clue — lowercase words of 3 to 9 letters, one per line. Written for kobotools.
+able|Capable of doing something
+acorn|Oak tree's nut
+actor|Stage or screen performer
+adult|Fully grown person
+agent|Spy, or someone who acts for another
+alarm|Clock that wakes you
+album|Collection of songs or photos
+alien|Being from another planet
+alley|Narrow lane between buildings
+amber|Fossil resin, or a traffic light colour
+angel|Winged heavenly being
+angle|Corner measured in degrees
+ankle|Joint between the foot and the leg
+apple|Fruit of Newton's falling story
+apron|Cook's protective garment
+arena|Stadium for sport or shows
+arrow|Archer's missile
+atlas|Book of maps
+attic|Room under the roof
+award|Prize or trophy
+bacon|Breakfast strips from a pig
+badge|Pin worn to show membership
+bagel|Ring-shaped bread roll
+baker|Person who makes bread
+ballet|Dance on the tips of the toes
+bamboo|Giant grass a panda eats
+banana|Long yellow fruit
+banjo|Round-bodied string instrument
+barn|Farm building for hay or animals
+basket|Woven container
+beach|Sandy shore
+beard|Hair on a man's chin
+beaver|Dam-building rodent
+bell|It rings in a tower
+bench|Long seat in a park
+berry|Small juicy fruit
+bicycle|Two-wheeler with pedals
+birch|Tree with white peeling bark
+bishop|Chess piece that moves diagonally
+blade|Sharp edge of a knife
+blanket|Warm bed covering
+blizzard|Severe snowstorm
+bloom|Flower, or to flower
+boat|Small vessel on the water
+bone|Part of a skeleton
+bonus|Extra reward
+border|Line between two countries
+bottle|Glass container for drinks
+bounce|What a ball does on the floor
+branch|Limb of a tree
+brave|Showing courage
+bread|Loaf from the baker
+breeze|Gentle wind
+brick|Building block of baked clay
+bridge|It crosses a river
+brush|Painter's tool
+bubble|Soap sphere full of air
+bucket|Pail for water
+budget|Plan for spending money
+buffalo|Large wild ox
+butter|Spread made from cream
+button|Small disc that fastens a shirt
+cabin|Small wooden house
+cable|Thick wire or rope
+cactus|Prickly desert plant
+camel|Desert animal with a hump
+camera|Device that takes photos
+canal|Man-made waterway
+candle|Wax stick with a wick
+canoe|Light boat paddled by hand
+canyon|Deep valley cut by a river
+captain|Leader of a ship or team
+carpet|Floor covering
+carrot|Orange root vegetable
+castle|Fortified home of a king
+cattle|Cows and bulls
+cave|Hollow in a hillside
+cellar|Room below ground level
+cello|Large instrument played between the knees
+chair|Seat with a back
+chalk|Writing stick for a blackboard
+cheese|Food made from curdled milk
+cherry|Small red stone fruit
+chess|Game of kings and pawns
+chimney|Smoke goes up it
+choir|Group of singers
+circle|Round shape
+circus|Show with clowns and acrobats
+cliff|Steep rock face
+climate|Long-term weather pattern
+clock|It tells the time
+cloud|White mass in the sky
+clover|Plant with three leaves, sometimes four
+coast|Where the land meets the sea
+cobra|Hooded snake
+coconut|Hairy tropical nut
+coffee|Morning drink from roasted beans
+comet|Icy body with a glowing tail
+compass|It points north
+copper|Reddish metal used in wires
+coral|Reef builder of warm seas
+cotton|Soft fibre from a plant
+cousin|Child of your aunt or uncle
+crab|Shellfish that walks sideways
+crane|Tall bird, or a building-site lifter
+crayon|Colouring stick of wax
+cricket|Chirping insect, or bat-and-ball game
+crown|Royal headgear
+crystal|Clear mineral with flat faces
+cupboard|Cabinet with shelves
+curtain|Window drape
+cushion|Soft pillow for a chair
+dairy|Milk products
+daisy|Small white flower with a yellow centre
+dance|Move to music
+decade|Ten years
+desert|Dry, sandy region
+diamond|Hardest gem
+diary|Daily journal
+dinner|Evening meal
+doctor|Person who treats the sick
+dolphin|Clever sea mammal
+donkey|Long-eared beast of burden
+dragon|Fire-breathing beast of legend
+drawer|Sliding box in a desk
+dream|What you see while asleep
+drum|Instrument you beat
+duck|Quacking water bird
+eagle|Large bird of prey
+earth|Our planet
+easel|Stand for a painter's canvas
+echo|Sound bouncing back
+eclipse|When the moon hides the sun
+elbow|Joint in the middle of the arm
+emerald|Green gem
+empire|Lands ruled by an emperor
+engine|Machine that makes a car go
+equator|Imaginary line around the middle of the earth
+eraser|It rubs out pencil marks
+estate|Large area of land with a house
+fabric|Cloth
+falcon|Fast hunting bird
+farmer|Person who works the land
+feather|Bird's covering
+fence|Barrier around a garden
+fiddle|Violin, informally
+finger|One of five on a hand
+fire|Flames
+flag|National banner
+flame|Tongue of fire
+flute|Woodwind instrument held sideways
+forest|Large area of trees
+fossil|Ancient remains in rock
+fountain|Water feature in a square
+fox|Cunning red animal
+frog|Leaping amphibian
+frost|Ice crystals on a cold morning
+galaxy|Huge system of stars
+garden|Place to grow flowers
+garlic|Pungent bulb used in cooking
+gentle|Kind and mild
+giant|Huge person of fairy tales
+ginger|Spicy root
+giraffe|Tallest animal
+glacier|River of ice
+globe|Round map of the world
+glove|Hand covering
+goat|Bearded farm animal
+gold|Precious yellow metal
+gorilla|Largest ape
+grape|Fruit that becomes wine
+gravity|Force that keeps us on the ground
+guitar|Six-stringed instrument
+hammer|Tool for nails
+harbour|Sheltered port for ships
+harp|Instrument with many strings plucked by hand
+harvest|Gathering of crops
+hazel|Nut tree, or a light brown colour
+heart|Organ that pumps blood
+hedge|Row of bushes
+helmet|Protective hat
+herb|Plant used for flavour, like basil
+hero|Brave person who saves the day
+hill|Small mountain
+honey|Sweet food made by bees
+horizon|Where the earth seems to meet the sky
+horse|Animal you can ride
+hotel|Place to stay on holiday
+iceberg|Floating mountain of ice
+idea|Thought or plan
+igloo|Snow house
+island|Land surrounded by water
+ivory|Elephant tusk material
+jacket|Short coat
+jaguar|Spotted big cat of the Americas
+jelly|Wobbly dessert
+jewel|Precious stone
+journey|Long trip
+judge|Person who decides a court case
+juice|Drink squeezed from fruit
+jungle|Tropical forest
+kettle|It boils water for tea
+kitchen|Room where food is cooked
+kite|Toy flown on a string
+knight|Armoured horseman, or chess piece
+koala|Australian animal that eats eucalyptus
+ladder|Steps you can carry
+lake|Body of fresh water
+lamp|Source of light on a desk
+lantern|Portable light in a case
+laptop|Portable computer
+lemon|Sour yellow fruit
+leopard|Spotted big cat
+letter|Note sent by post
+library|Place to borrow books
+lily|Flower of Easter
+lion|King of the jungle
+lizard|Small scaly reptile
+lobster|Shellfish with big claws
+locket|Pendant that opens
+magnet|It attracts iron
+mango|Sweet tropical fruit
+maple|Tree on Canada's flag
+marble|Stone for statues, or a glass ball
+market|Place with stalls for shopping
+meadow|Grassy field
+melon|Large juicy fruit
+mirror|It reflects your image
+monkey|Primate that swings in trees
+moon|It orbits the earth
+mosaic|Picture made of small tiles
+mountain|Very high hill
+museum|Building of exhibits
+music|Art of sound
+needle|Sewing tool with an eye
+nest|Bird's home
+noodle|Long strip of pasta
+north|Direction a compass points
+nurse|Hospital carer
+oasis|Green spot in the desert
+ocean|Vast body of salt water
+octopus|Eight-armed sea creature
+olive|Small fruit pressed for oil
+onion|Bulb that can make you cry
+orange|Citrus fruit, or its colour
+orbit|Path around a planet
+orchard|Field of fruit trees
+ostrich|Largest bird
+otter|Playful river mammal
+owl|Wise-looking night bird
+oyster|Shellfish that can hold a pearl
+paddle|Oar for a canoe
+palace|Royal residence
+panda|Black-and-white bear
+paper|Sheet to write on
+parrot|Talking bird
+pasta|Spaghetti, for example
+peach|Fuzzy stone fruit
+peanut|Nut that grows underground
+pearl|Gem from an oyster
+pencil|Writing tool with lead
+penguin|Flightless bird of the Antarctic
+pepper|Hot vegetable, or a spice
+piano|Instrument with black and white keys
+picnic|Meal eaten outdoors
+pillow|Head rest in bed
+pilot|Person who flies a plane
+pirate|Sea robber
+planet|Mars or Venus
+plum|Purple stone fruit
+pocket|Pouch in trousers
+poem|Verse
+potato|Vegetable for chips and mash
+pottery|Clay pots and dishes
+prince|King's son
+puzzle|Brain teaser
+pyramid|Ancient Egyptian tomb
+quartz|Common crystal mineral
+queen|King's wife, or a chess piece
+quiet|Not noisy
+quilt|Patchwork bed cover
+rabbit|Long-eared burrowing animal
+radio|Device you tune to a station
+rain|Water from the clouds
+rainbow|Arc of colours in the sky
+raven|Large black bird
+recipe|Cooking instructions
+reindeer|Animal that pulls Santa's sleigh
+ribbon|Strip of fabric for a bow
+river|Flowing body of water
+robot|Machine that acts like a person
+rocket|It flies to space
+rose|Thorny flower
+ruby|Red gem
+saddle|Seat on a horse
+sailor|Person who works on a ship
+salad|Dish of mixed leaves
+salmon|Pink fish that swims upstream
+sand|Grains on a beach
+saturn|Ringed planet
+scarf|Neck warmer
+school|Place of lessons
+scissors|Cutting tool with two blades
+season|Spring or autumn
+seed|Plant starts from it
+shadow|Dark shape cast by light
+shark|Fierce fish with a fin
+sheep|Woolly farm animal
+shell|Hard outer covering
+shield|Knight's protection
+shovel|Tool for digging
+silver|Precious grey metal
+sister|Female sibling
+skate|Glide on ice
+sketch|Rough drawing
+sledge|Sled for snow
+slipper|Soft indoor shoe
+snail|Slow creature with a shell
+snow|White winter flakes
+soap|You wash with it
+sock|It goes on a foot
+sofa|Couch
+spider|Eight-legged web spinner
+spoon|Utensil for soup
+squirrel|Bushy-tailed nut gatherer
+stable|Home for horses, or steady
+stamp|Sticker on a letter
+statue|Carved or cast figure
+storm|Bad weather with wind and rain
+story|Tale
+stream|Small river
+sugar|Sweet white crystals
+summer|Warmest season
+sunset|End of the day in the west
+swan|Graceful white water bird
+sweater|Knitted top
+table|Furniture with legs and a flat top
+tailor|Maker of suits
+teacher|Classroom leader
+temple|Place of worship
+tennis|Racket sport
+thunder|Sound after lightning
+ticket|Pass to a show or train
+tiger|Striped big cat
+toast|Browned bread
+tomato|Red fruit used as a vegetable
+tongue|Organ for tasting
+tooth|One in your mouth for biting
+torch|Hand-held light
+tortoise|Slow land reptile with a shell
+tower|Tall narrow building
+tractor|Farm vehicle
+train|It runs on rails
+treasure|Pirate's buried chest
+tree|Oak or pine
+trumpet|Brass instrument
+tulip|Spring flower from Holland
+tunnel|Passage under the ground
+turtle|Reptile with a shell
+umbrella|It keeps the rain off
+uncle|Parent's brother
+unicorn|Horse of legend with one horn
+valley|Low land between hills
+vanilla|Flavour from an orchid pod
+velvet|Soft, smooth fabric
+violin|Bowed string instrument
+volcano|Mountain that erupts
+wagon|Four-wheeled cart
+walnut|Wrinkled nut
+walrus|Tusked sea mammal
+wander|Roam
+water|H2O
+whale|Largest sea mammal
+wheat|Grain for flour
+wheel|It turns on an axle
+whistle|Referee's signal
+window|Glass opening in a wall
+winter|Coldest season
+wizard|Wand-waving magician
+wolf|Wild dog that howls
+yacht|Sailing boat for pleasure
+yogurt|Thick fermented milk
+zebra|Striped horse of Africa
+zero|Nothing, as a number
+ant|Tiny insect in a colony
+ape|Large primate
+arm|Limb with a hand
+art|Paintings and sculpture
+bat|Flying mammal
+bee|Honey maker
+cat|Pet that purrs
+cow|Animal that gives milk
+dog|Man's best friend
+egg|What a hen lays
+elk|Large deer
+emu|Australian flightless bird
+fig|Sweet fruit of the Mediterranean
+gem|Precious stone
+hat|Head covering
+ice|Frozen water
+ink|Liquid in a pen
+jam|Fruit spread
+key|It opens a lock
+kiwi|Fuzzy green fruit, or a New Zealand bird
+lamb|Young sheep
+map|Plan of an area
+mud|Wet earth
+nut|Hard-shelled seed
+oak|Tree that grows from an acorn
+oar|Rowing pole
+pea|Small green vegetable in a pod
+pig|Farm animal that oinks
+rat|Long-tailed rodent
+sea|Large body of salt water
+sky|It's blue on a sunny day
+sun|Star at the centre of our solar system
+tea|Drink brewed from leaves
+toe|Digit on the foot
+van|Delivery vehicle
+web|Spider's trap
+yak|Long-haired ox of Tibet
+zoo|Park of wild animals
+area|Size of a surface
+aunt|Parent's sister
+bake|Cook in an oven
+cake|Birthday dessert
+corn|Maize
+dice|Cubes for games
+door|Entrance to a room
+dove|Bird of peace
+east|Where the sun rises
+farm|Place with fields and animals
+fish|It swims with fins
+gate|Entrance in a fence
+hare|Fast long-eared animal
+iron|Metal, or tool for clothes
+kiln|Oven for pottery
+lion|Big cat with a mane
+mask|Face covering
+milk|White drink from a cow
+nail|Hammered metal pin
+note|Short written message
+pear|Fruit narrower at the top
+pine|Evergreen tree with needles
+rice|Grain eaten in Asia
+rope|Thick cord
+salt|Seasoning from the sea
+seal|Sea mammal that barks
+ship|Large vessel at sea
+silk|Fabric from worms
+soup|Liquid meal in a bowl
+star|It twinkles at night
+swim|Move through water
+tent|Camping shelter
+tide|Rise and fall of the sea
+tune|Melody
+vase|Pot for flowers
+wind|Moving air
+wing|A bird flies with it
+wool|Fleece of a sheep
+yard|Three feet
+year|Twelve months
+anchor|It holds a ship in place
+artist|Painter or sculptor
+autumn|Season when leaves fall
+baby|Infant
+beetle|Insect with hard wing covers
+blue|Colour of the clear sky
+camp|Sleep in tents outdoors
+cook|Prepare food
+cotton|Plant fibre for shirts
+desk|Table for working
+eel|Snake-like fish
+fern|Plant with feathery leaves
+goose|Large honking bird
+hive|Home of bees
+jar|Glass pot with a lid
+leaf|Green part of a tree
+lime|Small green citrus fruit
+mint|Fresh-tasting herb
+moth|Night insect drawn to light
+nose|Organ for smelling
+opera|Drama sung on stage
+pawn|Smallest chess piece
+puppy|Young dog
+rook|Chess castle
+sail|Sheet that catches the wind
+seven|Days in a week
+spring|Season after winter
+stone|Small rock
+tennis|Game played with a racket and net
+tiara|Small jewelled crown
+twig|Small branch
+violet|Purple flower
+wax|What candles are made of
+zebra|Striped animal
