@@ -777,3 +777,4 @@ pitch|Pitch|Auction Pitch (Setback): bid, name trumps, and take High, Low, Jack 
 shakashaka|Shakashaka|Put black triangles in white squares so every white area is a rectangle, straight or turned 45°|Games|2026-12-06
 canasta|Canasta|Classic two-player Canasta against the computer: melds, wild cards, frozen piles, to 5000|Games|2026-12-06
 crossword|Crossword|A fresh free-form crossword with clues every time, typed on an on-screen keyboard|Games|2026-12-06
+fillin|Fill-In|Fit every word from the list into the crossword grid; each puzzle goes in one way only|Games|2026-12-06

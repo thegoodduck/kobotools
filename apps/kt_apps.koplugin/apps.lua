@@ -777,4 +777,5 @@ return {
     { name = "shakashaka", label = "Shakashaka", desc = "Put black triangles in white squares so every white area is a rectangle, straight or turned 45°", cat = "Games" },
     { name = "canasta", label = "Canasta", desc = "Classic two-player Canasta against the computer: melds, wild cards, frozen piles, to 5000", cat = "Games" },
     { name = "crossword", label = "Crossword", desc = "A fresh free-form crossword with clues every time, typed on an on-screen keyboard", cat = "Games" },
+    { name = "fillin", label = "Fill-In", desc = "Fit every word from the list into the crossword grid; each puzzle goes in one way only", cat = "Games" },
 }
