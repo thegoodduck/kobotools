@@ -1664,17 +1664,14 @@ function App.chooseMode(cb)
     end)
 end
 -- Fraction of the panel size Chromium renders the video at (see ktyt_player capSize).
-function App.captureScale(mode)
+function App.captureScale()
     local c = App.store:get("capture", "auto")
     if c == "full" then return 1 end
     if c == "half" then return 0.5 end
     if c == "third" then return 1 / 3 end
     -- automatic: never capture many more pixels than the stream has (144p = 256x144 < a third of the panel)
     local q = App.store:get("quality", "small")
-    if q == "large" then return 1 end
-    -- speed modes (Turbo colour) take a third: 240p loses next to nothing, Chromium draws/encodes ~half as much
-    if q == "tiny" then return 1 / 3 end
-    return (mode and mode.cap) or 0.5
+    return q == "large" and 1 or (q == "tiny" and 1 / 3 or 0.5)
 end
 function App.chooseQuality(cb)
     local keys = { "tiny", "small", "medium", "large" }
@@ -1890,7 +1887,7 @@ function PlayerView:geometry()
         g.filter, g.cal = (rest ~= "" and rest or "none"), nil -- Chromium keeps only what we can't fold (hue)
         self:buildFX(mode, self.awb:gains())
     end
-    g.cap = App.captureScale(mode)
+    g.cap = App.captureScale()
     return g
 end
 
