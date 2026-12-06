@@ -66,6 +66,12 @@ while :; do
     [ "$KRC" -eq 0 ] || break
     [ -n "$APP" ] || break
     echo "launch $APP" >>"$LOG"
+    # Native apps (e.g. Doom): the plugin folder carries native.sh, run it instead of KOReader.
+    if [ -f "$KODIR/plugins/kt_$APP.koplugin/native.sh" ]; then
+        sh "$KODIR/plugins/kt_$APP.koplugin/native.sh" >>"$LOG" 2>&1
+        echo "native exit $?" >>"$LOG"
+        continue
+    fi
     # KT_LAUNCH_UP: when the app was picked (seconds since boot), so the app can tell how long it took to open
     KT_LAUNCH_UP="$(cut -d' ' -f1 /proc/uptime 2>/dev/null)" KT_APP="$APP" "$KODIR/koreader.sh"
     RC=$?

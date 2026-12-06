@@ -8,3 +8,4 @@ chromium/dist/
 launcher/native/out/
 third_party/
 __pycache__/
+launcher/native/doom/out/
