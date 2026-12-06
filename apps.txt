@@ -750,3 +750,4 @@ toguz|Toguz Korgool|Kazakh mancala: nine holes a side, 162 stones, even captures
 sim|Sim|Six dots, fifteen lines: colour lines in turn; the first to make a triangle of their colour loses|Games|2026-12-06
 yutnori|Yut Nori|Korean New Year race game: throw four sticks, race four pieces, take shortcuts, catch the CPU|Games|2026-12-06
 undead|Undead|Logic puzzle: place ghosts, vampires and zombies among mirrors so edge numbers count what is seen|Games|2026-12-06
+slant|Slant|Logic puzzle: a diagonal in every square, numbered corners touch that many lines, no loops|Games|2026-12-06
