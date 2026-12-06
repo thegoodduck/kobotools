@@ -780,4 +780,5 @@ return {
     { name = "fillin", label = "Fill-In", desc = "Fit every word from the list into the crossword grid; each puzzle goes in one way only", cat = "Games" },
     { name = "wordtiles", label = "Word Tiles", desc = "A crossword tile game against the computer on a 13×13 board with premium squares, three levels", cat = "Games" },
     { name = "fourcolor", label = "Four Colours", desc = "Colour the map with four colours so that no two neighbouring regions match; every map has one answer", cat = "Games" },
+    { name = "sudokuvar", label = "Sudoku Variants", desc = "Diagonal, Thermo and Sandwich sudoku with unique answers, three levels each, pencil marks", cat = "Games" },
 }
