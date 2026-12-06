@@ -785,3 +785,4 @@ arrows|Arrows|Logic puzzle: aim an arrow from every border square so each number
 fourstones|Four Stones|Drop four stones, then slide them a step at a time: four in a row or a 2×2 square wins. AI or 2 players|Games|2026-12-06
 cruel|Cruel|Patience: aces start home, twelve piles of four; build down in suit and redeal without shuffling|Games|2026-12-06
 pinochle|Pinochle|Two-handed pinochle vs the computer: win tricks, meld runs, marriages and pinochles, first to 1000|Games|2026-12-06
+snakepuzzle|Snake Puzzle|Logic puzzle: shade one snake from head to tail to match the row and column counts; it never touches itself|Games|2026-12-06
