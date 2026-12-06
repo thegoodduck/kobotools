@@ -80,6 +80,15 @@ If you can't (or won't) play, Pick up takes the whole pile into your hand.
 When your hand and the deck are empty, play from your face-up cards; after those, tap a blind card to flip it. If it can't be played, you pick up the pile with it.
 
 New game… chooses one, two or three opponents.]],
+    goofspiel = [[A game of pure bidding. You hold the spades A to K and the computer holds the clubs A to K. The diamonds are shuffled into a prize deck.
+
+Each round one diamond is turned up as the prize, worth its rank (A = 1 … J = 11, Q = 12, K = 13). You and the computer each bid one of your cards at the same time: tap a card to raise it, then tap it again to bid. The higher bid takes the prize; both bids are thrown away.
+
+A tie carries the prize over: the next prize is worth both together.
+
+After 13 rounds the higher total wins (91 points are in play). The bar at the top shows which cards the computer still has. Spend your high cards wisely: a K wins once and only once.
+
+Level… sets how cleverly the computer bids; on Hard it also bluffs.]],
     spades = "You and North (across the table) play against West and East. Each hand all 52 cards are dealt and everyone bids how many tricks they will take; your bid and North's add up to your team's contract.\n\nFollow the suit that was led if you can; otherwise play any card. Spades are trumps: the highest spade wins the trick, else the highest card of the suit led. Spades can't be led until one has been played (unless you hold nothing else).\n\nMake the contract: 10 points per trick bid, +1 per extra trick (a 'bag'). Fall short: minus 10 per trick bid. Every 10 bags cost 100 points. Nil: bid to take no tricks at all, +100 if you manage it, -100 if not.\n\nFirst team to 500 wins (a team down at -200 loses).",
     euchre = "You and North (across the table) play against West and East with 24 cards (9 to ace). Everyone gets five cards and one is turned up.\n\nMaking trump: in turn, each player may order the turned-up card's suit as trump (the dealer then picks that card up and discards one) or pass. If all four pass, the card is turned down and each may name another suit, or pass; if it comes back to the dealer, the dealer must name one.\n\nTrumps, highest first: the jack of trump (right bower), the other jack of the same colour (left bower, which counts as trump), then A K Q 10 9. Follow the suit led if you can; the highest trump wins, else the highest card of the suit led.\n\nThe side that made trump scores 1 for taking 3 or 4 tricks and 2 for all five. If it takes fewer than 3 it is euchred and the other side scores 2. First to 10 wins.\n\nGoing alone: whoever makes trump may play without their partner (who sits the hand out). Taking all five tricks alone scores 4.",
     hangman = "Guess the hidden word one letter at a time. Each wrong letter adds a part to the drawing; finish the word before the drawing is complete.",

@@ -763,3 +763,4 @@ signpost|Signpost|Logic puzzle: link every square into one numbered path, each n
 whist|Whist|Classic partnership trick-taking: you and North against East and West, trumps from the last card, game to 5|Games|2026-12-06
 ninuki|Ninuki|Five in a row with captures: flank two stones to take them, five pairs also win (Pente's ancestor)|Games|2026-12-06
 palace|Palace|Shedding card game: hand, face-up and blind cards; 2 resets, 10 burns, don't be the last one holding cards|Games|2026-12-06
+goofspiel|Goofspiel|Bid for prize cards with your own A to K against a bluffing computer; ties carry over|Games|2026-12-06
