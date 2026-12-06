@@ -1579,9 +1579,9 @@ function App.openSettings()
                     if App.player and App.player.visible then App.player:applyCapture() end
                     App.refreshTop()
                 end) end },
-            { icon = "▣", icon_bg = K.C.brown, text = "Codec: " .. (s:get("codec", "h264") == "h264" and "H.264 (fastest decoding)" or "Automatic (VP9/AV1)"),
-              sub = "H.264 needs the least CPU; switch to Automatic if a video won't play", fn = function()
-                local c = s:get("codec", "h264") == "h264" and "auto" or "h264"
+            { icon = "▣", icon_bg = K.C.brown, text = "Codec: " .. (s:get("codec", "auto") == "h264" and "H.264 only" or "Automatic (VP9/AV1, faster on the Kobo)"),
+              sub = "Automatic is faster here (H.264 measured much slower on the device); H.264 only if a video won't play", fn = function()
+                local c = s:get("codec", "auto") == "h264" and "auto" or "h264"
                 s:set("codec", c); s:flush()
                 App.session.opts.codec = c
                 if App.session:isUp() then App.session:stop(function() App.session:start() end) end
@@ -2676,7 +2676,7 @@ function App.open(on_close)
     local force_mode = os.getenv("KT_YOUTUBE_MODE") -- testing
     if force_mode and E.BY_KEY[force_mode] then App.store:set("mode", force_mode) end
     local audio = App.setupSound()
-    App.session = PL.new{ W = Screen:getWidth(), H = Screen:getHeight(), codec = App.store:get("codec", "h264"), audio = audio,
+    App.session = PL.new{ W = Screen:getWidth(), H = Screen:getHeight(), codec = App.store:get("codec", "auto"), audio = audio,
         crash_log = K.dataDir("youtube") .. "/crash-log.txt" }
     App.restarts = {}
     App.session:on("tick", function(st) if App.player and App.player.visible then App.player:onStatus(st) end end)
