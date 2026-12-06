@@ -58,6 +58,8 @@ function M.page(state)
 <li>Open <a style="color:#1ed760" href="https://developer.spotify.com/dashboard" target="_blank">developer.spotify.com/dashboard</a>, log in, <b>Create app</b>.</li>
 <li>Any name/description. <b>Redirect URI</b>: <code>]] .. esc(state.redirect) .. [[</code> (exactly). Tick <b>Web API</b>. Save.</li>
 <li>Copy its <b>Client ID</b> into the box below.</li></ol>
+<p>Since 2026 Spotify only lets such apps work for an account with <b>Premium</b>. To use a different
+Spotify account than the one that made the app, add its email under <b>User Management</b> in the app's settings (up to 5).</p>
 <form method="post" action="/login"><input name="client_id" placeholder="Client ID (32 characters)" value="]] .. esc(state.client_id or "") .. [[" autocomplete="off">
 <button>2. Log in to Spotify</button></form>
 <h2>3. After you tap "Agree"</h2><p>Your browser goes to a <code>127.0.0.1</code> address that doesn't load — that's expected.
