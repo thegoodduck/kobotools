@@ -751,4 +751,5 @@ return {
     { name = "yutnori", label = "Yut Nori", desc = "Korean New Year race game: throw four sticks, race four pieces, take shortcuts, catch the CPU", cat = "Games" },
     { name = "undead", label = "Undead", desc = "Logic puzzle: place ghosts, vampires and zombies among mirrors so edge numbers count what is seen", cat = "Games" },
     { name = "slant", label = "Slant", desc = "Logic puzzle: a diagonal in every square, numbered corners touch that many lines, no loops", cat = "Games" },
+    { name = "tapa", label = "Tapa", desc = "Logic puzzle: shade squares so clues list the shaded runs around them, one joined wall, no 2x2", cat = "Games" },
 }
