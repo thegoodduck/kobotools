@@ -6,7 +6,6 @@
 // and the ◐ button clear the ghosts. Built with -DKT_HOST it runs on the PC without screen or touch,
 // plays a scripted key sequence and writes PPM screenshots (see build-doom.sh).
 #include "doomgeneric.h"
-#include "doomkeys.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/input.h>
@@ -17,6 +16,33 @@
 #include <sys/ioctl.h>
 #include <sys/time.h>
 #include <unistd.h>
+// linux/input.h has its own KEY_ENTER (28), KEY_TAB, ...: drop them so Doom's codes win (else OK/MAP
+// send keys Doom ignores)
+#undef KEY_ENTER
+#undef KEY_TAB
+#undef KEY_BACKSPACE
+#undef KEY_MINUS
+#undef KEY_EQUALS
+#undef KEY_PAUSE
+#undef KEY_CAPSLOCK
+#undef KEY_NUMLOCK
+#undef KEY_HOME
+#undef KEY_END
+#undef KEY_PAGEUP
+#undef KEY_PAGEDOWN
+#undef KEY_F1
+#undef KEY_F2
+#undef KEY_F3
+#undef KEY_F4
+#undef KEY_F5
+#undef KEY_F6
+#undef KEY_F7
+#undef KEY_F8
+#undef KEY_F9
+#undef KEY_F10
+#undef KEY_F11
+#undef KEY_F12
+#include "doomkeys.h"
 #ifndef KT_HOST
 #include "fbink.h"
 #endif
@@ -256,6 +282,7 @@ void DG_DrawFrame(void)
     for (size_t i = 0; i < sizeof script / sizeof script[0]; i++)
         if (script[i].f == frames) push_key(script[i].down, script[i].key);
     if (frames == 30) save_ppm("doom-title.ppm");
+    if (getenv("KT_DBG") && frames % 20 == 0) { char n[32]; snprintf(n, sizeof n, "dbg-%03d.ppm", frames); save_ppm(n); }
     if (frames == 370) save_ppm("doom-play.ppm");
     if (frames == 400) exit(0);
 }
