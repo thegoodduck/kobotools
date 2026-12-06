@@ -755,3 +755,4 @@ tapa|Tapa|Logic puzzle: shade squares so clues list the shaded runs around them,
 heyawake|Heyawake|Logic puzzle: shade squares to match room numbers; shaded never touch, white stays joined, short white lines|Games|2026-12-06
 lits|LITS|Logic puzzle: shade an L, I, T or S in every region; all joined, no 2x2, same shapes never touch|Games|2026-12-06
 ataxx|Ataxx|Clone or jump onto empty squares and flip every enemy piece around where you land. AI or 2 players|Games|2026-12-06
+quoridor|Quoridor|Race your pawn across the board while walls make the other way longer. AI or 2 players|Games|2026-12-06
