@@ -756,4 +756,5 @@ return {
     { name = "lits", label = "LITS", desc = "Logic puzzle: shade an L, I, T or S in every region; all joined, no 2x2, same shapes never touch", cat = "Games" },
     { name = "ataxx", label = "Ataxx", desc = "Clone or jump onto empty squares and flip every enemy piece around where you land. AI or 2 players", cat = "Games" },
     { name = "quoridor", label = "Quoridor", desc = "Race your pawn across the board while walls make the other way longer. AI or 2 players", cat = "Games" },
+    { name = "yavalath", label = "Yavalath", desc = "Hex board game: four in a row wins, but three in a row loses. AI or 2 players, with danger hints", cat = "Games" },
 }
