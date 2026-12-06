@@ -7,7 +7,7 @@ local A = {}
 A.REDIRECT = "http://127.0.0.1:8888/callback"
 A.SCOPES = "user-read-playback-state user-modify-playback-state user-read-currently-playing "
     .. "playlist-read-private playlist-read-collaborative user-library-read user-library-modify user-read-recently-played "
-    .. "playlist-modify-private playlist-modify-public user-read-playback-position user-follow-read"
+    .. "playlist-modify-private playlist-modify-public user-read-playback-position user-follow-read user-top-read"
 local ACCOUNTS = "https://accounts.spotify.com"
 local API = "https://api.spotify.com/v1"
 
@@ -320,6 +320,13 @@ function S:followedArtists()
     if not c and (code == 403 or code == 401) then return nil, "Followed artists need a new permission: log out of Spotify (⋯ menu) and log in again once." end
     if not c then return nil, t end
     return t and t.artists and t.artists.items or {}
+end
+-- your most played: kind "tracks" or "artists", range "short_term" (4 weeks), "medium_term" (6 months), "long_term"
+function S:top(kind, range)
+    local c, t, code = self:call("GET", "/me/top/" .. kind, { time_range = range, limit = 50 })
+    if not c and (code == 403 or code == 401) then return nil, "Your top songs need a new permission: log out of Spotify (⋯ menu) and log in again once." end
+    if not c then return nil, t end
+    return t and t.items or {}
 end
 -- saved albums: is this one in the library, save / remove it
 function S:albumSaved(id)

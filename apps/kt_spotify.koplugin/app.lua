@@ -555,6 +555,47 @@ return function(on_close)
             menu{ title = "Artists you follow · hold to play", items = items }
         end)
     end
+    -- your most played songs or artists over three spans of time
+    local function pickTop()
+        local SPANS = { { "short_term", "last 4 weeks" }, { "medium_term", "last 6 months" }, { "long_term", "all time" } }
+        local opts, what = {}, {}
+        for _, kind in ipairs({ "tracks", "artists" }) do
+            for _, sp in ipairs(SPANS) do
+                opts[#opts + 1] = (kind == "tracks" and "♪  Top songs · " or "◆  Top artists · ") .. sp[2]
+                what[#what + 1] = { kind, sp[1], sp[2] }
+            end
+        end
+        K.choose("Your top", opts, function(i)
+            local kind, range, label = what[i][1], what[i][2], what[i][3]
+            NetworkMgr:runWhenOnline(function()
+                local list, err = api:top(kind, range)
+                if not list then return K.info(tostring(err), 6) end
+                local items = {}
+                if kind == "tracks" then
+                    local uris = {}
+                    for _, t in ipairs(list) do if type(t) == "table" and t.uri then uris[#uris + 1] = t end end
+                    if #uris == 0 then return K.info("Spotify has no top songs for you yet (" .. label .. ").") end
+                    local all = {}
+                    for _, t in ipairs(uris) do all[#all + 1] = t.uri end
+                    items[1] = { text = "▶  Play them all", callback = function() playNow(function() return api:play({ uris = all }) end) end }
+                    for n, t in ipairs(uris) do
+                        items[#items + 1] = { text = n .. ".  " .. tostring(t.name) .. "  —  " .. artists(t), hold_callback = queueHold(t), callback = function()
+                            playNow(function() return api:play({ uris = all, offset = { position = n - 1 } }) end) end }
+                    end
+                    menu{ title = "Top songs · " .. label, items = items }
+                else
+                    for n, ar in ipairs(list) do
+                        if type(ar) == "table" and ar.uri then
+                            items[#items + 1] = { text = n .. ".  " .. tostring(ar.name), callback = function() openArtist(ar) end,
+                                hold_callback = function() playNow(function() return api:play({ context_uri = ar.uri }) end) end }
+                        end
+                    end
+                    if #items == 0 then return K.info("Spotify has no top artists for you yet (" .. label .. ").") end
+                    menu{ title = "Top artists · " .. label, items = items }
+                end
+            end)
+        end)
+    end
     -- podcasts: a show's episodes, newest first; an episode carries on where you left it
     local function minutes(ms) return math.max(1, math.floor((tonumber(ms) or 0) / 60000 + 0.5)) .. " min" end
     local function openShow(show)
@@ -714,7 +755,7 @@ return function(on_close)
                   { text = "⋯", callback = function()
                       local it = item()
                       local id = it and it.type ~= "episode" and type(it.uri) == "string" and it.uri:match("^spotify:track:(.+)$")
-                      local opts = { "Your albums", "Recently played", "Your podcasts", "Artists you follow", sleep and "☾  Sleep timer (on)" or "☾  Sleep timer", "Refresh now", "Log out of Spotify" }
+                      local opts = { "Your albums", "Recently played", "Your podcasts", "Artists you follow", "Your top songs & artists", sleep and "☾  Sleep timer (on)" or "☾  Sleep timer", "Refresh now", "Log out of Spotify" }
                       if id then
                           table.insert(opts, 1, "♥  Like / unlike “" .. tostring(it.name) .. "”")
                           table.insert(opts, 2, "＋  Add “" .. tostring(it.name) .. "” to a playlist…")
@@ -735,8 +776,9 @@ return function(on_close)
                           elseif i == 2 then pickRecent()
                           elseif i == 3 then pickShows()
                           elseif i == 4 then pickFollowed()
-                          elseif i == 5 then pickSleep()
-                          elseif i == 6 then refreshState()
+                          elseif i == 5 then pickTop()
+                          elseif i == 6 then pickSleep()
+                          elseif i == 7 then refreshState()
                           else K.confirm("Log out of Spotify on this Kobo?", function() api:logout(); G.exit() end) end
                       end)
                   end } },
