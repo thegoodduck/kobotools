@@ -778,4 +778,5 @@ return {
     { name = "canasta", label = "Canasta", desc = "Classic two-player Canasta against the computer: melds, wild cards, frozen piles, to 5000", cat = "Games" },
     { name = "crossword", label = "Crossword", desc = "A fresh free-form crossword with clues every time, typed on an on-screen keyboard", cat = "Games" },
     { name = "fillin", label = "Fill-In", desc = "Fit every word from the list into the crossword grid; each puzzle goes in one way only", cat = "Games" },
+    { name = "wordtiles", label = "Word Tiles", desc = "A crossword tile game against the computer on a 13×13 board with premium squares, three levels", cat = "Games" },
 }
