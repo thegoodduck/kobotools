@@ -772,4 +772,5 @@ return {
     { name = "countryroad", label = "Country Road", desc = "Loop puzzle: visit every region exactly once; numbers count the road squares in a region", cat = "Games" },
     { name = "moonsun", label = "Moon or Sun", desc = "Loop puzzle: visit every region once, taking all its suns or all its moons, alternating", cat = "Games" },
     { name = "nurimisaki", label = "Nurimisaki", desc = "Shading puzzle: the open area is connected, has no 2×2 block, and its dead ends are the circles", cat = "Games" },
+    { name = "hidoku", label = "Hidoku", desc = "Number chain puzzle: 1 to the end, each number touching the next, diagonals allowed", cat = "Games" },
 }

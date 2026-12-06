@@ -772,3 +772,4 @@ mutorere|Mū tōrere|Māori blocking game on an eight-pointed star: one empty sp
 countryroad|Country Road|Loop puzzle: visit every region exactly once; numbers count the road squares in a region|Games|2026-12-06
 moonsun|Moon or Sun|Loop puzzle: visit every region once, taking all its suns or all its moons, alternating|Games|2026-12-06
 nurimisaki|Nurimisaki|Shading puzzle: the open area is connected, has no 2×2 block, and its dead ends are the circles|Games|2026-12-06
+hidoku|Hidoku|Number chain puzzle: 1 to the end, each number touching the next, diagonals allowed|Games|2026-12-06
