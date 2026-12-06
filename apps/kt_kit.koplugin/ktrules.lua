@@ -162,6 +162,19 @@ Grey squares are given. The status line shows the next number to place (the pen)
 Tap a given number to carry on from it. Tap one of your numbers to pick it up again (the pen takes that number).
 
 A link between consecutive numbers that don't touch turns red. Check marks mistakes in orange; Hint places one number. Every puzzle has exactly one answer.]],
+    pitch = [[Auction Pitch (also called Setback), cutthroat: four players, each for themselves. Six cards each.
+
+Bidding: starting left of the dealer, each player bids once: 2, 3 or 4 (higher than the bid so far), or passes. If everyone passes, the dealer must bid 2. The highest bidder is the pitcher.
+
+Play: the pitcher leads, and the suit of that first card becomes trumps. Each trick: follow the suit led or play a trump (you may trump even when you could follow); if you can't follow, play anything. The highest trump wins, otherwise the highest card of the suit led. Aces are high. The cards you may play stand up.
+
+Points each hand (one each):
+• High: the highest trump in play, to whoever played it.
+• Low: the lowest trump in play, to whoever was dealt it.
+• Jack: the jack of trumps, to whoever takes it in a trick (if it was dealt).
+• Game: most card points in the tricks you took (10 = 10, A = 4, K = 3, Q = 2, J = 1). A tie scores nothing.
+
+The pitcher must make at least the bid, or loses that many points (set back). First to 11 wins; the pitcher goes out first if both reach it.]],
     spades = "You and North (across the table) play against West and East. Each hand all 52 cards are dealt and everyone bids how many tricks they will take; your bid and North's add up to your team's contract.\n\nFollow the suit that was led if you can; otherwise play any card. Spades are trumps: the highest spade wins the trick, else the highest card of the suit led. Spades can't be led until one has been played (unless you hold nothing else).\n\nMake the contract: 10 points per trick bid, +1 per extra trick (a 'bag'). Fall short: minus 10 per trick bid. Every 10 bags cost 100 points. Nil: bid to take no tricks at all, +100 if you manage it, -100 if not.\n\nFirst team to 500 wins (a team down at -200 loses).",
     euchre = "You and North (across the table) play against West and East with 24 cards (9 to ace). Everyone gets five cards and one is turned up.\n\nMaking trump: in turn, each player may order the turned-up card's suit as trump (the dealer then picks that card up and discards one) or pass. If all four pass, the card is turned down and each may name another suit, or pass; if it comes back to the dealer, the dealer must name one.\n\nTrumps, highest first: the jack of trump (right bower), the other jack of the same colour (left bower, which counts as trump), then A K Q 10 9. Follow the suit led if you can; the highest trump wins, else the highest card of the suit led.\n\nThe side that made trump scores 1 for taking 3 or 4 tricks and 2 for all five. If it takes fewer than 3 it is euchred and the other side scores 2. First to 10 wins.\n\nGoing alone: whoever makes trump may play without their partner (who sits the hand out). Taking all five tricks alone scores 4.",
     hangman = "Guess the hidden word one letter at a time. Each wrong letter adds a part to the drawing; finish the word before the drawing is complete.",
