@@ -712,7 +712,7 @@ end
 -- (FBInk), which cost a slice of every frame. The driver has already copied the framebuffer once the
 -- submission wait in rawSubmit returns, so drawing the next frame can't tear the running one.
 -- Pacing then comes from the mode's interval alone. Settings > "Wait for panel" turns it back on.
-E.wait_complete = false
+E.wait_complete = true
 local function mustWait(mode)
     return E.wait_complete or mode.full or (mode.wfm ~= W.A2 and mode.wfm ~= W.DU)
 end

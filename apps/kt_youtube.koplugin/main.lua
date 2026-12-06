@@ -1622,9 +1622,9 @@ function App.openSettings()
                     s:set("hq_every", ({ 20, 40, 80, 0 })[i]); s:flush(); App.refreshTop() end) end },
             { icon = "↻", icon_bg = K.C.purple, text = "Landscape direction: " .. (s:get("rot", 90) == 90 and "top on the right" or "top on the left"),
               sub = "Which way to hold the Kobo in full screen", fn = function() s:set("rot", s:get("rot", 90) == 90 and 270 or 90); s:flush() end },
-            { icon = "⏱", icon_bg = K.C.teal, text = "Wait for panel between frames: " .. (s:get("wait_panel", false) and "on" or "off"),
+            { icon = "⏱", icon_bg = K.C.teal, text = "Wait for panel between frames: " .. (s:get("wait_panel", true) and "on" or "off"),
               sub = "Off = faster fast modes (A2/DU). Turn on if the picture smears or stutters", fn = function()
-                s:set("wait_panel", not s:get("wait_panel", false)); s:flush(); E.wait_complete = s:get("wait_panel", false) end },
+                s:set("wait_panel", not s:get("wait_panel", true)); s:flush(); E.wait_complete = s:get("wait_panel", true) end },
             { icon = "⚙", icon_bg = K.C.red or RED, text = "Full CPU speed while playing: " .. (s:get("cpu_boost", true) and "on" or "off"),
               sub = "Much smoother on battery; uses a little more battery", fn = function() s:set("cpu_boost", not s:get("cpu_boost", true)); s:flush() end },
             { icon = "⚡", icon_bg = K.C.teal, text = "Warm up player at start: " .. (s:get("prewarm", true) and "on" or "off"),
@@ -2672,7 +2672,7 @@ function App.open(on_close)
     App.feed_items, App.feed_loading = nil, false
     App.store = A.Store.open(K.dataDir("youtube"))
     E.dither_algo = App.store:get("dither2", "auto")
-    E.wait_complete = App.store:get("wait_panel", false)
+    E.wait_complete = App.store:get("wait_panel", true)
     local force_mode = os.getenv("KT_YOUTUBE_MODE") -- testing
     if force_mode and E.BY_KEY[force_mode] then App.store:set("mode", force_mode) end
     local audio = App.setupSound()
