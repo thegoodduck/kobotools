@@ -759,4 +759,5 @@ return {
     { name = "yavalath", label = "Yavalath", desc = "Hex board game: four in a row wins, but three in a row loses. AI or 2 players, with danger hints", cat = "Games" },
     { name = "blackbox", label = "Black Box", desc = "Deduction game: fire rays into a box and find the hidden balls from hits, reflections and detours", cat = "Games" },
     { name = "palisade", label = "Palisade", desc = "Logic puzzle: draw walls to split the grid into equal regions; numbers count the walls round a square", cat = "Games" },
+    { name = "signpost", label = "Signpost", desc = "Logic puzzle: link every square into one numbered path, each next square along the arrow", cat = "Games" },
 }

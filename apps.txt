@@ -759,3 +759,4 @@ quoridor|Quoridor|Race your pawn across the board while walls make the other way
 yavalath|Yavalath|Hex board game: four in a row wins, but three in a row loses. AI or 2 players, with danger hints|Games|2026-12-06
 blackbox|Black Box|Deduction game: fire rays into a box and find the hidden balls from hits, reflections and detours|Games|2026-12-06
 palisade|Palisade|Logic puzzle: draw walls to split the grid into equal regions; numbers count the walls round a square|Games|2026-12-06
+signpost|Signpost|Logic puzzle: link every square into one numbered path, each next square along the arrow|Games|2026-12-06
