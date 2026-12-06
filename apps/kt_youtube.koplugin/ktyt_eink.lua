@@ -113,7 +113,7 @@ E.MODES = {
     -- still driven black/white independently: the same coarse dithered colour at A2's ~120 ms.
     -- Untested on the panel: if the driver skips CFA for A2 it shows plain B&W (then use Fast colour).
     { key = "turbocolor", name = "Turbo colour (A2, experimental)", short = "Turbo col", group = "Classic",
-      strat = "whole", wfm = W.A2, dither = DITHER_Y1, cfa = true, interval = 0.12, css = FAST_CSS, jpeg = 62, color = true,
+      strat = "whole", wfm = W.A2, dither = DITHER_Y1, cfa = true, interval = 0.08, css = FAST_CSS, jpeg = 50, color = true, cap = 1 / 3,
       about = "Whole picture, dithered colour on the fastest waveform (A2). ~6-8 fps, more ghosting." },
     { key = "faststream", name = "Fast colour stream", short = "Fast strm", group = "Streaming",
       strat = "bands", bands = 3, wfm = W.DU, dither = DITHER_Y1, cfa = true, interval = 0.27, css = FAST_CSS, jpeg = 66, color = true,
