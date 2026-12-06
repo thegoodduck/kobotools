@@ -769,4 +769,5 @@ return {
     { name = "tracks", label = "Train Tracks", desc = "Lay one railway from entrance to exit; row and column numbers count the track squares", cat = "Games" },
     { name = "yajilin", label = "Yajilin", desc = "Shade squares and draw one loop through the rest; arrow clues count the shaded squares", cat = "Games" },
     { name = "mutorere", label = "Mū tōrere", desc = "Māori blocking game on an eight-pointed star: one empty spot, whoever can't move loses", cat = "Games" },
+    { name = "countryroad", label = "Country Road", desc = "Loop puzzle: visit every region exactly once; numbers count the road squares in a region", cat = "Games" },
 }
