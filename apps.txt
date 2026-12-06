@@ -780,3 +780,4 @@ wordtiles|Word Tiles|A crossword tile game against the computer on a 13×13 boar
 fourcolor|Four Colours|Colour the map with four colours so that no two neighbouring regions match; every map has one answer|Games|2026-12-06
 sudokuvar|Sudoku Variants|Diagonal, Thermo and Sandwich sudoku with unique answers, three levels each, pencil marks|Games|2026-12-06
 minibridge|Minibridge|Bridge without the bidding: count points, the stronger side declares, then play the hand|Games|2026-12-06
+glide|Gem Glide|Roll the ball to pick up every gem: it only stops at walls and stop rings, and mines end the run|Games|2026-12-06
