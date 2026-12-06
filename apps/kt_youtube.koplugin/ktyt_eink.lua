@@ -85,9 +85,9 @@ E.MODES = {
       interval = 0.42, css = COLOR_CSS, jpeg = 70, color = true, thresh = 7,
       about = "Full colour, but only the parts of the picture that changed are refreshed (static areas stay calm)." },
     { key = "hybridturbo", name = "Hybrid turbo (B&W motion)", short = "Turbo", group = "Hybrid",
-      strat = "tiles", cols = 4, rows = 4, wfm = W.A2, dither = DITHER_Y1, cfa = false, still = W.GLRC16,
-      interval = 0.14, css = FAST_CSS, jpeg = 64, color = true, thresh = 12,
-      about = "Motion in 1-bit black & white (A2, fastest), settled parts come back in colour. Experimental." },
+      strat = "tiles", cols = 6, rows = 4, wfm = W.A2, dither = DITHER_Y1, cfa = false, still = W.GLRC16,
+      interval = 0.10, settle = 0.45, panel = true, css = FAST_CSS, jpeg = 64, color = true, thresh = 12,
+      about = "Motion in 1-bit black & white (A2, fastest), settled parts come back in colour." },
     -- "Flow" = Modos Caster ideas on a rectangle-only controller: a fine 32-px block grid (2x the MTK
     -- driver's 16-px alignment unit; won the PC panel simulation), each block an
     -- independent update region diffed against what is ON THE PANEL (not the previous frame), changed
@@ -522,9 +522,10 @@ function Engine:layout(x, y, w, h, mode)
         for r = 1, #ys - 1 do
             for c = 1, #xs - 1 do
                 self.regions[#self.regions + 1] = { x = xs[c], y = ys[r], w = xs[c + 1] - xs[c], h = ys[r + 1] - ys[r],
-                    still = 0, need_hq = false }
+                    still = 0, need_hq = false, dirty = true }
             end
         end
+        if self.shown then self.shown:free(); self.shown = nil end
     elseif mode.strat == "flow" then
         local B = mode.block or 32
         local g = { x = x, y = y, w = w, h = h, B = B, nc = math.ceil(w / B), nr = math.ceil(h / B) }
@@ -554,26 +555,30 @@ local function bppOf(bb)
     return nil
 end
 local function tileDiff(a, b, ox, oy, rx, ry, rw, rh)
-    -- (rx, ry) in screen coords; images start at (ox, oy)
-    if not a or not b then return 255 end
+    -- (rx, ry) in screen coords; images start at (ox, oy). Returns the mean difference and the share of
+    -- samples that changed a lot (a small moving object, a subtitle line: the mean alone washes it out).
+    if not a or not b then return 255, 1 end
     local bpp = bppOf(a)
-    if not bpp or bppOf(b) ~= bpp or a:getWidth() ~= b:getWidth() or a:getHeight() ~= b:getHeight() then return 255 end
+    if not bpp or bppOf(b) ~= bpp or a:getWidth() ~= b:getWidth() or a:getHeight() ~= b:getHeight() then return 255, 1 end
     local pa = ffi.cast("uint8_t *", a.data)
     local pb = ffi.cast("uint8_t *", b.data)
     local sa, sb = a.stride, b.stride
     local x0, y0 = math.max(0, rx - ox), math.max(0, ry - oy)
     local x1, y1 = math.min(a:getWidth(), rx - ox + rw) - 1, math.min(a:getHeight(), ry - oy + rh) - 1
-    if x1 < x0 or y1 < y0 then return 0 end
-    local sum, n = 0, 0
-    for yy = y0, y1, 8 do
+    if x1 < x0 or y1 < y0 then return 0, 0 end
+    local sum, n, big = 0, 0, 0
+    for yy = y0 + 3, y1, 8 do
         local ra, rb = yy * sa, yy * sb
-        for xx = x0, x1, 8 do
+        for xx = x0 + 3, x1, 8 do
             local d = lumaAt(pa, ra + xx * bpp, bpp) - lumaAt(pb, rb + xx * bpp, bpp)
-            sum = sum + (d < 0 and -d or d)
+            if d < 0 then d = -d end
+            sum = sum + d
+            if d > 64 then big = big + 1 end
             n = n + 1
         end
     end
-    return n > 0 and sum / n or 0
+    if n == 0 then return 0, 0 end
+    return sum / n, big / n
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -681,7 +686,8 @@ function Engine:present(img, prev, ox, oy, x, y, w, h, mode, opts)
         self:waitIdle()
         Screen.bb:blitFrom(img, ox, oy, 0, 0, math.min(img:getWidth(), x + w - ox), math.min(img:getHeight(), y + h - oy))
         self.markers.all = self:rawSubmit(x, y, w, h, hqw, true, mode.color, nil)
-        for _, r in ipairs(self.regions) do r.still, r.need_hq = 0, false end
+        for _, r in ipairs(self.regions) do r.still, r.need_hq, r.dirty = 0, false, false end
+        if mode.panel then self:syncShown(img, ox, oy, x, y, w, h) end
         if self.grid then
             local g = self.grid
             self:syncShown(img, ox, oy, x, y, w, h)
@@ -711,35 +717,51 @@ function Engine:present(img, prev, ox, oy, x, y, w, h, mode, opts)
         local thresh = mode.thresh or 10
         local sent = 0
         local tnow = now()
+        -- mode.panel: diff against what the panel was last sent (self.shown), not the previous frame, so a
+        -- slow fade or pan that changes a little every frame still gets drawn once it adds up
+        local ref = prev
+        if mode.panel then
+            if not self.shown or self.shown_ox ~= ox or self.shown_oy ~= oy or self.shown:getType() ~= img:getType()
+                or self.shown:getWidth() ~= img:getWidth() or self.shown:getHeight() ~= img:getHeight() then
+                self:syncShown(img, ox, oy, ox, oy, 0, 0)
+                for _, r in ipairs(self.regions) do r.dirty = true end
+            end
+            ref = self.shown
+        end
+        local settle = mode.settle
+        local function draw(i, r, wfm, full, cfa, dmode)
+            self:waitMarker(self.markers[i]); self.markers[i] = nil
+            if blitRegion(img, ox, oy, r) and mode.panel then
+                local sx, sy = r.x - ox, r.y - oy
+                self.shown:blitFrom(img, sx, sy, sx, sy, math.min(r.w, img:getWidth() - sx), math.min(r.h, img:getHeight() - sy))
+            end
+            self.markers[i] = self:rawSubmit(r.x, r.y, r.w, r.h, wfm, full, cfa, dmode)
+            r.busy_until = tnow + wfmTime(wfm)
+            sent = sent + 1
+        end
         for i, r in ipairs(self.regions) do
-            local d = tileDiff(img, prev, ox, oy, r.x, r.y, r.w, r.h)
+            local d, big = tileDiff(img, ref, ox, oy, r.x, r.y, r.w, r.h)
             local busy = tnow < (r.busy_until or 0)
-            if d > thresh or r.dirty then
+            if d > thresh or big > 0.02 or r.dirty then
+                r.last_change = tnow
                 if busy then
                     -- previous update of this tile still running: don't stall every other tile on it;
                     -- remember it changed and send it on the next frame
                     r.dirty = true
                 else
-                    self:waitMarker(self.markers[i]); self.markers[i] = nil
-                    blitRegion(img, ox, oy, r)
-                    self.markers[i] = self:rawSubmit(r.x, r.y, r.w, r.h, mode.wfm, mode.full, mode.cfa, mode.dither)
-                    r.busy_until = tnow + wfmTime(mode.wfm)
+                    draw(i, r, mode.wfm, mode.full, mode.cfa, mode.dither)
                     r.still, r.need_hq, r.dirty = 0, mode.still ~= nil, false
-                    sent = sent + 1
                     if w > 0 and h > 0 then self.changed = self.changed + (r.w * r.h) / (w * h) end
                 end
             else
                 r.still = r.still + 1
-                if r.need_hq and r.still >= 2 and not busy then
-                    -- settled: one full-quality colour redraw of this tile with the current picture
-                    self:waitMarker(self.markers[i]); self.markers[i] = nil
-                    blitRegion(img, ox, oy, r)
+                -- settled (for `settle` seconds, else for two frames): one full-quality colour redraw
+                local settled = settle and (tnow - (r.last_change or 0) >= settle) or (not settle and r.still >= 2)
+                if r.need_hq and settled and not busy then
                     local sw = mode.still
                     if (sw == W.GLRC16) and not E.hasColor() then sw = W.GLR16 end
-                    self.markers[i] = self:rawSubmit(r.x, r.y, r.w, r.h, sw, true, true, nil)
-                    r.busy_until = tnow + wfmTime(sw)
+                    draw(i, r, sw, true, true, nil)
                     r.need_hq = false
-                    sent = sent + 1
                 end
             end
         end
