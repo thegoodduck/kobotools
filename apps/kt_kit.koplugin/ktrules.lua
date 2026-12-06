@@ -89,6 +89,18 @@ A tie carries the prize over: the next prize is worth both together.
 After 13 rounds the higher total wins (91 points are in play). The bar at the top shows which cards the computer still has. Spend your high cards wisely: a K wins once and only once.
 
 Level… sets how cleverly the computer bids; on Hard it also bluffs.]],
+    castle = [[An open solitaire: every card is visible from the start, so careful planning wins most deals.
+
+Beleaguered Castle: the four aces start on the foundations and the other 48 cards are dealt into eight rows of six. Streets and Alleys (choose it with New…) deals all 52 cards, aces included.
+
+Only the last card of each row (on the right) can move. It may go:
+• home to its foundation, which builds up by suit from ace to king;
+• onto the end of another row whose last card is one rank higher, in any suit (a 7♦ on an 8♠);
+• into an empty row (any card).
+
+Tap a row to pick up its last card, then tap the row it should go to. Tap the same row again, or the foundations, to send it home. Home ▲ sends every card that can go.
+
+Undo takes back moves. You win when all 52 cards are home.]],
     spades = "You and North (across the table) play against West and East. Each hand all 52 cards are dealt and everyone bids how many tricks they will take; your bid and North's add up to your team's contract.\n\nFollow the suit that was led if you can; otherwise play any card. Spades are trumps: the highest spade wins the trick, else the highest card of the suit led. Spades can't be led until one has been played (unless you hold nothing else).\n\nMake the contract: 10 points per trick bid, +1 per extra trick (a 'bag'). Fall short: minus 10 per trick bid. Every 10 bags cost 100 points. Nil: bid to take no tricks at all, +100 if you manage it, -100 if not.\n\nFirst team to 500 wins (a team down at -200 loses).",
     euchre = "You and North (across the table) play against West and East with 24 cards (9 to ace). Everyone gets five cards and one is turned up.\n\nMaking trump: in turn, each player may order the turned-up card's suit as trump (the dealer then picks that card up and discards one) or pass. If all four pass, the card is turned down and each may name another suit, or pass; if it comes back to the dealer, the dealer must name one.\n\nTrumps, highest first: the jack of trump (right bower), the other jack of the same colour (left bower, which counts as trump), then A K Q 10 9. Follow the suit led if you can; the highest trump wins, else the highest card of the suit led.\n\nThe side that made trump scores 1 for taking 3 or 4 tricks and 2 for all five. If it takes fewer than 3 it is euchred and the other side scores 2. First to 10 wins.\n\nGoing alone: whoever makes trump may play without their partner (who sits the hand out). Taking all five tricks alone scores 4.",
     hangman = "Guess the hidden word one letter at a time. Each wrong letter adds a part to the drawing; finish the word before the drawing is complete.",

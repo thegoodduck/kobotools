@@ -764,4 +764,5 @@ return {
     { name = "ninuki", label = "Ninuki", desc = "Five in a row with captures: flank two stones to take them, five pairs also win (Pente's ancestor)", cat = "Games" },
     { name = "palace", label = "Palace", desc = "Shedding card game: hand, face-up and blind cards; 2 resets, 10 burns, don't be the last one holding cards", cat = "Games" },
     { name = "goofspiel", label = "Goofspiel", desc = "Bid for prize cards with your own A to K against a bluffing computer; ties carry over", cat = "Games" },
+    { name = "castle", label = "Beleaguered Castle", desc = "Open solitaire with eight rows, built down in any suit; Streets and Alleys variant too", cat = "Games" },
 }

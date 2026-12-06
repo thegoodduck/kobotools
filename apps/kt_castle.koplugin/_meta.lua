@@ -1,2 +1,2 @@
 local _ = require("gettext")
-return { name = "kt_castle", fullname = _("kobotools: Beleaguered Castle"), description = _([[Open solitaire: every card is face up; move cards between rows to build the four foundations]]) }
+return { name = "kt_castle", fullname = _("kobotools: Beleaguered Castle"), description = _([[Beleaguered Castle and Streets and Alleys: open solitaires with eight rows, built down regardless of suit, one card at a time.]]) }
