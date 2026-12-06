@@ -108,6 +108,15 @@ A letter outside the grid is the first letter you meet looking in from that side
 Pick a pen at the bottom (a letter, or ✕ to mark a square you know is empty) and tap squares. Tapping a square again with the same pen clears it. Grey squares are given.
 
 A letter used twice in a row or column turns red. Check marks mistakes in orange; Hint fills one square. Each puzzle has exactly one answer, reachable by logic.]],
+    tracks = [[Lay a single railway line from the entrance (the red arrow on the left) to the exit (at the bottom edge).
+
+The track runs through the middles of squares, entering and leaving each track square by two of its sides, so pieces are straights or quarter-turn curves. It never branches, crosses itself or forms a loop.
+
+The numbers above the columns and right of the rows say how many squares in that line hold track. A number turns green when it is met and red when there is too much.
+
+Tap close to the side between two squares to lay a piece of track across it (tap again to lift it). Tap the middle of a square to mark it ✕ (no track). Framed squares hold given pieces.
+
+Check marks wrong track in orange; Hint lays or removes one piece. Every puzzle has exactly one answer.]],
     spades = "You and North (across the table) play against West and East. Each hand all 52 cards are dealt and everyone bids how many tricks they will take; your bid and North's add up to your team's contract.\n\nFollow the suit that was led if you can; otherwise play any card. Spades are trumps: the highest spade wins the trick, else the highest card of the suit led. Spades can't be led until one has been played (unless you hold nothing else).\n\nMake the contract: 10 points per trick bid, +1 per extra trick (a 'bag'). Fall short: minus 10 per trick bid. Every 10 bags cost 100 points. Nil: bid to take no tricks at all, +100 if you manage it, -100 if not.\n\nFirst team to 500 wins (a team down at -200 loses).",
     euchre = "You and North (across the table) play against West and East with 24 cards (9 to ace). Everyone gets five cards and one is turned up.\n\nMaking trump: in turn, each player may order the turned-up card's suit as trump (the dealer then picks that card up and discards one) or pass. If all four pass, the card is turned down and each may name another suit, or pass; if it comes back to the dealer, the dealer must name one.\n\nTrumps, highest first: the jack of trump (right bower), the other jack of the same colour (left bower, which counts as trump), then A K Q 10 9. Follow the suit led if you can; the highest trump wins, else the highest card of the suit led.\n\nThe side that made trump scores 1 for taking 3 or 4 tricks and 2 for all five. If it takes fewer than 3 it is euchred and the other side scores 2. First to 10 wins.\n\nGoing alone: whoever makes trump may play without their partner (who sits the hand out). Taking all five tricks alone scores 4.",
     hangman = "Guess the hidden word one letter at a time. Each wrong letter adds a part to the drawing; finish the word before the drawing is complete.",
