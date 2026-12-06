@@ -25,6 +25,7 @@ A.FLAG = "/tmp/kt-yt-audio.on"
 A.PID = "/tmp/kt-yt-audio.pid"
 A.LOG = "/tmp/kt-yt-audio.log"
 A.LAUNCHER = "/tmp/kt-yt-chromium-audio.sh"
+A.DELAY = "/tmp/kt-yt-audio.delay" -- extra sound delay in ns, read at each GStreamer (re)start
 A.RATE, A.CHANNELS = 48000, 2
 
 local function readf(p, n)
@@ -144,7 +145,9 @@ function A.start()
     local sink = os.getenv("KT_YT_AUDIO_SINK") or "mtkbtmwrpcaudiosink"
     local gst = os.getenv("KT_BT_GST") or "gst-launch-1.0"
     local pipeline = string.format(
-        "%s -q filesrc location=%s ! rawaudioparse use-sink-caps=false format=pcm pcm-format=s16le sample-rate=%d num-channels=%d ! audioconvert ! audioresample quality=2 ! %s",
+        "%s -q filesrc location=%s ! rawaudioparse use-sink-caps=false format=pcm pcm-format=s16le sample-rate=%d num-channels=%d"
+        .. " ! queue max-size-buffers=0 max-size-bytes=0 max-size-time=0 min-threshold-time=$D"
+        .. " ! audioconvert ! audioresample quality=2 ! %s",
         gst, A.FIFO, A.RATE, A.CHANNELS, sink)
     -- detached loop (own session/process group): restarts gst after every stream end, while the flag exists
     -- ...and only while KOReader is alive (a crash / kill must not leave it behind)
@@ -152,12 +155,20 @@ function A.start()
     -- (gst blocks inside the FIFO open while nothing plays, so a watcher kills the whole group: "kill 0")
     local loop = string.format(
         "echo $$ > %s; ( while [ -e %s ] && [ -d /proc/%d ]; do sleep 2; done; kill 0 ) & "
-        .. "while [ -e %s ] && [ -d /proc/%d ]; do %s >> %s 2>&1; sleep 1; done",
-        A.PID, A.FLAG, ko, A.FLAG, ko, pipeline, A.LOG)
+        .. "while [ -e %s ] && [ -d /proc/%d ]; do D=$(cat %s 2>/dev/null); D=${D:-0}; %s >> %s 2>&1; sleep 1; done",
+        A.PID, A.FLAG, ko, A.FLAG, ko, A.DELAY, pipeline, A.LOG)
     writef(A.LOG, "")
     os.execute(string.format("setsid sh -c '%s' </dev/null >/dev/null 2>&1 &", loop))
     logger.info("kt_youtube audio: started ->", sink)
     return true
+end
+
+-- Lip sync: hold the sound back by `sec` (the picture reaches the panel later than Chromium plays it).
+-- Takes effect at the next GStreamer start (every pause / seek / new video restarts it).
+function A.setDelay(sec)
+    sec = math.max(0, math.min(2, sec or 0))
+    writef(A.DELAY, string.format("%d", math.floor(sec * 1e9)))
+    A.delay = sec
 end
 
 function A.stop()

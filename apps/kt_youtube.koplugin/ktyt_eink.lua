@@ -210,6 +210,7 @@ end
 -- instead of blocking the whole frame on it
 local WFM_TIME = { [W.A2] = 0.13, [W.DU] = 0.27 }
 local function wfmTime(wfm) return WFM_TIME[wfm] or 0.47 end
+E.wfmTime = wfmTime
 
 -- wait until the driver has taken every update sent so far (call before writing Screen.bb again)
 function Engine:flushSub()
