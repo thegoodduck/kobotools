@@ -1613,12 +1613,6 @@ function App.openSettings()
               sub = "Fixes orange / blue-tinted videos by itself, per video. Strong = more neutral, gentle keeps sunsets warm", fn = function()
                 local d = ({ gentle = "strong", strong = "off", off = "gentle" })[s:get("autocolor", "gentle")] or "gentle"
                 s:set("autocolor", d); s:flush(); App.refreshTop() end },
-            { icon = "♪", icon_bg = K.C.blue, text = "Sound delay: automatic " .. string.format("%+d ms", s:get("av_offset", 0)),
-              sub = "Lip sync. The picture lag is measured; if lips still move after the sound, add; before it, subtract", fn = function()
-                local opts = { -300, -200, -100, -50, 0, 50, 100, 200, 300, 500 }
-                local names = {}
-                for i, v in ipairs(opts) do names[i] = string.format("%+d ms", v) end
-                K.choose("Extra sound delay", names, function(i) s:set("av_offset", opts[i]); s:flush(); App.refreshTop() end) end },
             { icon = "◉", icon_bg = BLACK, text = "Colour reset (flash): " .. (s:get("flash_every", 120) > 0 and ("after " .. s:get("flash_every", 120) .. " frames of motion") or "never"),
               sub = "Stops colours drifting; counts only the parts of the picture that moved", fn = function()
                 K.choose("Colour reset flash", { "After 60 frames of motion", "After 120 frames of motion", "After 300 frames of motion", "Never" }, function(i)
@@ -2076,19 +2070,6 @@ function PlayerView:frameTick()
                 end
                 logger.info(string.format("kt_youtube perf: %s %dx%d decode %.1f ms, present %.1f ms (driver wait %.1f), %.2f fps",
                     mode.key, iw, ih, pf.dec / pf.n * 1000, pf.pres / pf.n * 1000, (self.engine.sub_wait or 0) / pf.n * 1000, self.engine:fps()) .. string.format(", capture %.0f ms | ", (self.cap_lat or 0) * 1000) .. App.sysInfo())
-                -- lip sync: picture latency = capture (Chromium render -> frame here) + decode + present +
-                -- the waveform drawing it; the sound already lags by the pipe + Bluetooth (~BT_LAT). Hold the
-                -- sound back by the difference, plus the user's offset (Settings > Sound delay).
-                if App.sound_dev then
-                    local v = (self.cap_lat or 0.1) + pf.dec / pf.n + pf.pres / pf.n + E.wfmTime(mode.wfm)
-                    local d = v - 0.25 + App.store:get("av_offset", 0) / 1000
-                    local AU = require("ktyt_audio")
-                    if math.abs(d - (AU.delay or -1)) > 0.04 then
-                        AU.setDelay(d)
-                        App.store:set("av_delay", v - 0.25)
-                        logger.info(string.format("kt_youtube lip sync: picture %.0f ms -> sound delay %.0f ms", v * 1000, math.max(0, d) * 1000))
-                    end
-                end
                 self.perf = nil
                 self.engine.sub_wait = 0
             end
@@ -2655,8 +2636,6 @@ function App.setupSound()
         App.sound_why = "turned off in Settings"
     end
     local started = App.sound_dev ~= nil and AU.start()
-    -- lip sync from the start: last measured picture lag (refined after every 60 frames)
-    if started then AU.setDelay(App.store:get("av_delay", 0.3) + App.store:get("av_offset", 0) / 1000) end
     if not started then App.sound_dev = nil end
     pcall(function() -- for remote debugging over kt_link
         local f = io.open(K.dataDir("youtube") .. "/sound.txt", "w")
