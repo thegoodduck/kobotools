@@ -757,4 +757,5 @@ return {
     { name = "ataxx", label = "Ataxx", desc = "Clone or jump onto empty squares and flip every enemy piece around where you land. AI or 2 players", cat = "Games" },
     { name = "quoridor", label = "Quoridor", desc = "Race your pawn across the board while walls make the other way longer. AI or 2 players", cat = "Games" },
     { name = "yavalath", label = "Yavalath", desc = "Hex board game: four in a row wins, but three in a row loses. AI or 2 players, with danger hints", cat = "Games" },
+    { name = "blackbox", label = "Black Box", desc = "Deduction game: fire rays into a box and find the hidden balls from hits, reflections and detours", cat = "Games" },
 }

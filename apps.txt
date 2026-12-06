@@ -757,3 +757,4 @@ lits|LITS|Logic puzzle: shade an L, I, T or S in every region; all joined, no 2x
 ataxx|Ataxx|Clone or jump onto empty squares and flip every enemy piece around where you land. AI or 2 players|Games|2026-12-06
 quoridor|Quoridor|Race your pawn across the board while walls make the other way longer. AI or 2 players|Games|2026-12-06
 yavalath|Yavalath|Hex board game: four in a row wins, but three in a row loses. AI or 2 players, with danger hints|Games|2026-12-06
+blackbox|Black Box|Deduction game: fire rays into a box and find the hidden balls from hits, reflections and detours|Games|2026-12-06
