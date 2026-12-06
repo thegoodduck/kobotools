@@ -787,3 +787,4 @@ cruel|Cruel|Patience: aces start home, twelve piles of four; build down in suit 
 pinochle|Pinochle|Two-handed pinochle vs the computer: win tricks, meld runs, marriages and pinochles, first to 1000|Games|2026-12-06
 snakepuzzle|Snake Puzzle|Logic puzzle: shade one snake from head to tail to match the row and column counts; it never touches itself|Games|2026-12-06
 draughts10|International Draughts|Draughts on 10×10: flying kings, men capture backwards, most captures compulsory. AI or 2 players|Games|2026-12-06
+spite|Spite and Malice|Competitive patience vs the computer: build the centre piles A to Q (kings wild) and empty your pay-off pile first|Games|2026-12-06
