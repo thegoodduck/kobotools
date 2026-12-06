@@ -758,3 +758,4 @@ ataxx|Ataxx|Clone or jump onto empty squares and flip every enemy piece around w
 quoridor|Quoridor|Race your pawn across the board while walls make the other way longer. AI or 2 players|Games|2026-12-06
 yavalath|Yavalath|Hex board game: four in a row wins, but three in a row loses. AI or 2 players, with danger hints|Games|2026-12-06
 blackbox|Black Box|Deduction game: fire rays into a box and find the hidden balls from hits, reflections and detours|Games|2026-12-06
+palisade|Palisade|Logic puzzle: draw walls to split the grid into equal regions; numbers count the walls round a square|Games|2026-12-06
