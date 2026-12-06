@@ -182,6 +182,21 @@ A triangle fills half a square, cut along a diagonal. Tap near a corner of a squ
 Black squares are fixed. A number on a black square tells how many of its up to four neighbours (left, right, above, below) hold triangles.
 
 A red dot on a grid corner means the white around that corner can't be part of a rectangle. Check shows wrong triangles, Hint fixes or fills one square.]],
+    canasta = [[Two decks plus four jokers; you and the computer get 15 cards each. First to 5000 points wins.
+
+Your turn: draw two cards from the stock, or take the whole discard pile (see below). Then meld if you can, and end by discarding one card.
+
+Melds are three or more cards of the same rank, suits don't matter. Jokers and 2s are wild: a meld needs at least two natural cards and holds at most three wild cards. A meld of seven cards is a canasta: 500 with no wild cards, 300 with some. You need two canastas before you can go out by getting rid of your last card.
+
+Your side's first meld must be worth enough points: 50 (90 from 1500, 120 from 3000, 15 while below zero). Card values: joker 50, A and 2 20, K to 8 10, 7 to 4 and black 3 5. Select several kinds at once to reach it.
+
+Taking the pile: the top card must meld, with two matching naturals from your hand, or one natural and a wild card, or with a meld you already have. The pile is frozen (blue frame) once a wild card has been thrown on it, and for you until your first meld: then only two matching naturals will do. A black 3 on top blocks it for one turn.
+
+Red 3s are laid aside at once and replaced: 100 each (800 for all four), minus if your side never melded. Black 3s can only be melded when going out.
+
+Scoring each hand: canastas, red 3s, going out (100, or 200 if you never melded before that turn), plus all melded cards, minus the cards left in your hand.
+
+Tap a stack to select it (wild stacks add one per tap), then Meld or Discard. Tap one of your melds to add the selected cards to it.]],
     spades = "You and North (across the table) play against West and East. Each hand all 52 cards are dealt and everyone bids how many tricks they will take; your bid and North's add up to your team's contract.\n\nFollow the suit that was led if you can; otherwise play any card. Spades are trumps: the highest spade wins the trick, else the highest card of the suit led. Spades can't be led until one has been played (unless you hold nothing else).\n\nMake the contract: 10 points per trick bid, +1 per extra trick (a 'bag'). Fall short: minus 10 per trick bid. Every 10 bags cost 100 points. Nil: bid to take no tricks at all, +100 if you manage it, -100 if not.\n\nFirst team to 500 wins (a team down at -200 loses).",
     euchre = "You and North (across the table) play against West and East with 24 cards (9 to ace). Everyone gets five cards and one is turned up.\n\nMaking trump: in turn, each player may order the turned-up card's suit as trump (the dealer then picks that card up and discards one) or pass. If all four pass, the card is turned down and each may name another suit, or pass; if it comes back to the dealer, the dealer must name one.\n\nTrumps, highest first: the jack of trump (right bower), the other jack of the same colour (left bower, which counts as trump), then A K Q 10 9. Follow the suit led if you can; the highest trump wins, else the highest card of the suit led.\n\nThe side that made trump scores 1 for taking 3 or 4 tricks and 2 for all five. If it takes fewer than 3 it is euchred and the other side scores 2. First to 10 wins.\n\nGoing alone: whoever makes trump may play without their partner (who sits the hand out). Taking all five tricks alone scores 4.",
     hangman = "Guess the hidden word one letter at a time. Each wrong letter adds a part to the drawing; finish the word before the drawing is complete.",

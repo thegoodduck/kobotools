@@ -775,4 +775,5 @@ return {
     { name = "hidoku", label = "Hidoku", desc = "Number chain puzzle: 1 to the end, each number touching the next, diagonals allowed", cat = "Games" },
     { name = "pitch", label = "Pitch", desc = "Auction Pitch (Setback): bid, name trumps, and take High, Low, Jack and Game against three", cat = "Games" },
     { name = "shakashaka", label = "Shakashaka", desc = "Put black triangles in white squares so every white area is a rectangle, straight or turned 45°", cat = "Games" },
+    { name = "canasta", label = "Canasta", desc = "Classic two-player Canasta against the computer: melds, wild cards, frozen piles, to 5000", cat = "Games" },
 }

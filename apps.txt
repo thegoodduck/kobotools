@@ -775,3 +775,4 @@ nurimisaki|Nurimisaki|Shading puzzle: the open area is connected, has no 2×2 bl
 hidoku|Hidoku|Number chain puzzle: 1 to the end, each number touching the next, diagonals allowed|Games|2026-12-06
 pitch|Pitch|Auction Pitch (Setback): bid, name trumps, and take High, Low, Jack and Game against three|Games|2026-12-06
 shakashaka|Shakashaka|Put black triangles in white squares so every white area is a rectangle, straight or turned 45°|Games|2026-12-06
+canasta|Canasta|Classic two-player Canasta against the computer: melds, wild cards, frozen piles, to 5000|Games|2026-12-06
