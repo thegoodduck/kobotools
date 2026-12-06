@@ -781,3 +781,4 @@ fourcolor|Four Colours|Colour the map with four colours so that no two neighbour
 sudokuvar|Sudoku Variants|Diagonal, Thermo and Sandwich sudoku with unique answers, three levels each, pencil marks|Games|2026-12-06
 minibridge|Minibridge|Bridge without the bidding: count points, the stronger side declares, then play the hand|Games|2026-12-06
 glide|Gem Glide|Roll the ball to pick up every gem: it only stops at walls and stop rings, and mines end the run|Games|2026-12-06
+arrows|Arrows|Logic puzzle: aim an arrow from every border square so each number counts the arrows pointing at it|Games|2026-12-06

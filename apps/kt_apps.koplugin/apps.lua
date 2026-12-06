@@ -781,4 +781,5 @@ return {
     { name = "sudokuvar", label = "Sudoku Variants", desc = "Diagonal, Thermo and Sandwich sudoku with unique answers, three levels each, pencil marks", cat = "Games" },
     { name = "minibridge", label = "Minibridge", desc = "Bridge without the bidding: count points, the stronger side declares, then play the hand", cat = "Games" },
     { name = "glide", label = "Gem Glide", desc = "Roll the ball to pick up every gem: it only stops at walls and stop rings, and mines end the run", cat = "Games" },
+    { name = "arrows", label = "Arrows", desc = "Logic puzzle: aim an arrow from every border square so each number counts the arrows pointing at it", cat = "Games" },
 }
