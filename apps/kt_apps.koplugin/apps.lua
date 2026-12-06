@@ -789,4 +789,5 @@ return {
     { name = "draughts10", label = "International Draughts", desc = "Draughts on 10×10: flying kings, men capture backwards, most captures compulsory. AI or 2 players", cat = "Games" },
     { name = "spite", label = "Spite and Malice", desc = "Competitive patience vs the computer: build the centre piles A to Q (kings wild) and empty your pay-off pile first", cat = "Games" },
     { name = "climb", label = "Dice Climb", desc = "Push-your-luck dice race: pair four dice, climb the columns and stop before you bust. vs 1-3 computers", cat = "Games" },
+    { name = "bots", label = "Park the Bot", desc = "Sliding puzzle: robots slide until they bump into each other; park the red one in the centre. Generated levels", cat = "Games" },
 }

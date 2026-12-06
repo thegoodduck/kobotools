@@ -789,3 +789,4 @@ snakepuzzle|Snake Puzzle|Logic puzzle: shade one snake from head to tail to matc
 draughts10|International Draughts|Draughts on 10×10: flying kings, men capture backwards, most captures compulsory. AI or 2 players|Games|2026-12-06
 spite|Spite and Malice|Competitive patience vs the computer: build the centre piles A to Q (kings wild) and empty your pay-off pile first|Games|2026-12-06
 climb|Dice Climb|Push-your-luck dice race: pair four dice, climb the columns and stop before you bust. vs 1-3 computers|Games|2026-12-06
+bots|Park the Bot|Sliding puzzle: robots slide until they bump into each other; park the red one in the centre. Generated levels|Games|2026-12-06
