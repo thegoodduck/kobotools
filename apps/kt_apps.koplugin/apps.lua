@@ -788,4 +788,5 @@ return {
     { name = "snakepuzzle", label = "Snake Puzzle", desc = "Logic puzzle: shade one snake from head to tail to match the row and column counts; it never touches itself", cat = "Games" },
     { name = "draughts10", label = "International Draughts", desc = "Draughts on 10×10: flying kings, men capture backwards, most captures compulsory. AI or 2 players", cat = "Games" },
     { name = "spite", label = "Spite and Malice", desc = "Competitive patience vs the computer: build the centre piles A to Q (kings wild) and empty your pay-off pile first", cat = "Games" },
+    { name = "climb", label = "Dice Climb", desc = "Push-your-luck dice race: pair four dice, climb the columns and stop before you bust. vs 1-3 computers", cat = "Games" },
 }

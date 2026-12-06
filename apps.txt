@@ -788,3 +788,4 @@ pinochle|Pinochle|Two-handed pinochle vs the computer: win tricks, meld runs, ma
 snakepuzzle|Snake Puzzle|Logic puzzle: shade one snake from head to tail to match the row and column counts; it never touches itself|Games|2026-12-06
 draughts10|International Draughts|Draughts on 10×10: flying kings, men capture backwards, most captures compulsory. AI or 2 players|Games|2026-12-06
 spite|Spite and Malice|Competitive patience vs the computer: build the centre piles A to Q (kings wild) and empty your pay-off pile first|Games|2026-12-06
+climb|Dice Climb|Push-your-luck dice race: pair four dice, climb the columns and stop before you bust. vs 1-3 computers|Games|2026-12-06
