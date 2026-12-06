@@ -749,4 +749,5 @@ return {
     { name = "toguz", label = "Toguz Korgool", desc = "Kazakh mancala: nine holes a side, 162 stones, even captures and the tuzdik; vs CPU or 2 players", cat = "Games" },
     { name = "sim", label = "Sim", desc = "Six dots, fifteen lines: colour lines in turn; the first to make a triangle of their colour loses", cat = "Games" },
     { name = "yutnori", label = "Yut Nori", desc = "Korean New Year race game: throw four sticks, race four pieces, take shortcuts, catch the CPU", cat = "Games" },
+    { name = "undead", label = "Undead", desc = "Logic puzzle: place ghosts, vampires and zombies among mirrors so edge numbers count what is seen", cat = "Games" },
 }
