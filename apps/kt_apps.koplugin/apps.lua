@@ -782,4 +782,5 @@ return {
     { name = "minibridge", label = "Minibridge", desc = "Bridge without the bidding: count points, the stronger side declares, then play the hand", cat = "Games" },
     { name = "glide", label = "Gem Glide", desc = "Roll the ball to pick up every gem: it only stops at walls and stop rings, and mines end the run", cat = "Games" },
     { name = "arrows", label = "Arrows", desc = "Logic puzzle: aim an arrow from every border square so each number counts the arrows pointing at it", cat = "Games" },
+    { name = "fourstones", label = "Four Stones", desc = "Drop four stones, then slide them a step at a time: four in a row or a 2×2 square wins. AI or 2 players", cat = "Games" },
 }
