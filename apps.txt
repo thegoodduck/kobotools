@@ -779,3 +779,4 @@ canasta|Canasta|Classic two-player Canasta against the computer: melds, wild car
 crossword|Crossword|A fresh free-form crossword with clues every time, typed on an on-screen keyboard|Games|2026-12-06
 fillin|Fill-In|Fit every word from the list into the crossword grid; each puzzle goes in one way only|Games|2026-12-06
 wordtiles|Word Tiles|A crossword tile game against the computer on a 13×13 board with premium squares, three levels|Games|2026-12-06
+fourcolor|Four Colours|Colour the map with four colours so that no two neighbouring regions match; every map has one answer|Games|2026-12-06
