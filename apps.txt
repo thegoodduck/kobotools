@@ -752,3 +752,4 @@ yutnori|Yut Nori|Korean New Year race game: throw four sticks, race four pieces,
 undead|Undead|Logic puzzle: place ghosts, vampires and zombies among mirrors so edge numbers count what is seen|Games|2026-12-06
 slant|Slant|Logic puzzle: a diagonal in every square, numbered corners touch that many lines, no loops|Games|2026-12-06
 tapa|Tapa|Logic puzzle: shade squares so clues list the shaded runs around them, one joined wall, no 2x2|Games|2026-12-06
+heyawake|Heyawake|Logic puzzle: shade squares to match room numbers; shaded never touch, white stays joined, short white lines|Games|2026-12-06
