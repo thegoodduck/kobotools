@@ -746,3 +746,4 @@ bigtwo|Big Two|Chinese climbing card game: beat the table with singles, pairs, t
 sueca|Sueca|Portuguese partnership card game: you and North vs two CPUs; trumps, follow suit, 120 points|Games|2026-12-05
 cassino|Cassino|Classic fishing card game: take cards that add up to yours, build or trail; vs the computer to 21|Games|2026-12-05
 codeword|Codeword|A crossword with no clues: every letter is a number; crack the code from a few given letters|Games|2026-12-05
+toguz|Toguz Korgool|Kazakh mancala: nine holes a side, 162 stones, even captures and the tuzdik; vs CPU or 2 players|Games|2026-12-06
