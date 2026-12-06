@@ -770,4 +770,5 @@ return {
     { name = "yajilin", label = "Yajilin", desc = "Shade squares and draw one loop through the rest; arrow clues count the shaded squares", cat = "Games" },
     { name = "mutorere", label = "Mū tōrere", desc = "Māori blocking game on an eight-pointed star: one empty spot, whoever can't move loses", cat = "Games" },
     { name = "countryroad", label = "Country Road", desc = "Loop puzzle: visit every region exactly once; numbers count the road squares in a region", cat = "Games" },
+    { name = "moonsun", label = "Moon or Sun", desc = "Loop puzzle: visit every region once, taking all its suns or all its moons, alternating", cat = "Games" },
 }

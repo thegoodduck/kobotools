@@ -135,6 +135,15 @@ Check marks mistakes in orange; Hint fixes or fills one thing. Each puzzle has e
 Tap near the side between two squares to draw or erase the road across it. Tap the middle of a square to mark it ✕ (no road). A number turns green when met and red when exceeded; ✕ marks that break the border rule turn red.
 
 Check marks wrong road in orange; Hint lays or lifts one piece. Each puzzle has exactly one answer.]],
+    moonsun = [[Draw one closed loop through the centres of squares. It turns at right angles and never branches or crosses itself; it doesn't need to visit every square.
+
+• The thick lines divide the grid into regions. The loop passes through every region exactly once.
+• In each region the loop goes through either all the suns (light circles) and none of the moons, or all the moons (dark circles) and none of the suns.
+• As it travels, the loop alternates: a sun region, then a moon region, then a sun region, and so on.
+
+Tap near the side between two squares to draw or erase the loop across it. Tap the middle of a square to mark it ✕. A region whose loop takes both a sun and a moon is ringed in red.
+
+Check marks wrong loop pieces in orange; Hint lays or lifts one piece. Each puzzle has exactly one answer.]],
     spades = "You and North (across the table) play against West and East. Each hand all 52 cards are dealt and everyone bids how many tricks they will take; your bid and North's add up to your team's contract.\n\nFollow the suit that was led if you can; otherwise play any card. Spades are trumps: the highest spade wins the trick, else the highest card of the suit led. Spades can't be led until one has been played (unless you hold nothing else).\n\nMake the contract: 10 points per trick bid, +1 per extra trick (a 'bag'). Fall short: minus 10 per trick bid. Every 10 bags cost 100 points. Nil: bid to take no tricks at all, +100 if you manage it, -100 if not.\n\nFirst team to 500 wins (a team down at -200 loses).",
     euchre = "You and North (across the table) play against West and East with 24 cards (9 to ace). Everyone gets five cards and one is turned up.\n\nMaking trump: in turn, each player may order the turned-up card's suit as trump (the dealer then picks that card up and discards one) or pass. If all four pass, the card is turned down and each may name another suit, or pass; if it comes back to the dealer, the dealer must name one.\n\nTrumps, highest first: the jack of trump (right bower), the other jack of the same colour (left bower, which counts as trump), then A K Q 10 9. Follow the suit led if you can; the highest trump wins, else the highest card of the suit led.\n\nThe side that made trump scores 1 for taking 3 or 4 tricks and 2 for all five. If it takes fewer than 3 it is euchred and the other side scores 2. First to 10 wins.\n\nGoing alone: whoever makes trump may play without their partner (who sits the hand out). Taking all five tricks alone scores 4.",
     hangman = "Guess the hidden word one letter at a time. Each wrong letter adds a part to the drawing; finish the word before the drawing is complete.",
