@@ -356,7 +356,22 @@ return function(on_close)
             local me = api:me()
             local list, err = api:allPlaylists()
             if not list then return K.info(err) end
-            local items = {}
+            local items = {
+                { text = "＋  New playlist…", callback = function()
+                    K.input("New playlist", "name", function(name)
+                        name = tostring(name or ""):gsub("^%s+", ""):gsub("%s+$", "")
+                        if name == "" then return end
+                        NetworkMgr:runWhenOnline(function()
+                            local pl, e = api:createPlaylist(name)
+                            if not pl or not pl.id then return K.info(tostring(e or "Spotify didn't make the playlist."), 6) end
+                            local ok, e2 = api:addToPlaylist(pl.id, it.uri)
+                            if not ok then return K.info(tostring(e2), 6) end
+                            closeMenus()
+                            K.info("＋  Made “" .. name .. "” with " .. tostring(it.name) .. " in it.", 3)
+                        end)
+                    end)
+                end },
+            }
             for _, p in ipairs(list) do
                 if type(p) == "table" and p.id and (p.collaborative or not me or (type(p.owner) == "table" and p.owner.id == me.id)) then
                     items[#items + 1] = { text = "≡ " .. tostring(p.name), callback = function()
@@ -367,7 +382,6 @@ return function(on_close)
                     end }
                 end
             end
-            if #items == 0 then return K.info("No playlists of your own to add to.") end
             menu{ title = "Add to playlist", items = items }
         end)
     end

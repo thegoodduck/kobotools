@@ -349,6 +349,13 @@ function S:addToPlaylist(pid, uri)
     if not c and code == 403 then return nil, "Adding to playlists needs a new permission: log out of Spotify (⋯ menu) and log in again once." end
     return c, t
 end
+-- make a new (private) playlist of your own; returns it
+function S:createPlaylist(name)
+    local c, t, code = self:call("POST", "/me/playlists", nil, { name = name, public = false, description = "Made on a Kobo" })
+    if not c and code == 403 then return nil, "Making playlists needs a new permission: log out of Spotify (⋯ menu) and log in again once." end
+    if not c then return nil, t end
+    return t
+end
 -- saved podcasts, and one show's latest episodes (resume points need user-read-playback-position)
 function S:shows()
     local c, t = self:call("GET", "/me/shows", { limit = 50 })
