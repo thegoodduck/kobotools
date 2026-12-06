@@ -761,4 +761,5 @@ return {
     { name = "palisade", label = "Palisade", desc = "Logic puzzle: draw walls to split the grid into equal regions; numbers count the walls round a square", cat = "Games" },
     { name = "signpost", label = "Signpost", desc = "Logic puzzle: link every square into one numbered path, each next square along the arrow", cat = "Games" },
     { name = "whist", label = "Whist", desc = "Classic partnership trick-taking: you and North against East and West, trumps from the last card, game to 5", cat = "Games" },
+    { name = "ninuki", label = "Ninuki", desc = "Five in a row with captures: flank two stones to take them, five pairs also win (Pente's ancestor)", cat = "Games" },
 }
