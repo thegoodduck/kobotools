@@ -793,4 +793,5 @@ return {
     { name = "pushfive", label = "Push Five", desc = "Take an edge cube, push it back in from another end: five of your marks in a line wins. AI or 2 players", cat = "Games" },
     { name = "sukoro", label = "Sukoro", desc = "Logic puzzle: pick the number squares; each counts its numbered neighbours, equal numbers never touch", cat = "Games" },
     { name = "penguin", label = "Penguin", desc = "Skill patience: the beak sets the foundations, suits wrap round, runs move together, seven flipper cells", cat = "Games" },
+    { name = "cardrack", label = "Card Rack", desc = "Card game vs the computer: swap cards into your ten slots until they run low to high, first to 500", cat = "Games" },
 }
