@@ -774,3 +774,4 @@ moonsun|Moon or Sun|Loop puzzle: visit every region once, taking all its suns or
 nurimisaki|Nurimisaki|Shading puzzle: the open area is connected, has no 2×2 block, and its dead ends are the circles|Games|2026-12-06
 hidoku|Hidoku|Number chain puzzle: 1 to the end, each number touching the next, diagonals allowed|Games|2026-12-06
 pitch|Pitch|Auction Pitch (Setback): bid, name trumps, and take High, Low, Jack and Game against three|Games|2026-12-06
+shakashaka|Shakashaka|Put black triangles in white squares so every white area is a rectangle, straight or turned 45°|Games|2026-12-06

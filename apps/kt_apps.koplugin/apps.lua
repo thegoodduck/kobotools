@@ -774,4 +774,5 @@ return {
     { name = "nurimisaki", label = "Nurimisaki", desc = "Shading puzzle: the open area is connected, has no 2×2 block, and its dead ends are the circles", cat = "Games" },
     { name = "hidoku", label = "Hidoku", desc = "Number chain puzzle: 1 to the end, each number touching the next, diagonals allowed", cat = "Games" },
     { name = "pitch", label = "Pitch", desc = "Auction Pitch (Setback): bid, name trumps, and take High, Low, Jack and Game against three", cat = "Games" },
+    { name = "shakashaka", label = "Shakashaka", desc = "Put black triangles in white squares so every white area is a rectangle, straight or turned 45°", cat = "Games" },
 }
