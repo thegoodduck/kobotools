@@ -1,114 +1,117 @@
--- Sim: six dots, fifteen lines. Take turns colouring lines; the first to complete a triangle in their own colour loses.
+-- Sim: six dots, fifteen lines. Colour lines in turn; whoever first makes a triangle of their own colour loses
 return function(on_close)
     local K = require("ktkit")
     local D = require("ktduel")
-    local E, IDX = {}, {}
-    for a = 1, 6 do for b = a + 1, 6 do E[#E + 1] = { a, b }; IDX[a * 8 + b] = #E end end
-    local function e(a, b) if a > b then a, b = b, a end return IDX[a * 8 + b] end
-    local TRI = {}
-    for a = 1, 6 do for b = a + 1, 6 do for c = b + 1, 6 do TRI[#TRI + 1] = { e(a, b), e(b, c), e(a, c) } end end end
-    local TRIOF = {}
-    for i = 1, 15 do TRIOF[i] = {} end
-    for _, t in ipairs(TRI) do for _, x in ipairs(t) do table.insert(TRIOF[x], t) end end
+    local E, TRI = {}, {}
+    for a = 1, 6 do for b = a + 1, 6 do E[#E + 1] = { a, b } end end
+    local idx = {}
+    for i, e in ipairs(E) do idx[e[1] * 8 + e[2]] = i; idx[e[2] * 8 + e[1]] = i end
+    for a = 1, 6 do for b = a + 1, 6 do for c = b + 1, 6 do TRI[#TRI + 1] = { idx[a * 8 + b], idx[b * 8 + c], idx[a * 8 + c] } end end end
+    -- the triangles through each edge
+    local through = {}
+    for i = 1, #E do through[i] = {} end
+    for _, t in ipairs(TRI) do for _, e in ipairs(t) do table.insert(through[e], t) end end
+    local function makesTri(c, i, p)
+        for _, t in ipairs(through[i]) do
+            local n = 0
+            for _, e in ipairs(t) do if e == i or c[e] == p then n = n + 1 end end
+            if n == 3 then return t end
+        end
+    end
     local function moves(s)
         local out = {}
-        for i = 1, 15 do if not s.e[i] then out[#out + 1] = { i } end end
+        for i = 1, #E do if s.c[i] == 0 then out[#out + 1] = { i } end end
         return out
     end
     local function play(s, m)
-        local n = D.copy1(s.e)
-        n[m[1]] = s.turn
-        return { e = n, turn = 3 - s.turn, last = m[1] }
+        local c = {}
+        for i = 1, #E do c[i] = s.c[i] end
+        local tri = makesTri(s.c, m[1], s.turn)
+        c[m[1]] = s.turn
+        return { c = c, turn = 3 - s.turn, ply = s.ply + 1, lost = tri and s.turn, tri = tri }
     end
-    local function loseTri(s)
-        if not s.last then return end
-        local p = s.e[s.last]
-        for _, t in ipairs(TRIOF[s.last]) do if s.e[t[1]] == p and s.e[t[2]] == p and s.e[t[3]] == p then return t end end
-    end
-    local function over(s)
-        if loseTri(s) then return 3 - s.e[s.last] end
-    end
-    local function safe(s, p)
-        local n = 0
-        for i = 1, 15 do if not s.e[i] then
-            local ok = true
-            for _, t in ipairs(TRIOF[i]) do
-                local c = 0
-                for _, x in ipairs(t) do if x ~= i and s.e[x] == p then c = c + 1 end end
-                if c == 2 then ok = false break end
+    local function over(s) if s.lost then return 3 - s.lost end end
+    -- safe lines left for each side: more room to wait is better
+    local function eval(s)
+        local safe = { 0, 0 }
+        for i = 1, #E do
+            if s.c[i] == 0 then
+                for p = 1, 2 do if not makesTri(s.c, i, p) then safe[p] = safe[p] + 1 end end
             end
-            if ok then n = n + 1 end
-        end end
-        return n
+        end
+        return (safe[1] - safe[2]) * 10
     end
-    local function eval(s) return safe(s, 1) - safe(s, 2) end
-    local function pts(x, y, w, h)
-        local r = math.min(w, h) * 0.4
-        local cx, cy = x + w / 2, y + h / 2
-        local P = {}
-        for i = 1, 6 do local a = (i - 1) / 6 * 2 * math.pi - math.pi / 2 P[i] = { cx + r * math.cos(a), cy + r * math.sin(a) } end
-        return P, r
+    local function geom(w, h)
+        local r = math.floor(math.min(w, h) * 0.38)
+        return math.floor(w / 2), math.floor(h / 2), r
+    end
+    local function pt(k, cx, cy, r)
+        local a = math.pi / 2 + (k - 1) * math.pi / 3
+        return cx + math.floor(r * math.cos(a) + 0.5), cy - math.floor(r * math.sin(a) + 0.5)
     end
     local COL = { K.C.blue, K.C.red }
     D.run{
-        app = "sim", title = "Sim", color = K.C.indigo or K.C.navy, on_close = on_close,
-        names = { "Blue", "Red" }, ai = "ab", ai_time = { 0.2, 1.2, 3 }, ai_depth = { 1, 4, 30 }, noise = 2,
-        order = function(s, m)
-            local sc = 0
-            for _, t in ipairs(TRIOF[m[1]]) do for _, x in ipairs(t) do if x ~= m[1] and s.e[x] == s.turn then sc = sc - 1 end end end
-            return sc
-        end,
-        rules = "Six dots, fifteen possible lines between them. Take turns colouring one uncoloured line in your colour.\n\nThe first player to complete a TRIANGLE of three lines in their own colour (with corners on any three dots) LOSES. Triangles with mixed colours don't count.\n\nA draw is impossible: by the time all 15 lines are coloured somebody must have a triangle. The second player can always win with perfect play — good luck going first!\n\nTap a grey line to colour it. A dashed outline shows lines that would complete a triangle for you.",
-        new = function() return { e = {}, turn = 1 } end,
+        app = "sim", title = "Sim", color = K.rgb(0x4A, 0x3A, 0x6A), on_close = on_close,
+        names = { "Blue", "Red" }, ai = "ab", ai_time = { 0.3, 1, 3 }, ai_depth = { 2, 30, 30 }, noise = 6,
+        rules = "Sim was invented by the mathematician Gustavus Simmons in 1969. Six dots are joined by fifteen lines.\n\nTake turns colouring one uncoloured line in your colour (Blue starts). If you make a triangle whose three sides are all YOUR colour (with its corners on the dots), you lose. Triangles made where the lines cross in the middle don't count.\n\nThe game can't end in a draw: with six dots, someone must make a triangle (that's a famous bit of Ramsey theory). With perfect play the second player wins, but it's very easy to slip.\n\nTap a line to colour it. Lines that would make a triangle for the player to move are shown dashed in red.",
+        new = function() local c = {} for i = 1, #E do c[i] = 0 end return { c = c, turn = 1, ply = 0 } end,
         moves = moves, play = play, over = over, eval = eval,
-        status = function(s) return string.format("%d lines left · safe for you: %d", 15 - (function() local n = 0 for i = 1, 15 do if s.e[i] then n = n + 1 end end return n end)(), safe(s, s.turn)) end,
+        status = function(s)
+            local safe = 0
+            for i = 1, #E do if s.c[i] == 0 and not makesTri(s.c, i, s.turn) then safe = safe + 1 end end
+            return string.format("%d lines left · %d safe for %s", 15 - s.ply, safe, s.turn == 1 and "Blue" or "Red")
+        end,
+        result_text = function(s, r, ctx)
+            local loser = s.lost == 1 and "Blue" or "Red"
+            if ctx.mode() == 3 then return loser .. " made a triangle: " .. (r == 1 and "Blue" or "Red") .. " wins" end
+            return ctx.human(r) and "You win! ★ The computer made a triangle" or "You made a triangle: the computer wins"
+        end,
         paint = function(bb, x, y, w, h, s, ui)
-            local P, R = pts(x, y, w, h)
-            K.fill(bb, x, y, w, h, K.WHITE)
-            local bad = loseTri(s)
-            local badset = {}
-            for _, i in ipairs(bad or {}) do badset[i] = true end
-            for i, ed in ipairs(E) do
-                local a, b = P[ed[1]], P[ed[2]]
-                local c = s.e[i]
-                if c then
-                    K.line(bb, a[1], a[2], b[1], b[2], badset[i] and 16 or 10, badset[i] and K.C.orange or COL[c])
-                    if badset[i] then K.line(bb, a[1], a[2], b[1], b[2], 6, COL[c]) end
+            K.fill(bb, x, y, w, h, K.rgb(0xF6, 0xF4, 0xEE))
+            local cx, cy, r = geom(w, h)
+            cx, cy = x + cx, y + cy
+            local lastE = ui.last and not ui.last.pass and ui.last[1]
+            for i, e in ipairs(E) do
+                local x1, y1 = pt(e[1], cx, cy, r)
+                local x2, y2 = pt(e[2], cx, cy, r)
+                local v = s.c[i]
+                if v ~= 0 then
+                    local hot = s.tri and (s.tri[1] == i or s.tri[2] == i or s.tri[3] == i)
+                    K.line(bb, x1, y1, x2, y2, hot and 16 or 10, COL[v])
+                    if i == lastE then K.line(bb, x1, y1, x2, y2, 4, K.C.yellow) end
+                elseif not s.lost and makesTri(s.c, i, s.turn) then
+                    -- dashed: a trap for the player to move
+                    for k = 0, 9, 2 do
+                        local ax, ay = x1 + (x2 - x1) * k / 10, y1 + (y2 - y1) * k / 10
+                        local bx, by = x1 + (x2 - x1) * (k + 1) / 10, y1 + (y2 - y1) * (k + 1) / 10
+                        K.line(bb, math.floor(ax), math.floor(ay), math.floor(bx), math.floor(by), 6, K.C.red)
+                    end
                 else
-                    -- would this line complete a triangle for the player to move?
-                    local deadly = false
-                    for _, t in ipairs(TRIOF[i]) do
-                        local n = 0
-                        for _, x2 in ipairs(t) do if x2 ~= i and s.e[x2] == s.turn then n = n + 1 end end
-                        if n == 2 then deadly = true end
-                    end
-                    for k = 0, 19, 2 do
-                        local f0, f1 = k / 20, (k + 1) / 20
-                        K.line(bb, a[1] + (b[1] - a[1]) * f0, a[2] + (b[2] - a[2]) * f0, a[1] + (b[1] - a[1]) * f1, a[2] + (b[2] - a[2]) * f1, deadly and 3 or 4, deadly and K.LIGHT or K.GRAY)
-                    end
+                    K.line(bb, x1, y1, x2, y2, 3, K.rgb(0xA8, 0xA8, 0xB0))
                 end
             end
-            if s.last then
-                local ed = E[s.last]
-                local a, b = P[ed[1]], P[ed[2]]
-                K.circle(bb, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2, 12, K.C.yellow)
+            for k = 1, 6 do
+                local px, py = pt(k, cx, cy, r)
+                K.circle(bb, px, py, 26, K.BLACK)
+                K.circle(bb, px, py, 21, K.WHITE)
             end
-            for i = 1, 6 do D.stone(K, bb, P[i][1], P[i][2], R * 0.07, K.DARK) end
         end,
         tap = function(s, ui, tx, ty, w, h)
-            local P, R = pts(0, 0, w, h)
-            local best, bd = nil, (R * 0.12) ^ 2
-            for i, ed in ipairs(E) do if not s.e[i] then
-                local a, b = P[ed[1]], P[ed[2]]
-                local vx, vy = b[1] - a[1], b[2] - a[2]
-                local t = ((tx - a[1]) * vx + (ty - a[2]) * vy) / (vx * vx + vy * vy)
-                if t > 0.08 and t < 0.92 then
-                    local px, py = a[1] + vx * t, a[2] + vy * t
-                    local d = (px - tx) ^ 2 + (py - ty) ^ 2
-                    if d < bd then bd, best = d, i end
+            local cx, cy, r = geom(w, h)
+            -- the nearest uncoloured line, within reach
+            local best, bd
+            for i, e in ipairs(E) do
+                if s.c[i] == 0 then
+                    local x1, y1 = pt(e[1], cx, cy, r)
+                    local x2, y2 = pt(e[2], cx, cy, r)
+                    local dx, dy = x2 - x1, y2 - y1
+                    local t = math.max(0.08, math.min(0.92, ((tx - x1) * dx + (ty - y1) * dy) / (dx * dx + dy * dy)))
+                    local px, py = x1 + t * dx, y1 + t * dy
+                    local d = (tx - px) ^ 2 + (ty - py) ^ 2
+                    if not bd or d < bd then best, bd = i, d end
                 end
-            end end
-            if best then return { best } end
+            end
+            if best and bd < 60 * 60 then return { best } end
         end,
     }
 end

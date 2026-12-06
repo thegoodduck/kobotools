@@ -747,4 +747,5 @@ return {
     { name = "cassino", label = "Cassino", desc = "Classic fishing card game: take cards that add up to yours, build or trail; vs the computer to 21", cat = "Games" },
     { name = "codeword", label = "Codeword", desc = "A crossword with no clues: every letter is a number; crack the code from a few given letters", cat = "Games" },
     { name = "toguz", label = "Toguz Korgool", desc = "Kazakh mancala: nine holes a side, 162 stones, even captures and the tuzdik; vs CPU or 2 players", cat = "Games" },
+    { name = "sim", label = "Sim", desc = "Six dots, fifteen lines: colour lines in turn; the first to make a triangle of their colour loses", cat = "Games" },
 }
