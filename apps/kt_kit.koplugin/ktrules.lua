@@ -252,6 +252,16 @@ After that, each turn slide one of your stones one step, in any of the eight dir
 Win with four of your stones in a straight line (across, down or diagonal) or on the four corners of a 2×2 square.
 
 If neither side has won after 60 slides each, the game is a draw. Undo takes back your last move (and the computer's reply).]],
+    cruel = [[The four aces start on the foundations; the other 48 cards are dealt face up into twelve piles of four.
+
+Only the top (lowest) card of each pile can move, one card at a time:
+• home to its foundation, which builds up in suit from the ace to the king;
+• onto the top card of another pile of the same suit and one rank higher (a 7♥ on the 8♥).
+An empty pile stays empty.
+
+When you are stuck, Redeal: the piles are gathered up in order, from the first to the last, and dealt out again in fours without shuffling. You may redeal as often as it changes something.
+
+Tap a pile to pick up its top card, then tap where it should go; tap the same pile again (or the foundations) to send it home. Home ▲ sends every card that can go. You win when all 52 cards are home.]],
     spades = "You and North (across the table) play against West and East. Each hand all 52 cards are dealt and everyone bids how many tricks they will take; your bid and North's add up to your team's contract.\n\nFollow the suit that was led if you can; otherwise play any card. Spades are trumps: the highest spade wins the trick, else the highest card of the suit led. Spades can't be led until one has been played (unless you hold nothing else).\n\nMake the contract: 10 points per trick bid, +1 per extra trick (a 'bag'). Fall short: minus 10 per trick bid. Every 10 bags cost 100 points. Nil: bid to take no tricks at all, +100 if you manage it, -100 if not.\n\nFirst team to 500 wins (a team down at -200 loses).",
     euchre = "You and North (across the table) play against West and East with 24 cards (9 to ace). Everyone gets five cards and one is turned up.\n\nMaking trump: in turn, each player may order the turned-up card's suit as trump (the dealer then picks that card up and discards one) or pass. If all four pass, the card is turned down and each may name another suit, or pass; if it comes back to the dealer, the dealer must name one.\n\nTrumps, highest first: the jack of trump (right bower), the other jack of the same colour (left bower, which counts as trump), then A K Q 10 9. Follow the suit led if you can; the highest trump wins, else the highest card of the suit led.\n\nThe side that made trump scores 1 for taking 3 or 4 tricks and 2 for all five. If it takes fewer than 3 it is euchred and the other side scores 2. First to 10 wins.\n\nGoing alone: whoever makes trump may play without their partner (who sits the hand out). Taking all five tricks alone scores 4.",
     hangman = "Guess the hidden word one letter at a time. Each wrong letter adds a part to the drawing; finish the word before the drawing is complete.",
