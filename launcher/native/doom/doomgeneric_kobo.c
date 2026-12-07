@@ -2,8 +2,7 @@
 // multitouch gamepad (portrait: game on top, pad below).
 // Usage: kt-doom <font.ttf> [doom args, e.g. -iwad doom1.wad]
 // Display: each frame is the game scaled 320x200 -> 1072x670, sent as A2 + HW Floyd-Steinberg dither
-// (the "Turbo colour" recipe from kt_youtube); a non-flashing GCC16 pass every CLEAN_EVERY frames
-// and the ◐ button clear the ghosts. Built with -DKT_HOST it runs on the PC without screen or touch,
+// (the "Turbo colour" recipe from kt_youtube). Nothing ever flashes: CLEAN redraws with non-flashing GLRC16. Built with -DKT_HOST it runs on the PC without screen or touch,
 // plays a scripted key sequence and writes PPM screenshots (see build-doom.sh).
 #include "doomgeneric.h"
 #include <errno.h>
@@ -53,7 +52,6 @@
 #define H 1448
 #define GAME_H 670                 // 320x200 * 3.35
 #define FRAME_MS 80                // min time between panel updates (~12 fps; A2 takes ~120 ms)
-#define CLEAN_EVERY 90             // frames between automatic ghost-cleaning refreshes
 #define MAX_DEV 16
 #define NSLOT 10
 #define BIT(arr, b) ((arr[(b) / (8 * sizeof(long))] >> ((b) % (8 * sizeof(long)))) & 1)
@@ -415,7 +413,7 @@ void DG_Init(void)
     open_inputs();
     draw_pad();
     fill(0, 0, W, GAME_H, 0, 0, 0);
-    blit(0, H, color_panel ? WFM_GCC16 : WFM_GC16, 1, HWD_PASSTHROUGH);
+    blit(0, H, color_panel ? WFM_GLRC16 : WFM_REAGL, 0, HWD_PASSTHROUGH);
 }
 
 void DG_DrawFrame(void)
@@ -426,12 +424,11 @@ void DG_DrawFrame(void)
     last_blit = now;
     frames++;
     scale_game();
-    if (clean_req) { // whole screen, flashing: clears all ghosts
+    // never flashing: game frames stream on A2; CLEAN redraws everything with the non-flashing REAGL waveform
+    if (clean_req) {
         clean_req = 0;
         draw_pad();
-        blit(0, H, color_panel ? WFM_GCC16 : WFM_GC16, 1, HWD_PASSTHROUGH);
-    } else if (frames % CLEAN_EVERY == 0) {
-        blit(0, GAME_H, color_panel ? WFM_GCC16 : WFM_GC16, 0, HWD_PASSTHROUGH);
+        blit(0, H, color_panel ? WFM_GLRC16 : WFM_REAGL, 0, HWD_PASSTHROUGH);
     } else {
         blit(0, GAME_H, WFM_A2, 0, HWD_FLOYD_STEINBERG);
     }
