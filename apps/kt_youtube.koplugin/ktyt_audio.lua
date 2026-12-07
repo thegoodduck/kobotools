@@ -25,6 +25,7 @@ A.FLAG = "/tmp/kt-yt-audio.on"
 A.PID = "/tmp/kt-yt-audio.pid"
 A.LOG = "/tmp/kt-yt-audio.log"
 A.LAUNCHER = "/tmp/kt-yt-chromium-audio.sh"
+A.DELAY = "/tmp/kt-yt-audio.delay" -- bytes of silence played before the sound (lip sync), read at each gst (re)start
 A.RATE, A.CHANNELS = 48000, 2
 
 local function readf(p, n)
@@ -144,20 +145,31 @@ function A.start()
     local sink = os.getenv("KT_YT_AUDIO_SINK") or "mtkbtmwrpcaudiosink"
     local gst = os.getenv("KT_BT_GST") or "gst-launch-1.0"
     local pipeline = string.format(
-        "%s -q filesrc location=%s ! rawaudioparse use-sink-caps=false format=pcm pcm-format=s16le sample-rate=%d num-channels=%d ! audioconvert ! audioresample quality=2 ! %s",
-        gst, A.FIFO, A.RATE, A.CHANNELS, sink)
+        "{ head -c $SIL /dev/zero; cat %s; } | %s -q fdsrc fd=0 ! rawaudioparse use-sink-caps=false format=pcm pcm-format=s16le sample-rate=%d num-channels=%d"
+        .. " ! audioconvert ! audioresample quality=2 ! %s",
+        A.FIFO, gst, A.RATE, A.CHANNELS, sink)
     -- detached loop (own session/process group): restarts gst after every stream end, while the flag exists
     -- ...and only while KOReader is alive (a crash / kill must not leave it behind)
     local ko = C.getpid()
     -- (gst blocks inside the FIFO open while nothing plays, so a watcher kills the whole group: "kill 0")
     local loop = string.format(
         "echo $$ > %s; ( while [ -e %s ] && [ -d /proc/%d ]; do sleep 2; done; kill 0 ) & "
-        .. "while [ -e %s ] && [ -d /proc/%d ]; do %s >> %s 2>&1; sleep 1; done",
-        A.PID, A.FLAG, ko, A.FLAG, ko, pipeline, A.LOG)
+        .. "while [ -e %s ] && [ -d /proc/%d ]; do read SIL < %s; SIL=${SIL:-0}; %s >> %s 2>&1; sleep 1; done",
+        A.PID, A.FLAG, ko, A.FLAG, ko, A.DELAY, pipeline, A.LOG)
     writef(A.LOG, "")
     os.execute(string.format("setsid sh -c '%s' </dev/null >/dev/null 2>&1 &", loop))
     logger.info("kt_youtube audio: started ->", sink)
     return true
+end
+
+-- Lip sync: hold the sound back by `sec` by playing that much silence first. Everything stays paced
+-- by the real-time sink, so Chromium's FIFO writes still block and its media clock is untouched (an
+-- unbounded GStreamer queue here made YouTube buffer forever). Applies at the next GStreamer start
+-- (pause / seek / next video).
+function A.setDelay(sec)
+    sec = math.max(0, math.min(1.5, sec or 0))
+    local frames = math.floor(sec * A.RATE)
+    writef(A.DELAY, string.format("%d\n", frames * A.CHANNELS * 2))
 end
 
 function A.stop()

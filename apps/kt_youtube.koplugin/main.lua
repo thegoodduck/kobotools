@@ -1613,6 +1613,13 @@ function App.openSettings()
               sub = "Fixes orange / blue-tinted videos by itself, per video. Strong = more neutral, gentle keeps sunsets warm", fn = function()
                 local d = ({ gentle = "strong", strong = "off", off = "gentle" })[s:get("autocolor", "gentle")] or "gentle"
                 s:set("autocolor", d); s:flush(); App.refreshTop() end },
+            { icon = "♪", icon_bg = K.C.blue, text = "Sound delay (lip sync): " .. s:get("av_delay_ms", 200) .. " ms",
+              sub = "Holds the sound back so it matches the e-ink picture. Words before lips: more. Lips first: less", fn = function()
+                local opts = { 0, 100, 200, 300, 400, 500, 600, 800, 1000 }
+                local names = {}
+                for i, v in ipairs(opts) do names[i] = v .. " ms" end
+                K.choose("Sound delay (applies after pause / next video)", names, function(i)
+                    s:set("av_delay_ms", opts[i]); s:flush(); require("ktyt_audio").setDelay(opts[i] / 1000); App.refreshTop() end) end },
             { icon = "◉", icon_bg = BLACK, text = "Colour reset (flash): " .. (s:get("flash_every", 120) > 0 and ("after " .. s:get("flash_every", 120) .. " frames of motion") or "never"),
               sub = "Stops colours drifting; counts only the parts of the picture that moved", fn = function()
                 K.choose("Colour reset flash", { "After 60 frames of motion", "After 120 frames of motion", "After 300 frames of motion", "Never" }, function(i)
@@ -2636,6 +2643,7 @@ function App.setupSound()
         App.sound_why = "turned off in Settings"
     end
     local started = App.sound_dev ~= nil and AU.start()
+    if started then AU.setDelay(App.store:get("av_delay_ms", 200) / 1000) end
     if not started then App.sound_dev = nil end
     pcall(function() -- for remote debugging over kt_link
         local f = io.open(K.dataDir("youtube") .. "/sound.txt", "w")
