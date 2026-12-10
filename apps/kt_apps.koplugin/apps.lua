@@ -794,4 +794,6 @@ return {
     { name = "sukoro", label = "Sukoro", desc = "Logic puzzle: pick the number squares; each counts its numbered neighbours, equal numbers never touch", cat = "Games" },
     { name = "penguin", label = "Penguin", desc = "Skill patience: the beak sets the foundations, suits wrap round, runs move together, seven flipper cells", cat = "Games" },
     { name = "cardrack", label = "Card Rack", desc = "Card game vs the computer: swap cards into your ten slots until they run low to high, first to 500", cat = "Games" },
+    { name = "doom", label = "Doom", desc = "The 1993 shooter, episode 1 (shareware): on-screen gamepad, fast dithered colour", cat = "Games" },
+    { name = "einkbench", label = "E-ink Bench", desc = "Measure how fast each e-ink waveform really is on this panel: latency, parallel bands, queueing; saved as JSON", cat = "Tools" },
 }
