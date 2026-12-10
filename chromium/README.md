@@ -25,6 +25,18 @@ Chromium, shown as a screenshot full screen; taps/swipes are mapped back to mous
   ("SkFontMgr_FontConfigInterface: Not implemented") as soon as a form control is rendered.
 - Sizes: binary 146 MiB, `lib/` 27 MB, `resources.pak` 13, `icudtl.dat` 11, rest < 10.
 
+## Updating over Wi-Fi (GitHub Releases)
+The bundle is too big for git, so it ships as a GitHub release instead:
+1. PC: `chromium/build-bundle.sh`, then `tools/release-chromium.sh` (needs `gh` logged in; `--dry-run` packs
+   without publishing). It writes `BUNDLE_VERSION` into the bundle and publishes release `chromium-<version>`
+   (never marked "latest") with `kt-chromium.tar.gz` + `kt-chromium.json` (size, SHA-256, file count, unpacked bytes).
+2. Kobo: Claude Apps → Updates → **Chromium engine**. It finds the newest `chromium-*` release of the repository and
+   branch settings already used by "Update from GitHub" (a private repo needs the read-only token), checks free space
+   (tarball + unpacked + 32 MB), streams the download to `.adds/kt-chromium.tar.gz.part` while hashing it, unpacks to
+   `.adds/chromium.ktnew/`, checks the ELF header, loader, `chromium.sh`, `BUNDLE_VERSION`, file count and byte total,
+   copies fonts you added to the old `fonts/`, then swaps folders by rename (old one put back if that fails).
+   Nothing changes on the Kobo until every check passed.
+
 ## chromium.sh
 Needs fd 3 (DevTools commands in) and fd 4 (responses out) from the parent. Sets `HOME`, `TMPDIR`, cache and profile under
 `/tmp/kt-chromium` (tmpfs; no `/dev/shm` needed -> `--disable-dev-shm-usage`), `LD_LIBRARY_PATH` to the bundle only

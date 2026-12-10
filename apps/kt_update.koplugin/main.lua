@@ -443,8 +443,229 @@ _G.KT_APPS.update = function(on_close)
             end)
         end)
     end
+    -- ---------------------------------------------------------------- Chromium engine (GitHub Releases, no PC)
+    -- The bundle (~210 MB unpacked) can't live in git. tools/release-chromium.sh on the PC publishes it as a
+    -- GitHub release tagged "chromium-<version>" with two assets: kt-chromium.json (version, size, sha256) and
+    -- kt-chromium.tar.gz. Here: find the newest such release, check free space, stream the tarball to the user
+    -- partition while hashing it (never whole in RAM), unpack into a staging folder, check it, then swap folders
+    -- by rename. The old engine stays in place until the new one is complete; fonts the user added are kept.
+    local ADDS = "/mnt/onboard/.adds"
+    local CR_DIR, CR_STAGE, CR_OLD = ADDS .. "/chromium", ADDS .. "/chromium.ktnew", ADDS .. "/chromium.ktold"
+    local CR_PART = ADDS .. "/kt-chromium.tar.gz.part"
+    local function crAvailable() return lfs.attributes(ADDS, "mode") == "directory" end
+    local function crInstalled()
+        if lfs.attributes(CR_DIR .. "/chromium-headless-shell", "mode") ~= "file" then return nil end
+        local f = io.open(CR_DIR .. "/BUNDLE_VERSION", "r")
+        local v = f and f:read("*l")
+        if f then f:close() end
+        return v and v ~= "" and v or "unknown (installed from the PC)"
+    end
+    local function sh(cmd)
+        local rc = os.execute(cmd)
+        return rc == 0 or rc == true
+    end
+    local function cleanup()
+        sh("rm -rf '" .. CR_STAGE .. "' '" .. CR_PART .. "'")
+    end
+
+    -- GET with redirects. The first hop carries `headers`; redirected hops don't (signed asset URLs refuse extra
+    -- auth). newSink() is called per hop, so a redirect's body never ends up in the result. -> code | nil, err
+    local function crRequest(url, headers, newSink, total_timeout)
+        local h = headers
+        for _ = 1, 6 do
+            local ok, code, rh = pcall(function()
+                local http = url:match("^http://") and require("socket.http") or require("ssl.https")
+                local socketutil = require("socketutil")
+                local hh = { ["User-Agent"] = "kobotools-update", ["Accept-Encoding"] = "identity" }
+                for k, v in pairs(h or {}) do hh[k] = v end
+                socketutil:set_timeout(30, total_timeout or 60)
+                local r, c, rhh = http.request{ url = url, method = "GET", headers = hh, redirect = false, sink = newSink() }
+                socketutil:reset_timeout()
+                if r == nil then error("network error: " .. tostring(c)) end
+                return c, rhh
+            end)
+            if not ok then
+                pcall(function() require("socketutil"):reset_timeout() end)
+                return nil, (tostring(code):gsub("^[^\n]-%.lua:%d+: ", ""))
+            end
+            local loc = (code == 301 or code == 302 or code == 303 or code == 307 or code == 308) and type(rh) == "table"
+                and (rh.location or rh.Location)
+            if not loc then return code end
+            url, h = loc, nil
+        end
+        return nil, "too many redirects"
+    end
+    -- an asset of a release: the API address (works for private repos with the token) or the public one
+    local function assetRequest(asset, newSink, total_timeout)
+        local tok = ghToken()
+        if tok then
+            return crRequest(asset.url, { Authorization = "Bearer " .. tok, Accept = "application/octet-stream" }, newSink, total_timeout)
+        end
+        return crRequest(asset.browser_download_url, nil, newSink, total_timeout)
+    end
+
+    -- like K.work, but fn(progress) can replace the message while it runs
+    local function crWork(first, fn, done)
+        local InfoMessage = require("ui/widget/infomessage")
+        local function go()
+            local msg = InfoMessage:new{ text = first }
+            UIManager:show(msg); UIManager:forceRePaint()
+            local function progress(text)
+                UIManager:close(msg)
+                msg = InfoMessage:new{ text = text }
+                UIManager:show(msg); UIManager:forceRePaint()
+            end
+            local ok, a, b = pcall(fn, progress)
+            UIManager:close(msg); UIManager:forceRePaint()
+            if not ok then a, b = nil, (tostring(a):gsub("^[^\n]-%.lua:%d+: ", "")) end
+            done(a, b)
+        end
+        local okn, NetworkMgr = pcall(require, "ui/network/manager")
+        if okn and NetworkMgr and NetworkMgr.runWhenOnline then NetworkMgr:runWhenOnline(go) else go() end
+    end
+
+    local function mb(n) return string.format("%.0f MB", (tonumber(n) or 0) / 1048576) end
+
+    -- newest "chromium-*" release and its manifest -> { tag, manifest, tgz } | nil, err
+    local function crFind()
+        local list, err = ghApi("/repos/" .. ghRepo() .. "/releases?per_page=30")
+        if not list then return nil, err end
+        for _, rel in ipairs(list) do
+            if type(rel) == "table" and type(rel.tag_name) == "string" and rel.tag_name:match("^chromium%-")
+                and rel.draft ~= true and rel.prerelease ~= true and type(rel.assets) == "table" then
+                local jasset, tasset
+                for _, a in ipairs(rel.assets) do
+                    if type(a) == "table" and a.name == "kt-chromium.json" then jasset = a end
+                    if type(a) == "table" and a.name == "kt-chromium.tar.gz" then tasset = a end
+                end
+                if jasset and tasset then
+                    local parts = {}
+                    local code, e = assetRequest(jasset, function() parts = {}; return require("ltn12").sink.table(parts) end, 60)
+                    if not code then return nil, e end
+                    if code ~= 200 then return nil, "manifest download answered HTTP " .. tostring(code) end
+                    local ok, m = pcall(json.decode, table.concat(parts))
+                    if not ok or type(m) ~= "table" or m.format ~= 1 or type(m.version) ~= "string"
+                        or type(m.sha256) ~= "string" or not m.sha256:match("^%x+$") or #m.sha256 ~= 64
+                        or type(m.size) ~= "number" or type(m.unpacked_bytes) ~= "number" then
+                        return nil, "the release " .. rel.tag_name .. " has a manifest this version of Updates doesn't understand."
+                    end
+                    if type(tasset.size) == "number" and tasset.size ~= m.size then
+                        return nil, "the release's tarball size doesn't match its manifest."
+                    end
+                    return { tag = rel.tag_name, manifest = m, tgz = tasset }
+                end
+            end
+        end
+        return nil, "no Chromium release on " .. ghRepo() .. " yet (the PC publishes one with tools/release-chromium.sh)."
+    end
+
+    local function crInstall(found)
+        local m = found.manifest
+        crWork("Preparing…", function(progress)
+            local need = m.size + m.unpacked_bytes + 32 * 1048576
+            local okdf, _, free = pcall(function() return require("ffi/util").df(ADDS) end)
+            if okdf and free and free < need then
+                return nil, "not enough free space: needs " .. mb(need) .. ", the Kobo has " .. mb(free) .. " free."
+            end
+            cleanup()
+            -- 1. download, hashing on the way
+            local digest, got, next_note = nil, 0, 0
+            local fh
+            local code, err = assetRequest(found.tgz, function()
+                if fh then fh:close() end
+                fh = assert(io.open(CR_PART, "wb"))
+                digest, got, next_note = sha2.sha256(), 0, 0
+                return function(chunk, e)
+                    if chunk == nil then return 1 end -- end of body (the file is closed below)
+                    local okw, werr = fh:write(chunk)
+                    if not okw then return nil, "write failed: " .. tostring(werr) end
+                    digest(chunk)
+                    got = got + #chunk
+                    if got >= next_note then
+                        next_note = got + 4 * 1048576
+                        progress(string.format("Downloading Chromium %s…\n%s of %s", m.version, mb(got), mb(m.size)))
+                    end
+                    return 1
+                end
+            end, 3600)
+            if fh then fh:close() end
+            if not code then cleanup(); return nil, "download failed: " .. tostring(err) end
+            if code ~= 200 then cleanup(); return nil, "download answered HTTP " .. tostring(code) end
+            if got ~= m.size then cleanup(); return nil, "download incomplete (" .. mb(got) .. " of " .. mb(m.size) .. ")." end
+            if digest() ~= m.sha256:lower() then cleanup(); return nil, "the download is corrupt (SHA-256 mismatch). Nothing was changed." end
+            -- 2. unpack next to the old engine
+            progress("Unpacking Chromium " .. m.version .. "…\n(about a minute)")
+            if not (sh("mkdir -p '" .. CR_STAGE .. "'") and sh("tar -xzf '" .. CR_PART .. "' -C '" .. CR_STAGE .. "'")) then
+                cleanup(); return nil, "unpacking failed (full storage?). Nothing was changed."
+            end
+            os.remove(CR_PART)
+            local new = CR_STAGE .. "/chromium"
+            -- 3. check it is complete and what the manifest says
+            local files, bytes = walk(new, nil, {}), 0
+            for _, r in ipairs(files) do bytes = bytes + (lfs.attributes(new .. "/" .. r, "size") or 0) end
+            local f = io.open(new .. "/chromium-headless-shell", "rb")
+            local magic = f and f:read(4)
+            if f then f:close() end
+            local vf = io.open(new .. "/BUNDLE_VERSION", "r")
+            local ver = vf and vf:read("*l")
+            if vf then vf:close() end
+            if magic ~= "\127ELF" or lfs.attributes(new .. "/lib/ld-linux-armhf.so.3", "mode") ~= "file"
+                or lfs.attributes(new .. "/chromium.sh", "mode") ~= "file" or ver ~= m.version
+                or (type(m.files) == "number" and #files ~= m.files) or bytes ~= m.unpacked_bytes then
+                cleanup(); return nil, "the unpacked engine is incomplete or doesn't match its release. Nothing was changed."
+            end
+            -- 4. keep fonts the user dropped into the old engine
+            if lfs.attributes(CR_DIR .. "/fonts", "mode") == "directory" then
+                for name in lfs.dir(CR_DIR .. "/fonts") do
+                    if name ~= "." and name ~= ".." and not lfs.attributes(new .. "/fonts/" .. name)
+                        and lfs.attributes(CR_DIR .. "/fonts/" .. name, "mode") == "file" and not name:find("'") then
+                        sh("cp '" .. CR_DIR .. "/fonts/" .. name .. "' '" .. new .. "/fonts/'")
+                    end
+                end
+            end
+            -- 5. swap: old -> .ktold, new -> chromium (put the old one back if that fails)
+            sh("rm -rf '" .. CR_OLD .. "'")
+            local had_old = lfs.attributes(CR_DIR, "mode") == "directory"
+            if had_old and not os.rename(CR_DIR, CR_OLD) then
+                cleanup(); return nil, "couldn't move the old engine aside (is Chromium or YouTube still running?)."
+            end
+            if not os.rename(new, CR_DIR) then
+                if had_old then os.rename(CR_OLD, CR_DIR) end
+                cleanup(); return nil, "couldn't put the new engine in place; the old one is back."
+            end
+            progress("Removing the old engine…")
+            sh("rm -rf '" .. CR_OLD .. "'")
+            cleanup()
+            sh("sync")
+            return { version = m.version, was = had_old }
+        end, function(r, err)
+            if not r then return K.info("Chromium update failed: " .. tostring(err), 10) end
+            K.viewer("Updates", "Chromium engine " .. r.version .. " is installed" .. (r.was and " (the old one was removed)" or "")
+                .. ".\n\nChromium and YouTube use it the next time they start. The first start after an update can take a minute.")
+            if rebuild then rebuild() end
+        end)
+    end
+
+    local function crCheck()
+        if not crAvailable() then return K.info("The Chromium engine can only be installed on the Kobo.") end
+        K.work("Asking GitHub for the newest Chromium engine…", crFind, function(found, err)
+            if not found then return K.info("Couldn't check for Chromium: " .. tostring(err), 8) end
+            local m, have = found.manifest, crInstalled()
+            local okdf, _, free = pcall(function() return require("ffi/util").df(ADDS) end)
+            local text = string.format("Chromium engine %s%s\nDownload %s, %s on the Kobo.\nInstalled: %s%s",
+                m.version, m.chromium and (" (Chromium " .. tostring(m.chromium) .. ")") or "", mb(m.size), mb(m.unpacked_bytes),
+                have or "not installed", (okdf and free) and ("\nFree space: " .. mb(free)) or "")
+            if have == m.version then
+                K.confirm(text .. "\n\nThis version is already installed. Reinstall it?", function() crInstall(found) end, "Reinstall")
+            else
+                K.confirm(text .. "\n\nDownloading takes a few minutes on Wi-Fi; keep the Kobo awake. The old engine stays until the new one is complete.",
+                    function() crInstall(found) end, "Install")
+            end
+        end)
+    end
+
     ghItems = function()
-        return {
+        local items = {
             { text = "What's new on GitHub (" .. ghRef() .. ")", callback = ghNews },
             { text = "⇩ Update from GitHub: " .. ghRepo() .. " @ " .. ghRef(), callback = function()
                 K.confirm("Download " .. ghRepo() .. " (" .. ghRef() .. ", about 2 MB) and install every changed app?", ghUpdate)
@@ -460,6 +681,10 @@ _G.KT_APPS.update = function(on_close)
                 end)
             end },
         }
+        if crAvailable() then
+            items[#items + 1] = { text = "Chromium engine: " .. (crInstalled() or "not installed") .. "  (check GitHub)", callback = crCheck }
+        end
+        return items
     end
 
     local function allItems()
