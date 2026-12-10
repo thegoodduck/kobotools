@@ -796,4 +796,5 @@ return {
     { name = "cardrack", label = "Card Rack", desc = "Card game vs the computer: swap cards into your ten slots until they run low to high, first to 500", cat = "Games" },
     { name = "doom", label = "Doom", desc = "The 1993 shooter, episode 1 (shareware): on-screen gamepad, fast dithered colour", cat = "Games" },
     { name = "einkbench", label = "E-ink Bench", desc = "Measure how fast each e-ink waveform really is on this panel: latency, parallel bands, queueing; saved as JSON", cat = "Tools" },
+    { name = "claude", label = "Claude Chat", desc = "Chat with Claude over Wi-Fi with your own API key; ask about a highlighted passage while reading", cat = "Network" },
 }

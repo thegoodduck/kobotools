@@ -796,3 +796,4 @@ penguin|Penguin|Skill patience: the beak sets the foundations, suits wrap round,
 cardrack|Card Rack|Card game vs the computer: swap cards into your ten slots until they run low to high, first to 500|Games|2026-12-06
 doom|Doom|The 1993 shooter, episode 1 (shareware): on-screen gamepad, fast dithered colour|Games|2026-12-06
 einkbench|E-ink Bench|Measure how fast each e-ink waveform really is on this panel: latency, parallel bands, queueing; saved as JSON|Tools|2026-12-10
+claude|Claude Chat|Chat with Claude over Wi-Fi with your own API key; ask about a highlighted passage while reading|Network|2026-12-10
