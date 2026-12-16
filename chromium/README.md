@@ -112,6 +112,29 @@ skipped under 60 MB). Everything with timings, chromium.log tail and `dmesg` OOM
   (qemu opens the main binary by host path, hence `CHROMIUM_BIN`). Navigate + screenshot + clean exit over the pipe verified,
   incl. HTTPS Wikipedia; Lite-mode CDP calls (blocked images, JS off) and `diag.sh` also verified under qemu. `--single-process` only (multi-process re-execs `/proc/self/exe`, which is qemu).
 
+## Claude app (`claudeweb`)
+
+The **Claude** launcher entry opens claude.ai in this same Chromium, signed in with your own Claude
+account, so a Pro plan works without an API key. The code is the Chromium app's `Browser` with
+`claude = true` (see "Claude app" in `apps/kt_chromium.koplugin/main.lua`); `apps/kt_claudeweb.koplugin`
+only opens it.
+
+- **Sign in** on claude.ai with your email and the code it mails you. "Continue with Google" opens a
+  popup, which this browser can't show.
+- **Buttons:** New (new chat), Chats (your chat list), Read (the open chat as plain text), Ask (write a
+  message in a big box and send it), Type (type into whatever field is focused), Wait (watch the page
+  while Claude writes and stop when it stops changing, at most 4 minutes), More (sign out, settings, log).
+- **Sign-in is kept between starts.** The Chromium profile lives in tmpfs (`/tmp/kt-claudeweb`), so the
+  app saves the claude.ai cookies to `.kobotools/claudeweb/cookies.json` on each page load and on Exit,
+  and puts them back at start. That file is your login: anyone who copies it over USB is signed in as
+  you. Use More > Sign out before lending the Kobo.
+- **Only your taps drive it.** The app never sends messages or clicks on its own (Anthropic's Consumer
+  Terms forbid scripted access to claude.ai), and it does nothing to hide that it is a headless
+  Chromium. If claude.ai shows a "verify you are human" page it may not get past it; use the Claude
+  Chat app with an API key or the Claude Code app instead.
+- **Untested on hardware.** claude.ai is a large web app and the Clara Colour has about 512 MB RAM; if it
+  runs out of memory, More > Memory available and the Chromium log show it.
+
 ## Known limits / risks
 - Never run on the real device yet: kernel 4.9 vs Chromium 150 + glibc 2.41 (t64 time syscalls fall back, but untested); RAM
   (512 MB: 146 MB binary mapped + V8 + page memory; heavy sites may be OOM-killed -> plugin shows "Chromium exited", Reload restarts);

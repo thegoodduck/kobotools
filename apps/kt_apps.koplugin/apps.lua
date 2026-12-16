@@ -36,6 +36,7 @@ return {
     { name = "countdown", label = "Countdown", desc = "Named countdowns to dates: days to go or days since", cat = "Tools" },
     { name = "quotes", label = "Quotes", desc = "155 public-domain quotes in big type with favourites", cat = "Creative" },
     { name = "chromium", label = "Chromium", desc = "Real Chromium 150 web browser", cat = "Network" },
+    { name = "claudeweb", label = "Claude", desc = "claude.ai in Chromium, signed in with your Claude account (Pro works, no API key)", cat = "Network" },
     { name = "memory", label = "Memory", desc = "Card matching: 4x4 and 4x6 symbol pairs with move count and best", cat = "Games" },
     { name = "yahtzee", label = "Yahtzee", desc = "Solo Yahtzee: hold dice, 13-box scorecard, upper bonus and high score", cat = "Games" },
     { name = "blackjack", label = "Blackjack", desc = "Blackjack vs dealer: hit, stand or double with saved chips", cat = "Games" },
