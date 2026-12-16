@@ -1,6 +1,6 @@
 # kobotools: YouTube on a Kobo e-reader
 
-![YouTube playing on a Kobo Clara Colour](docs/media/youtube-on-kobo.gif)
+![YouTube playing on a Kobo Clara Colour](docs/media/youtube-on-kobo-action.gif)
 
 **[▶ Watch the full demo (78 s, MP4)](docs/media/youtube-on-kobo.mp4)**
 
