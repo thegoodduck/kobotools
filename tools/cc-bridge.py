@@ -9,6 +9,11 @@ prompts, Shift+Tab for the mode, Ctrl-C), plus new sessions in a project folder.
   python3 tools/cc-bridge.py                 # serve on the LAN (port 8765 by default)
   python3 tools/cc-bridge.py --show-config   # print host/port/token for the Kobo
   python3 tools/cc-bridge.py --kobo /run/media/$USER/KOBOeReader   # write the Kobo's config
+  python3 tools/cc-bridge.py --ota-ref origin/some-branch   # Kobo updates come from that branch
+
+Updates (the Kobo's Updates app) are served from this checkout's apps/ folder, or with --ota-ref from
+a git branch: the bridge fetches it from GitHub at most once a minute and serves the files straight
+from git, so a branch reaches the Kobo without merging it to master or touching this checkout.
 
 Security: anyone with the token can type into your Claude Code sessions (= run commands on this
 PC). The token lives in ~/.config/kobotools/cc-bridge.json (mode 600); every request must carry
@@ -27,6 +32,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -321,6 +327,8 @@ def ota_files():
 
 
 def ota_manifest():
+    if OTA_REF:
+        return ref_manifest()
     files = {}
     for dev, full in ota_files().items():
         st = os.stat(full)
@@ -334,10 +342,113 @@ def ota_manifest():
     return {"version": ver, "files": files}
 
 
+# ------------------------------------------------------------------ OTA from a git ref (--ota-ref)
+# The same files as ota_files(), read from a commit instead of the working tree. A remote-tracking ref
+# (origin/<branch>) is fetched before a manifest, at most every OTA_FETCH_EVERY seconds; a file request
+# never fetches, so it is served from the commit the Kobo's manifest came from.
+OTA_REF = None
+OTA_FETCH_EVERY = 60
+_ref = {"t": 0.0, "commit": None, "files": {}, "fetch_error": ""}
+_ref_lock = threading.Lock()
+_blob_info = {}  # git blob id -> (size, sha1 of the content)
+
+
+def git(*args, timeout=90):
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")  # never hang on a password prompt
+    r = subprocess.run(["git", "-C", REPO] + list(args), capture_output=True, timeout=timeout, env=env)
+    if r.returncode != 0:
+        raise RuntimeError("git %s: %s" % (args[0], r.stderr.decode("utf-8", "replace").strip()[-300:]))
+    return r.stdout
+
+
+def _ref_fetch():
+    remote, _, branch = OTA_REF.partition("/")
+    if not branch or remote not in git("remote").decode().split():
+        return  # a local branch, tag or commit: nothing to fetch
+    try:
+        git("fetch", "--quiet", remote, "+refs/heads/%s:refs/remotes/%s/%s" % (branch, remote, branch))
+        _ref["fetch_error"] = ""
+    except (RuntimeError, subprocess.SubprocessError) as e:
+        _ref["fetch_error"] = str(e)  # keep serving the last commit we have
+        sys.stderr.write("ota: fetch failed: %s\n" % e)
+
+
+def ref_files(fetch=True):
+    """device path -> git blob id, for OTA_REF; fetches first when fetch and the last fetch is old."""
+    with _ref_lock:
+        if fetch and time.time() - _ref["t"] >= OTA_FETCH_EVERY:
+            _ref["t"] = time.time()
+            _ref_fetch()
+        if fetch or _ref["commit"] is None:
+            commit = git("rev-parse", "--verify", "--quiet", OTA_REF + "^{commit}").decode().strip()
+            if commit != _ref["commit"]:
+                files = {}
+                for ent in git("ls-tree", "-r", "-z", "--full-tree", commit, "--", "apps", "apps.txt").split(b"\0"):
+                    if not ent:
+                        continue
+                    meta, _, path = ent.decode("utf-8", "replace").partition("\t")
+                    mode, typ, oid = meta.split()
+                    if typ != "blob" or mode not in ("100644", "100755"):
+                        continue  # symlinks and submodules are never published
+                    if path == "apps.txt":
+                        files["kobotools/apps.txt"] = oid
+                        continue
+                    rel = path[len("apps/"):]
+                    parts = rel.split("/")
+                    if any(x.startswith(".") or x == "__pycache__" for x in parts) or rel.endswith(".pyc"):
+                        continue
+                    if re.fullmatch(r"kt_[a-z0-9]+\.koplugin(/[A-Za-z0-9_.+-]+)+", rel):
+                        files["plugins/" + rel] = oid
+                _ref["commit"], _ref["files"] = commit, files
+                print("ota: serving %s @ %s (%d files)" % (OTA_REF, commit[:7], len(files)), flush=True)
+        return _ref["commit"], _ref["files"]
+
+
+def ref_blob(oid):
+    return git("cat-file", "blob", oid)
+
+
+def _hash_blobs(oids):
+    """Fill _blob_info for many blobs with one `git cat-file --batch` (a git process per file is far too slow)."""
+    oids = sorted(set(o for o in oids if o not in _blob_info))
+    if not oids:
+        return
+    p = subprocess.Popen(["git", "-C", REPO, "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+    feeder = threading.Thread(target=lambda: (p.stdin.write("".join(o + "\n" for o in oids).encode()), p.stdin.close()))
+    feeder.start()
+    try:
+        for oid in oids:
+            head = p.stdout.readline().split()
+            if len(head) != 3 or head[1] != b"blob":
+                raise RuntimeError("git cat-file: unexpected answer for " + oid)
+            size = int(head[2])
+            data = p.stdout.read(size)
+            p.stdout.read(1)  # the newline after each object
+            _blob_info[oid] = (size, hashlib.sha1(data).hexdigest())
+    finally:
+        feeder.join()
+        p.stdout.close()
+        p.wait()
+
+
+def ref_manifest():
+    commit, refs = ref_files(fetch=True)
+    _hash_blobs(refs.values())
+    files = {}
+    for dev, oid in refs.items():
+        info = _blob_info[oid]
+        files[dev] = {"sha1": info[1], "size": info[0]}
+    ver = hashlib.sha1(json.dumps(files, sort_keys=True).encode()).hexdigest()[:12]
+    m = {"version": ver, "files": files, "source": "%s @ %s" % (OTA_REF, commit[:7])}
+    if _ref["fetch_error"]:
+        m["warning"] = "couldn't reach GitHub, serving the last fetched commit"
+    return m
+
+
 # ------------------------------------------------------------------ link: PC -> Kobo requests
 # The kt_link plugin on the Kobo polls for queued jobs and posts the answers. Jobs can only be queued
 # from this PC (127.0.0.1); the Kobo side only performs read-only operations.
-import threading
 _link = {"jobs": [], "results": {}, "seen": 0.0, "info": {}, "next": 1}
 _link_cv = threading.Condition()
 
@@ -524,6 +635,12 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET" and u.path == "/api/ota/manifest":
                 return self._reply(200, ota_manifest())
             if method == "GET" and u.path == "/api/ota/file":
+                if OTA_REF:  # only paths the manifest publishes, from the commit it came from
+                    oid = ref_files(fetch=False)[1].get(q.get("path", [""])[0])
+                    if not oid:
+                        return self._reply(404, {"error": "not published"})
+                    data = ref_blob(oid)
+                    return self._reply_raw(data, hashlib.sha1(data).hexdigest())
                 full = ota_files().get(q.get("path", [""])[0])  # only paths the manifest publishes
                 if not full:
                     return self._reply(404, {"error": "not published"})
@@ -575,6 +692,9 @@ def main():
     ap.add_argument("--kobo", metavar="MOUNT", help="write host/port/token to the mounted Kobo and exit")
     ap.add_argument("--host", help="address the Kobo should use (default: this PC's LAN IP)")
     ap.add_argument("--new-token", action="store_true")
+    ap.add_argument("--ota-ref", metavar="REF",
+                    help="serve Kobo updates from this git ref (e.g. origin/my-branch, fetched at most once a minute) "
+                         "instead of this checkout's files; saved, '-' goes back to the checkout")
     ap.add_argument("-v", "--verbose", action="store_true")
     a = ap.parse_args()
     conf = load_conf()
@@ -584,6 +704,13 @@ def main():
         conf = load_conf()
     if a.port:
         conf["port"] = a.port
+    if a.ota_ref is not None:
+        conf["ota_ref"] = "" if a.ota_ref in ("-", "") else a.ota_ref
+        fd = os.open(CONF_PATH, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump(conf, f, indent=1)
+    global OTA_REF
+    OTA_REF = conf.get("ota_ref") or None
     host = a.host or lan_ip()
     if a.show_config:
         print("host=%s\nport=%d\ntoken=%s" % (host, conf["port"], conf["token"]))
@@ -597,6 +724,14 @@ def main():
     srv = ThreadingHTTPServer((a.bind, conf["port"]), Handler)
     srv.verbose = a.verbose
     print("cc-bridge on http://%s:%d  (%d Claude Code panes visible)" % (host, conf["port"], len(list_panes())))
+    if OTA_REF:
+        try:
+            ref_files(fetch=True)
+        except (RuntimeError, subprocess.SubprocessError) as e:
+            sys.exit("can't serve updates from %s: %s" % (OTA_REF, e))
+        print("Kobo updates come from %s (checked on GitHub at most every %d s)" % (OTA_REF, OTA_FETCH_EVERY))
+    else:
+        print("Kobo updates come from this checkout: %s" % REPO)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

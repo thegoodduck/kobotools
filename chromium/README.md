@@ -25,6 +25,18 @@ Chromium, shown as a screenshot full screen; taps/swipes are mapped back to mous
   ("SkFontMgr_FontConfigInterface: Not implemented") as soon as a form control is rendered.
 - Sizes: binary 146 MiB, `lib/` 27 MB, `resources.pak` 13, `icudtl.dat` 11, rest < 10.
 
+## Updating over Wi-Fi (GitHub Releases)
+The bundle is too big for git, so it ships as a GitHub release instead:
+1. PC: `chromium/build-bundle.sh`, then `tools/release-chromium.sh` (needs `gh` logged in; `--dry-run` packs
+   without publishing). It writes `BUNDLE_VERSION` into the bundle and publishes release `chromium-<version>`
+   (never marked "latest") with `kt-chromium.tar.gz` + `kt-chromium.json` (size, SHA-256, file count, unpacked bytes).
+2. Kobo: Claude Apps → Updates → **Chromium engine**. It finds the newest `chromium-*` release of the repository and
+   branch settings already used by "Update from GitHub" (a private repo needs the read-only token), checks free space
+   (tarball + unpacked + 32 MB), streams the download to `.adds/kt-chromium.tar.gz.part` while hashing it, unpacks to
+   `.adds/chromium.ktnew/`, checks the ELF header, loader, `chromium.sh`, `BUNDLE_VERSION`, file count and byte total,
+   copies fonts you added to the old `fonts/`, then swaps folders by rename (old one put back if that fails).
+   Nothing changes on the Kobo until every check passed.
+
 ## chromium.sh
 Needs fd 3 (DevTools commands in) and fd 4 (responses out) from the parent. Sets `HOME`, `TMPDIR`, cache and profile under
 `/tmp/kt-chromium` (tmpfs; no `/dev/shm` needed -> `--disable-dev-shm-usage`), `LD_LIBRARY_PATH` to the bundle only
@@ -99,6 +111,33 @@ skipped under 60 MB). Everything with timings, chromium.log tail and `dmesg` OOM
   `CHROMIUM_DIR=/mnt/onboard/.adds/chromium CHROMIUM_BIN=<host path of binary> CHROMIUM_RUNNER="qemu-arm -L <fakeroot>" CHROMIUM_DNS=never chromium.sh`
   (qemu opens the main binary by host path, hence `CHROMIUM_BIN`). Navigate + screenshot + clean exit over the pipe verified,
   incl. HTTPS Wikipedia; Lite-mode CDP calls (blocked images, JS off) and `diag.sh` also verified under qemu. `--single-process` only (multi-process re-execs `/proc/self/exe`, which is qemu).
+
+## Claude app (`claudeweb`)
+
+The **Claude** launcher entry opens claude.ai in this same Chromium, signed in with your own Claude
+account, so a Pro plan works without an API key. The code is the Chromium app's `Browser` with
+`claude = true` (see "Claude app" in `apps/kt_chromium.koplugin/main.lua`); `apps/kt_claudeweb.koplugin`
+only opens it.
+
+- **Sign in** on claude.ai with your email and the code it mails you. "Continue with Google" opens a
+  popup, which this browser can't show.
+- **Buttons:** New (new chat), Chats (your chat list), Read (the open chat as plain text), Ask (write a
+  message in a big box and send it), Type (type into whatever field is focused), Wait (watch the page
+  while Claude writes and stop when it stops changing, at most 4 minutes), More (sign out, settings, log).
+- **Sign-in is kept between starts.** The Chromium profile lives in tmpfs (`/tmp/kt-claudeweb`), so the
+  app saves the claude.ai cookies to `.kobotools/claudeweb/cookies.json` on each page load and on Exit,
+  and puts them back at start. That file is your login: anyone who copies it over USB is signed in as
+  you. Use More > Sign out before lending the Kobo.
+- **Only your taps drive it.** The app never sends messages or clicks on its own (Anthropic's Consumer
+  Terms forbid scripted access to claude.ai), and it does nothing to hide that it is a headless
+  Chromium. If claude.ai shows a "verify you are human" page it may not get past it; use the Claude
+  Chat app with an API key or the Claude Code app instead.
+- **Installing it before it's on master:** on the PC run
+  `python3 tools/cc-bridge.py --ota-ref origin/claude/eink-bench-updater-claude` (saved, so later
+  starts need no flag), then Updates on the Kobo installs it. The bridge fetches that branch at most
+  once a minute, so new pushes reach the Kobo without merging; `--ota-ref -` goes back to the checkout.
+- **Untested on hardware.** claude.ai is a large web app and the Clara Colour has about 512 MB RAM; if it
+  runs out of memory, More > Memory available and the Chromium log show it.
 
 ## Known limits / risks
 - Never run on the real device yet: kernel 4.9 vs Chromium 150 + glibc 2.41 (t64 time syscalls fall back, but untested); RAM

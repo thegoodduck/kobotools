@@ -42,6 +42,13 @@ local DSF_STEPS = { 1, 1.25, 1.5, 1.75, 2, 2.5, 3 }
 local MOBILE_UA = "Mozilla/5.0 (Linux; Android 12; Kobo) AppleWebKit/537.36 (KHTML, like Gecko) "
     .. "Chrome/150.0.0.0 Mobile Safari/537.36"
 
+-- "Claude" app: claude.ai in this browser, signed in with the person's own Claude account (see the
+-- "Claude app" section near the end and chromium/README.md).
+local CLAUDE_HOME = "https://claude.ai/new"
+local CLAUDE_RECENTS = "https://claude.ai/recents"
+local CLAUDE_COOKIE_DOMAINS = { "claude.ai", "claude.com", "anthropic.com" }
+local WATCH_EVERY, WATCH_MAX = 3, 240 -- Wait: screenshot every 3 s while Claude writes, give up after 4 min
+
 pcall(ffi.cdef, [[ typedef void (*kt_sighandler_t)(int); kt_sighandler_t signal(int, kt_sighandler_t); ]])
 pcall(ffi.cdef, [[ int setenv(const char *, const char *, int); ]])
 pcall(ffi.cdef, [[ int prctl(int, unsigned long, unsigned long, unsigned long, unsigned long); ]])
@@ -439,9 +446,33 @@ function Browser:init()
     self.shots = 0
 
     local function btn(text, cb) return { text = text, callback = cb } end
+    local buttons
+    if self.claude then
+        buttons = {
+            {
+                btn("New", function() self:navigate(CLAUDE_HOME) end),
+                btn("Chats", function() self:navigate(CLAUDE_RECENTS) end),
+                btn("Read", function() self:readConversation() end),
+                btn("Reload", function() self:reload() end),
+                btn("Back", function() self:goHistory(-1) end),
+                btn("More", function() self:showClaudeMenu() end),
+                btn("Exit", function() self:exit() end),
+            },
+            {
+                btn("Ask", function() self:promptAsk() end),
+                btn("Type", function() self:promptType() end),
+                btn("Wait", function() self:toggleWatch() end),
+                btn("Up", function() self:scrollPage(-0.85) end),
+                btn("Down", function() self:scrollPage(0.85) end),
+                btn("Zoom-", function() self:zoom(-1) end),
+                btn("Zoom+", function() self:zoom(1) end),
+            },
+        }
+        self.lite = false -- claude.ai is a JavaScript app: Lite mode would only show a blank page
+    end
     self.toolbar = ButtonTable:new{
         width = W, show_parent = self, zero_sep = false,
-        buttons = {
+        buttons = buttons or {
             {
                 btn("Back", function() self:goHistory(-1) end),
                 btn("Fwd", function() self:goHistory(1) end),
@@ -519,6 +550,7 @@ function Browser:start()
         return
     end
     self.tmp = os.getenv("CHROMIUM_TMP") or (launcher:match("desktop%.sh$") and "/tmp/kt-chromium-pc" or "/tmp/kt-chromium")
+    if self.claude and not os.getenv("CHROMIUM_TMP") then self.tmp = self.tmp:gsub("kt%-chromium", "kt-claudeweb") end
     local env = { CHROMIUM_TMP = self.tmp }
     if self.settings:readSetting("multi") then env.CHROMIUM_MULTI = "1" end
     killStaleChromium(self.tmp)
@@ -605,15 +637,19 @@ function Browser:attach(tid)
         self.starting = false
         self.ready = true
         self.page:setMessage(nil)
-        local goto_url = self.pending_url or self:homeURL()
-        self.pending_url = nil
-        self:navigate(goto_url)
+        local function go()
+            local goto_url = self.pending_url or self:homeURL()
+            self.pending_url = nil
+            self:navigate(goto_url)
+        end
+        if self.cookie_file then self:restoreCookies(go) else go() end
     end)
 end
 
 function Browser:homeURL()
     local e = os.getenv("KT_CHROMIUM_HOME")
     if e and e ~= "" then return e end
+    if self.claude then return CLAUDE_HOME end
     return self.settings:readSetting("home") or DEFAULT_HOME
 end
 
@@ -911,6 +947,7 @@ end
 function Browser:onLoadStop()
     self.loading = false
     self:armShot(1.0)
+    if self.cookie_file then self:saveCookiesSoon() end
 end
 
 function Browser:armShot(delay)
@@ -940,6 +977,18 @@ function Browser:captureNow()
 end
 
 function Browser:showShot(b64)
+    local w = self.watch
+    if w then
+        if w.last == b64 then -- unchanged page: no decode, no e-ink refresh
+            w.same = w.same + 1
+            if w.same >= 2 and os.time() - w.t0 >= 8 then
+                self:stopWatch("Claude has finished. Read shows the chat as text.")
+                UIManager:setDirty(self, function() return "full", self.page_dimen end)
+            end
+            return
+        end
+        w.same, w.last = 0, b64
+    end
     local mime = require("mime")
     local data = mime.unb64(b64)
     local RenderImage = require("ui/renderimage")
@@ -1193,7 +1242,18 @@ end
 -- SIGKILL after 2 s (timers, see CDP:shutdown), whether or not the pipe still works; only then KOReader quits.
 function Browser:exit()
     if self.closing then return end
+    if self.cookie_file and self.ready and not self.dead and not self.exit_saving then
+        self.exit_saving = true
+        local done = false
+        local function go() if done then return end done = true; self:exit() end
+        self:stopWatch(nil)
+        self:setStatus("Saving your sign-in...")
+        self:saveCookies(go)
+        UIManager:scheduleIn(2, go)
+        return
+    end
     self.closing = true
+    if self.watch_fn then UIManager:unschedule(self.watch_fn) end
     UIManager:unschedule(self.poll_fn)
     UIManager:unschedule(self.shot_fn)
     self.page:setMessage("Closing Chromium...")
@@ -1215,6 +1275,256 @@ function Browser:onExit()
 end
 
 ---------------------------------------------------------------------------------------------------
+-- Claude app: claude.ai with the person's own account. Everything goes through the real page, driven by
+-- the person's taps: Ask types their message into Claude's box and presses Enter, Wait keeps the
+-- screenshot fresh while the answer is written, Read shows the page's text in a crisp viewer.
+-- The sign-in (claude.ai / anthropic.com cookies) is kept in <dataDir>/cookies.json between starts.
+---------------------------------------------------------------------------------------------------
+local function cookieWanted(domain)
+    domain = (type(domain) == "string" and domain or ""):gsub("^%.", "")
+    for _, d in ipairs(CLAUDE_COOKIE_DOMAINS) do
+        if domain == d or domain:sub(-(#d + 1)) == "." .. d then return true end
+    end
+    return false
+end
+
+function Browser:saveCookies(cb)
+    if not (self.cookie_file and self.ready) then if cb then cb() end return end
+    self.cdp:send("Storage.getCookies", {}, function(res, err)
+        if res and type(res.cookies) == "table" then
+            local keep = {}
+            for _, ck in ipairs(res.cookies) do
+                if type(ck) == "table" and cookieWanted(ck.domain) then keep[#keep + 1] = ck end
+            end
+            local tmp = self.cookie_file .. ".tmp"
+            local f = io.open(tmp, "w")
+            if f then
+                f:write(#keep > 0 and rapidjson.encode(keep) or "[]")
+                f:close()
+                os.rename(tmp, self.cookie_file)
+            end
+        elseif err then
+            logger.warn("kt_chromium claude: getCookies", err)
+        end
+        if cb then cb() end
+    end)
+    self:schedulePoll(0.25)
+end
+
+function Browser:saveCookiesSoon()
+    local now = os.time()
+    if self.cookies_t and now - self.cookies_t < 20 then return end
+    self.cookies_t = now
+    self:saveCookies()
+end
+
+function Browser:restoreCookies(cb)
+    local list
+    local f = io.open(self.cookie_file, "r")
+    if f then
+        local ok, d = pcall(rapidjson.decode, f:read("*a") or "")
+        f:close()
+        if ok and type(d) == "table" then list = d end
+    end
+    local params, now = {}, os.time()
+    for _, ck in ipairs(list or {}) do
+        if type(ck) == "table" and type(ck.name) == "string" and type(ck.value) == "string" and cookieWanted(ck.domain) then
+            local exp = tonumber(ck.expires)
+            if not (exp and exp > 0 and exp < now) then
+                local p = { name = ck.name, value = ck.value, domain = ck.domain,
+                    path = type(ck.path) == "string" and ck.path or "/", secure = ck.secure == true, httpOnly = ck.httpOnly == true }
+                if exp and exp > 0 then p.expires = exp end
+                for _, k in ipairs({ "sameSite", "priority", "sourceScheme" }) do
+                    if type(ck[k]) == "string" then p[k] = ck[k] end
+                end
+                if type(ck.sourcePort) == "number" then p.sourcePort = ck.sourcePort end
+                if type(ck.partitionKey) == "table" then p.partitionKey = ck.partitionKey end
+                params[#params + 1] = p
+            end
+        end
+    end
+    if #params == 0 then return cb() end
+    local done = false
+    local function go() if done then return end done = true; cb() end
+    self.cdp:send("Storage.setCookies", { cookies = params }, function(_, err)
+        if err then logger.warn("kt_chromium claude: setCookies", err) end
+        go()
+    end)
+    UIManager:scheduleIn(5, go) -- never hang the start on it
+    self:schedulePoll(0.25)
+end
+
+function Browser:signOut()
+    local ConfirmBox = require("ui/widget/confirmbox")
+    UIManager:show(ConfirmBox:new{
+        text = "Sign out of claude.ai on this Kobo?\n\nThe saved sign-in is deleted. Your chats stay in your Claude account.",
+        ok_text = "Sign out",
+        ok_callback = function()
+            os.remove(self.cookie_file)
+            if self.ready then
+                self.cdp:send("Storage.clearCookies", {})
+                for _, o in ipairs({ "https://claude.ai", "https://claude.com", "https://www.anthropic.com" }) do
+                    self.cdp:send("Storage.clearDataForOrigin", { origin = o, storageTypes = "all" })
+                end
+                self.cookies_t = nil
+                self:navigate(CLAUDE_HOME)
+            end
+            UIManager:show(InfoMessage:new{ text = "Signed out on this Kobo.", timeout = 3 })
+        end,
+    })
+end
+
+-- The message box on claude.ai: a ProseMirror contenteditable (or a textarea on some pages).
+local CLAUDE_FOCUS_JS = [[
+(function(){
+  var e = document.querySelector('div.ProseMirror[contenteditable="true"]')
+       || document.querySelector('[contenteditable="true"][role="textbox"]')
+       || document.querySelector('fieldset [contenteditable="true"]')
+       || document.querySelector('[contenteditable="true"]')
+       || document.querySelector('textarea');
+  if (!e) return false;
+  e.scrollIntoView({block: 'center'});
+  e.focus();
+  if (e.tagName === 'TEXTAREA') { e.select(); } else { document.execCommand('selectAll'); }
+  return true;
+})()]]
+
+function Browser:promptAsk()
+    if not self:ensureRunning() then return end
+    self:inputDialog{
+        title = "Message Claude", input = self.ask_draft or "", hint = "Your message", multiline = true,
+        buttons = {
+            { text = "Keep draft", fn = function(t) self.ask_draft = t end },
+            { text = "Send", default = true, fn = function(t) self:sendAsk(t) end },
+        },
+    }
+end
+
+function Browser:sendAsk(text)
+    text = ((text or ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    if text == "" then return end
+    if not self:ensureRunning() then self.ask_draft = text; return end
+    self.ask_draft = text -- kept until it is in Claude's box
+    local c, s = self.cdp, self.session
+    c:send("Runtime.evaluate", { returnByValue = true, expression = CLAUDE_FOCUS_JS }, function(res)
+        if not (res and res.result and res.result.value == true) then
+            UIManager:show(InfoMessage:new{ text = "Claude's message box isn't on this page.\n"
+                .. "Tap New for a new chat, or open a chat from Chats. Your message is kept: tap Ask again.", timeout = 6 })
+            return
+        end
+        c:send("Input.insertText", { text = text }, function(_, err)
+            if err then return self:setStatus("Typing failed: " .. tostring(err)) end
+            self.ask_draft = nil
+            self:pressEnter()
+            self:watchReply()
+        end, s)
+        self:schedulePoll(0.25)
+    end, s)
+    self:schedulePoll(0.25)
+end
+
+function Browser:watchReply()
+    self.watch_fn = self.watch_fn or function() self:watchTick() end
+    UIManager:unschedule(self.watch_fn)
+    self.watch = { t0 = os.time(), same = 0 }
+    self:setStatus("Waiting for Claude... (tap Wait to stop)")
+    UIManager:scheduleIn(1.5, self.watch_fn)
+end
+
+function Browser:stopWatch(msg)
+    self.watch = nil
+    if self.watch_fn then UIManager:unschedule(self.watch_fn) end
+    if msg then self:setStatus(msg) end
+end
+
+function Browser:toggleWatch()
+    if self.watch then return self:stopWatch("Stopped waiting.") end
+    if not self:ensureRunning() then return end
+    self:watchReply()
+end
+
+function Browser:watchTick()
+    local w = self.watch
+    if not w or self.closing then return end
+    if self.dead or self.restarting then return self:stopWatch(nil) end
+    if os.time() - w.t0 > WATCH_MAX then
+        return self:stopWatch("Stopped waiting after 4 minutes. Tap Wait to keep watching.")
+    end
+    self:captureNow()
+    UIManager:scheduleIn(WATCH_EVERY, self.watch_fn)
+end
+
+function Browser:readConversation()
+    if not self:ensureRunning() then return end
+    self.cdp:send("Runtime.evaluate", { returnByValue = true, expression = [[
+        (function(){ var m = document.querySelector('main') || document.body;
+          return m ? m.innerText : ''; })()]] }, function(res)
+        local t = res and res.result and res.result.value
+        if type(t) ~= "string" or not t:find("%S") then
+            UIManager:show(InfoMessage:new{ text = "No text on this page yet.", timeout = 3 })
+            return
+        end
+        t = t:gsub("\n%s*\n%s*\n+", "\n\n")
+        local ok = pcall(function()
+            local TextViewer = require("ui/widget/textviewer")
+            local v = TextViewer:new{ title = (self.title and self.title ~= "" and self.title or "Claude") .. " (text)",
+                text = t, justified = false }
+            pcall(function() v.scroll_widget:scrollToBottom() end)
+            UIManager:show(v)
+        end)
+        if not ok then UIManager:show(InfoMessage:new{ text = t:sub(-1500) }) end
+    end, self.session)
+    self:schedulePoll(0.25)
+end
+
+function Browser:showClaudeMenu()
+    local Menu = require("ui/widget/menu")
+    local menu
+    local function onoff(key, default)
+        local v = self.settings:readSetting(key)
+        if v == nil then v = default end
+        return v
+    end
+    local function again() UIManager:close(menu); self:showClaudeMenu() end
+    local items = {
+        { text = "Sign out on this Kobo", callback = function() UIManager:close(menu); self:signOut() end },
+        { text = "Settings on claude.ai", callback = function() UIManager:close(menu); self:navigate("https://claude.ai/settings") end },
+        { text = "View Chromium log", callback = function() UIManager:close(menu); self:showLog() end },
+        { text = string.format("Memory available: %s MB (warn < %d)",
+            memAvailableMB() and string.format("%d", memAvailableMB()) or "?", LOW_MEM_MB) },
+        { text = "Greyscale rendering: " .. (onoff("grey", false) and "on" or "off"), callback = function()
+            self.settings:saveSetting("grey", not onoff("grey", false)):flush()
+            self:applyEmulation(); self:armShot(0.5); again()
+        end },
+        { text = "Screenshot format: " .. (self.settings:readSetting("format") or "png"), callback = function()
+            self.settings:saveSetting("format", (self.settings:readSetting("format") or "png") == "png" and "jpeg" or "png"):flush()
+            again()
+        end },
+        { text = "About this app", callback = function()
+            UIManager:close(menu)
+            self:showText("Claude on the Kobo",
+                "claude.ai in the Kobo's Chromium, signed in with your own Claude account, so your Pro plan works and no API key is needed.\n\n"
+                .. "Sign in once with your email: tap the email box, type it, then type the code Claude emails you. "
+                .. "Google sign-in opens a pop-up, which this browser can't show.\n\n"
+                .. "New: a new chat. Chats: your recent chats. Ask: type a message, it goes into Claude's box and is sent. "
+                .. "Wait: refreshes the page every 3 s until Claude stops writing (Ask starts it for you). "
+                .. "Read: the page as plain text, sharp on e-ink. Type: types into the box you tapped.\n\n"
+                .. "Your sign-in is saved on this Kobo in .kobotools/claudeweb/cookies.json. Anyone with the Kobo and a "
+                .. "USB cable could copy it and use your Claude account, so use More > Sign out before you lend the Kobo.\n\n"
+                .. "claude.ai is a heavy web app. If Chromium runs out of memory, Exit and start again.")
+        end },
+    }
+    menu = Menu:new{
+        title = "Claude: more", item_table = items,
+        width = Screen:getWidth(), height = Screen:getHeight(), is_borderless = true, is_popout = false,
+        is_enable_shortcut = false, items_per_page = 9,
+        close_callback = function() UIManager:close(menu) end,
+    }
+    menu.onMenuSelect = function(_self, item) if item.callback then item.callback() end return true end
+    UIManager:show(menu)
+end
+
+---------------------------------------------------------------------------------------------------
 -- App registration
 ---------------------------------------------------------------------------------------------------
 local function openApp(on_close)
@@ -1230,7 +1540,22 @@ local function openApp(on_close)
     NetworkMgr:runWhenOnline(function() b:start() end)
 end
 
+-- The Claude app (apps/kt_claudeweb.koplugin) opens through this: same engine, its own data dir and profile.
+local function openClaude(on_close)
+    local KT = package.loaded["kt_common"]
+    local dir
+    if KT and KT.dataDir then dir = KT.dataDir("claudeweb") else
+        dir = "/tmp/kobotools-claudeweb"; lfs.mkdir(dir)
+    end
+    local settings = require("luasettings"):open(dir .. "/settings.lua")
+    local b = Browser:new{ settings = settings, on_close = on_close, claude = true, cookie_file = dir .. "/cookies.json" }
+    UIManager:show(b, "full")
+    local NetworkMgr = require("ui/network/manager")
+    NetworkMgr:runWhenOnline(function() b:start() end)
+end
+
 _G.KT_APPS = rawget(_G, "KT_APPS") or {}
 _G.KT_APPS.chromium = openApp
+_G.KT_CHROMIUM_CLAUDE = openClaude
 
 return WidgetContainer:extend{ name = "kt_chromium", is_doc_only = false }

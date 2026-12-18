@@ -36,6 +36,7 @@ return {
     { name = "countdown", label = "Countdown", desc = "Named countdowns to dates: days to go or days since", cat = "Tools" },
     { name = "quotes", label = "Quotes", desc = "155 public-domain quotes in big type with favourites", cat = "Creative" },
     { name = "chromium", label = "Chromium", desc = "Real Chromium 150 web browser", cat = "Network" },
+    { name = "claudeweb", label = "Claude", desc = "claude.ai in Chromium, signed in with your Claude account (Pro works, no API key)", cat = "Network" },
     { name = "memory", label = "Memory", desc = "Card matching: 4x4 and 4x6 symbol pairs with move count and best", cat = "Games" },
     { name = "yahtzee", label = "Yahtzee", desc = "Solo Yahtzee: hold dice, 13-box scorecard, upper bonus and high score", cat = "Games" },
     { name = "blackjack", label = "Blackjack", desc = "Blackjack vs dealer: hit, stand or double with saved chips", cat = "Games" },
@@ -794,4 +795,7 @@ return {
     { name = "sukoro", label = "Sukoro", desc = "Logic puzzle: pick the number squares; each counts its numbered neighbours, equal numbers never touch", cat = "Games" },
     { name = "penguin", label = "Penguin", desc = "Skill patience: the beak sets the foundations, suits wrap round, runs move together, seven flipper cells", cat = "Games" },
     { name = "cardrack", label = "Card Rack", desc = "Card game vs the computer: swap cards into your ten slots until they run low to high, first to 500", cat = "Games" },
+    { name = "doom", label = "Doom", desc = "The 1993 shooter, episode 1 (shareware): on-screen gamepad, fast dithered colour", cat = "Games" },
+    { name = "einkbench", label = "E-ink Bench", desc = "Measure how fast each e-ink waveform really is on this panel: latency, parallel bands, queueing; saved as JSON", cat = "Tools" },
+    { name = "claude", label = "Claude Chat", desc = "Chat with Claude over Wi-Fi with your own API key; ask about a highlighted passage while reading", cat = "Network" },
 }
