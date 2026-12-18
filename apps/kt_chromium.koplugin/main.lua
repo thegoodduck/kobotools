@@ -1843,7 +1843,9 @@ function Browser:onChatState(st, scroll)
         self.login_auto = true
         self:stopWatch(nil)
         return self:setTextMode(false, "Sign in to Claude on this page: tap the email box, type your email, then the code "
-            .. "Claude emails you. The light text view comes back by itself once you're in.", true)
+            .. "Claude emails you. The light text view comes back by itself once you're in.\n"
+            .. "Google sign-in says this browser isn't secure: instead, on the PC run "
+            .. "tools/kobo-cookies.py claude with the Kobo plugged in.", true)
     end
     self.chat_streaming = st.streaming == true
     if st.path ~= self.chat_path then

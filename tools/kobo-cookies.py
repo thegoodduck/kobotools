@@ -5,9 +5,11 @@
   python3 tools/kobo-cookies.py reddit --browser brave
   python3 tools/kobo-cookies.py reddit --paste         # paste reddit_session by hand (from devtools)
   python3 tools/kobo-cookies.py reddit --list          # show which browsers have a login (names only)
+  python3 tools/kobo-cookies.py claude                 # claude.ai sign-in for the Claude app (claudeweb)
 
 Writes <Kobo>/.kobotools/<app>/cookies.txt (Netscape format). The Kobo app imports it on its next
-start and deletes the file. Only cookies of the chosen site are read; values are never printed.
+start and deletes the file. For claude it writes .kobotools/claudeweb/cookies.json instead, the file the
+Claude app keeps its sign-in in (Google sign-in refuses the Kobo's Chromium as "not secure"). Only cookies of the chosen site are read; values are never printed.
 Supported: Firefox (also snap/flatpak), Chrome, Chromium, Brave, Edge, Vivaldi, Opera (Linux).
 """
 import argparse
@@ -23,8 +25,9 @@ import tempfile
 import time
 
 SITES = {
-    # name: (cookie domain suffix, kobo app data dir, cookie that proves a login)
-    "reddit": ("reddit.com", "oldreddit", "reddit_session"),
+    # name: (cookie domain suffix, kobo app data dir, cookie that proves a login, sign-in page)
+    "reddit": ("reddit.com", "oldreddit", "reddit_session", "old.reddit.com"),
+    "claude": ("claude.ai", "claudeweb", "sessionKey", "claude.ai"),
 }
 HOME = os.path.expanduser("~")
 FIREFOX = ["~/.mozilla/firefox", "~/snap/firefox/common/.mozilla/firefox",
@@ -188,6 +191,22 @@ def write_netscape(path, cookies):
                                "TRUE" if sec else "FALSE", str(int(exp or 0)), name, val]) + "\n")
 
 
+def write_json(path, cookies):
+    """The Claude app's own cookies.json (CDP Storage.setCookies shape)."""
+    # Skipped: __Host- cookies (Storage.setCookies can't set them with a domain, and one bad cookie can fail
+    # the whole batch) and Cloudflare's, which are bound to this PC's browser. claude.ai is HTTPS only.
+    import json
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    out = [{"name": name, "value": val, "domain": host, "path": cpath or "/", "secure": True,
+            "httpOnly": name == "sessionKey", "expires": int(exp or 0) or -1}
+           for host, cpath, sec, exp, name, val in cookies
+           if not name.startswith("__Host-") and name not in ("cf_clearance", "__cf_bm", "_cfuvid")]
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(out, f)
+    os.replace(tmp, path)
+
+
 def main():
     ap = argparse.ArgumentParser(description="Copy a site's login cookies from your browser to the Kobo.")
     ap.add_argument("site", choices=sorted(SITES))
@@ -197,7 +216,8 @@ def main():
     ap.add_argument("--paste", action="store_true", help="type/paste the login cookie value by hand")
     ap.add_argument("--list", action="store_true", help="only list browsers with a login (no values)")
     a = ap.parse_args()
-    domain, app, login_cookie = SITES[a.site]
+    domain, app, login_cookie, signin = SITES[a.site]
+    as_json = a.site == "claude"
 
     if a.paste:
         v = getpass.getpass("%s value (from the browser's devtools, Storage/Application → Cookies): " % login_cookie)
@@ -225,8 +245,8 @@ def main():
                 print("no %s cookies in any browser" % domain)
             return
         if not logged:
-            sys.exit("No browser has a %s login (%s cookie). Sign in at old.reddit.com first, "
-                     "or use --paste." % (domain, login_cookie))
+            sys.exit("No browser has a %s login (%s cookie). Sign in at %s first, "
+                     "or use --paste." % (domain, login_cookie, signin))
         src, _, cookies = max(logged, key=lambda f: f[1])
     if a.out:
         path = a.out
@@ -234,12 +254,15 @@ def main():
         kobo = a.kobo or find_kobo()
         if not kobo:
             sys.exit("Kobo not found: plug it in (USB), or pass --kobo MOUNT or --out FILE")
-        path = os.path.join(kobo, ".kobotools", app, "cookies.txt")
-    write_netscape(path, cookies)
+        path = os.path.join(kobo, ".kobotools", app, "cookies.json" if as_json else "cookies.txt")
+    (write_json if as_json else write_netscape)(path, cookies)
     names = sorted({c[4] for c in cookies})
     print("%d %s cookies from %s -> %s" % (len(cookies), domain, src, path))
     print("  (%s)" % ", ".join(names))
-    print("Open the app on the Kobo: it imports and deletes the file. Eject the Kobo safely first.")
+    if as_json:
+        print("Eject the Kobo safely, then open Claude: it starts signed in.")
+    else:
+        print("Open the app on the Kobo: it imports and deletes the file. Eject the Kobo safely first.")
 
 
 if __name__ == "__main__":
