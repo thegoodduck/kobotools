@@ -118,7 +118,9 @@ K.state = function(sig, tail){
     title: document.title.replace(/\s*[-\u2013\u2014]\s*Claude\s*$/, ''),
     streaming: !!document.querySelector('[data-is-streaming="true"]'),
     box: !!document.querySelector('[data-testid="chat-input"], div.ProseMirror[contenteditable="true"]'),
-    login: loginPage(), top: K.top, sig: K.ver + '|' + K.path };
+    login: loginPage(), top: K.top, sig: K.ver + '|' + K.path,
+    challenge: /^just a moment/i.test(document.title) || !!document.querySelector('#challenge-form, [name="cf-turnstile-response"]') };
+  if (s.challenge) return s;
   if (sig === s.sig) { s.same = true; return s; }
   var out = [];
   for (var k in K.map) { var m = K.map[k]; out.push({ r: m.r, t: m.t, p: m.pos + (K.maxCnt - m.cnt) }); }
@@ -1787,7 +1789,8 @@ end
 function Browser:loginCheck()
     if not (self.claude and self.login_auto and not self.text_mode) then return end
     local url = self.url or ""
-    if url:match("^https://claude%.ai/") and not claudeLoginURL(url) then
+    if url:match("^https://claude%.ai/") and not claudeLoginURL(url)
+        and not (self.title or ""):lower():match("^just a moment") then
         UIManager:scheduleIn(1, function()
             if self.login_auto and not self.text_mode and not self.closing then
                 self:setTextMode(true, nil, true)
@@ -1883,6 +1886,13 @@ function Browser:onChatState(st, scroll)
     if self.closing or not self.text_mode then return end
     if type(st.url) == "string" then self.url = st.url end
     if type(st.title) == "string" then self.title = st.title end
+    if st.challenge == true then -- Cloudflare's check: the person taps its box on the real page
+        self.login_auto = true
+        self:stopWatch(nil)
+        return self:setTextMode(false, "claude.ai is showing Cloudflare's check (\"Just a moment\"). Tap its checkbox "
+            .. "on this page. The text view comes back by itself once claude.ai opens. If the box never appears, "
+            .. "turn off More > Light engine.", true)
+    end
     if st.login == true then
         self.login_auto = true
         self:stopWatch(nil)
