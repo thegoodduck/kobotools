@@ -114,7 +114,8 @@ _G.KT_APPS.update = function(on_close)
             end
             st:saveSetting("hashes", hashes); st:flush()
             table.sort(todo, installOrder)
-            return { todo = todo, apps = apps, new_apps = new_apps, version = m.version }
+            return { todo = todo, apps = apps, new_apps = new_apps, version = m.version,
+                source = type(m.source) == "string" and m.source or nil, warning = type(m.warning) == "string" and m.warning or nil }
         end, function(res, err)
             if not res then return K.info("Can't reach the PC: " .. tostring(err) .. "\n\nIs cc-bridge running and the Kobo on the same Wi-Fi?", 6) end
             plan = res
@@ -132,6 +133,9 @@ _G.KT_APPS.update = function(on_close)
                 for _, a in ipairs(names) do
                     items[#items + 1] = { text = (res.new_apps[a] and "★ new: " or "↻ ") .. a, mandatory = res.apps[a] .. " file" .. (res.apps[a] == 1 and "" or "s") }
                 end
+            end
+            if res.source then -- the bridge serves a git branch (cc-bridge.py --ota-ref)
+                items[#items + 1] = { text = "From the PC: " .. res.source:sub(1, 60) .. (res.warning and "  (offline copy)" or "") }
             end
             items[#items + 1] = { text = "Check again", callback = check }
             for _, it in ipairs(ghItems()) do items[#items + 1] = it end

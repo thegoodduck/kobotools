@@ -132,6 +132,10 @@ only opens it.
   Terms forbid scripted access to claude.ai), and it does nothing to hide that it is a headless
   Chromium. If claude.ai shows a "verify you are human" page it may not get past it; use the Claude
   Chat app with an API key or the Claude Code app instead.
+- **Installing it before it's on master:** on the PC run
+  `python3 tools/cc-bridge.py --ota-ref origin/claude/eink-bench-updater-claude` (saved, so later
+  starts need no flag), then Updates on the Kobo installs it. The bridge fetches that branch at most
+  once a minute, so new pushes reach the Kobo without merging; `--ota-ref -` goes back to the checkout.
 - **Untested on hardware.** claude.ai is a large web app and the Clara Colour has about 512 MB RAM; if it
   runs out of memory, More > Memory available and the Chromium log show it.
 
