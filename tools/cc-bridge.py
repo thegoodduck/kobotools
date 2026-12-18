@@ -342,6 +342,26 @@ def ota_manifest():
     return {"version": ver, "files": files}
 
 
+# ------------------------------------------------------------------ claude.ai sign-in for the Kobo
+# The Kobo's Claude app (claude.ai in Chromium) can't sign in with Google ("browser not secure"): it takes
+# this PC's claude.ai cookies instead, read from the newest signed-in browser by tools/kobo-cookies.py.
+def claude_cookies():
+    import importlib.util
+    try:
+        spec = importlib.util.spec_from_file_location(
+            "kobo_cookies", os.path.join(os.path.dirname(os.path.abspath(__file__)), "kobo-cookies.py"))
+        kc = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(kc)
+        got = kc.newest_login("claude")
+    except Exception as e:  # keyring locked, browser DB missing, ...
+        return {"ok": False, "error": "couldn't read the PC's browser cookies: %s" % e}
+    if not got:
+        return {"ok": False, "error": "No browser on the PC is signed in to claude.ai. Sign in there first."}
+    src, cookies = got
+    print("claude: sent the claude.ai sign-in from %s" % src, flush=True)
+    return {"ok": True, "source": src, "cookies": kc.claude_json(cookies)}
+
+
 # ------------------------------------------------------------------ OTA from a git ref (--ota-ref)
 # The same files as ota_files(), read from a commit instead of the working tree. A remote-tracking ref
 # (origin/<branch>) is fetched before a manifest, at most every OTA_FETCH_EVERY seconds; a file request
@@ -632,6 +652,8 @@ class Handler(BaseHTTPRequestHandler):
                 if data is not None:
                     return self._reply_raw(data, "")
                 return self._reply(code, obj)
+            if method == "GET" and u.path == "/api/claude/cookies":
+                return self._reply(200, claude_cookies())
             if method == "GET" and u.path == "/api/ota/manifest":
                 return self._reply(200, ota_manifest())
             if method == "GET" and u.path == "/api/ota/file":

@@ -191,20 +191,45 @@ def write_netscape(path, cookies):
                                "TRUE" if sec else "FALSE", str(int(exp or 0)), name, val]) + "\n")
 
 
+def claude_json(cookies):
+    """The Claude app's own cookies.json (CDP Storage.setCookies shape).
+    Skipped: __Host- cookies (Storage.setCookies can't set them with a domain, and one bad cookie can fail
+    the whole batch) and Cloudflare's, which are bound to this PC's browser. claude.ai is HTTPS only."""
+    return [{"name": name, "value": val, "domain": host, "path": cpath or "/", "secure": True,
+             "httpOnly": name == "sessionKey", "expires": int(exp or 0) or -1}
+            for host, cpath, sec, exp, name, val in cookies
+            if not name.startswith("__Host-") and name not in ("cf_clearance", "__cf_bm", "_cfuvid")]
+
+
 def write_json(path, cookies):
-    """The Claude app's own cookies.json (CDP Storage.setCookies shape)."""
-    # Skipped: __Host- cookies (Storage.setCookies can't set them with a domain, and one bad cookie can fail
-    # the whole batch) and Cloudflare's, which are bound to this PC's browser. claude.ai is HTTPS only.
     import json
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    out = [{"name": name, "value": val, "domain": host, "path": cpath or "/", "secure": True,
-            "httpOnly": name == "sessionKey", "expires": int(exp or 0) or -1}
-           for host, cpath, sec, exp, name, val in cookies
-           if not name.startswith("__Host-") and name not in ("cf_clearance", "__cf_bm", "_cfuvid")]
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
-        json.dump(out, f)
+        json.dump(claude_json(cookies), f)
     os.replace(tmp, path)
+
+
+def find_all(domain, browser=None):
+    found = []
+    if not browser or browser == "firefox":
+        found += firefox_cookies(domain)
+    if not browser or browser in CHROMES:
+        try:
+            found += chrome_cookies(domain, browser if browser in CHROMES else None)
+        except ImportError:
+            print("(python3-cryptography missing: Chromium-family browsers skipped)", file=sys.stderr)
+    return found
+
+
+def newest_login(site, browser=None):
+    """(source, cookies) of the most recently used browser profile signed in to site, or None."""
+    domain, _, login_cookie, _ = SITES[site]
+    logged = [f for f in find_all(domain, browser) if any(c[4] == login_cookie for c in f[2])]
+    if not logged:
+        return None
+    src, _, cookies = max(logged, key=lambda f: f[1])
+    return src, cookies
 
 
 def main():
@@ -227,14 +252,7 @@ def main():
         cookies = [("." + domain, "/", True, int(time.time()) + 180 * 86400, login_cookie, v)]
         src = "pasted"
     else:
-        found = []
-        if not a.browser or a.browser == "firefox":
-            found += firefox_cookies(domain)
-        if not a.browser or a.browser in CHROMES:
-            try:
-                found += chrome_cookies(domain, a.browser if a.browser in CHROMES else None)
-            except ImportError:
-                print("(python3-cryptography missing: Chromium-family browsers skipped)", file=sys.stderr)
+        found = find_all(domain, a.browser)
         logged = [f for f in found if any(c[4] == login_cookie for c in f[2])]
         if a.list:
             for src, last, cs in found:

@@ -1469,6 +1469,49 @@ function Browser:saveCookiesSoon()
     self:saveCookies()
 end
 
+-- The PC's claude.ai sign-in through tools/cc-bridge.py (address + token from the Claude Code app's settings).
+function Browser:bridgeConf()
+    local KT = package.loaded["kt_common"]
+    if not (KT and KT.dataDir) then return nil end
+    local ok, cc = pcall(function()
+        return require("luasettings"):open(KT.dataDir("ccremote") .. "/settings.lua"):readSetting("bridge")
+    end)
+    if not ok or type(cc) ~= "table" or (cc.host or "") == "" or (cc.token or "") == "" then return nil end
+    return cc
+end
+
+function Browser:signInFromPC(quiet)
+    local cc = self:bridgeConf()
+    if not cc then
+        if not quiet then UIManager:show(InfoMessage:new{ text = "Set up the bridge first: Claude Code app > Settings "
+            .. "(the PC's address and token). On the PC run python3 tools/cc-bridge.py." }) end
+        return
+    end
+    local K = require("ktkit")
+    local msg = InfoMessage:new{ text = "Getting the claude.ai sign-in from the PC..." }
+    UIManager:show(msg); UIManager:forceRePaint()
+    local body, err = K.fetch(string.format("http://%s:%d/api/claude/cookies", cc.host, tonumber(cc.port) or 8765),
+        { Authorization = "Bearer " .. cc.token })
+    UIManager:close(msg)
+    local ok, d = pcall(rapidjson.decode, body or "")
+    if not ok or type(d) ~= "table" or d.ok ~= true or type(d.cookies) ~= "table" then
+        local why = (ok and type(d) == "table" and d.error) or err or "no answer"
+        logger.warn("kt_chromium claude: sign-in from PC", why)
+        if not quiet then UIManager:show(InfoMessage:new{ text = "Couldn't get the sign-in from the PC:\n" .. tostring(why) }) end
+        return
+    end
+    local f = io.open(self.cookie_file .. ".tmp", "w")
+    if not f then return end
+    f:write(rapidjson.encode(d.cookies)); f:close()
+    os.rename(self.cookie_file .. ".tmp", self.cookie_file)
+    if not self.ready then return end -- the start restores it
+    self:restoreCookies(function()
+        self.cookies_t = nil
+        UIManager:show(InfoMessage:new{ text = "Signed in with the PC's claude.ai account.", timeout = 3 })
+        self:navigate(CLAUDE_HOME)
+    end)
+end
+
 function Browser:restoreCookies(cb)
     local list
     local f = io.open(self.cookie_file, "r")
@@ -1655,6 +1698,7 @@ function Browser:showClaudeMenu()
         end },
         { text = "Page as plain text (Read)", callback = function() UIManager:close(menu); self:readConversation() end },
         { text = "Type into the page", callback = function() UIManager:close(menu); self:promptType() end },
+        { text = "Sign in from PC (cc-bridge)", callback = function() UIManager:close(menu); self:signInFromPC(false) end },
         { text = "Settings on claude.ai", callback = function() UIManager:close(menu); self:navigate("https://claude.ai/settings") end },
         { text = "View Chromium log", callback = function() UIManager:close(menu); self:showLog() end },
         { text = string.format("Memory available: %s MB (warn < %d)",
@@ -1842,10 +1886,14 @@ function Browser:onChatState(st, scroll)
     if st.login == true then
         self.login_auto = true
         self:stopWatch(nil)
+        if not self.pc_signin_tried and self:bridgeConf() then -- once per start: take the PC's sign-in
+            self.pc_signin_tried = true
+            UIManager:nextTick(function() self:signInFromPC(true) end)
+        end
         return self:setTextMode(false, "Sign in to Claude on this page: tap the email box, type your email, then the code "
             .. "Claude emails you. The light text view comes back by itself once you're in.\n"
-            .. "Google sign-in says this browser isn't secure: instead, on the PC run "
-            .. "tools/kobo-cookies.py claude with the Kobo plugged in.", true)
+            .. "Google sign-in says this browser isn't secure: instead use More > Sign in from PC "
+            .. "(the PC runs tools/cc-bridge.py and is signed in to claude.ai).", true)
     end
     self.chat_streaming = st.streaming == true
     if st.path ~= self.chat_path then
