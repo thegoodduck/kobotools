@@ -362,6 +362,208 @@ def claude_cookies():
     return {"ok": True, "source": src, "cookies": kc.claude_json(cookies)}
 
 
+# ------------------------------------------------------------------ claude.ai on the PC, driven from the Kobo
+# Cloudflare stops claude.ai in the Kobo's Chromium, so the Kobo's Claude app can run its browser here instead: a
+# hidden Brave on its own virtual screen (Xvfb), started when the Kobo connects and closed after CLAUDEPC_IDLE
+# seconds with no Kobo attached. The Kobo's DevTools messages (NUL-separated JSON, Chromium's
+# --remote-debugging-pipe format) pass straight through GET /api/claudepc/pipe.
+CLAUDEPC_IDLE = 300
+CLAUDEPC_PROFILE = os.path.expanduser("~/.cache/kobotools/claude-brave")
+CLAUDEPC_BRAVES = ["brave-browser", "brave", "google-chrome", "chromium-browser", "chromium"]
+_BRIDGE_ID = 1000000000  # ids the bridge uses itself; their answers never go to the Kobo
+
+
+class ClaudePC:
+    def __init__(self):
+        self.lock = threading.RLock()
+        self.proc = self.xvfb = None
+        self.to_b = self.from_b = None
+        self.client = None
+        self.last_use = time.time()
+        self.next_id = _BRIDGE_ID
+        self.waiting = {}
+        threading.Thread(target=self._idle_loop, daemon=True).start()
+
+    def alive(self):
+        return self.proc is not None and self.proc.poll() is None
+
+    def _start(self):
+        exe = next((shutil.which(b) for b in CLAUDEPC_BRAVES if shutil.which(b)), None)
+        if not exe:
+            raise RuntimeError("no Brave or Chrome on this PC")
+        if not shutil.which("Xvfb"):
+            raise RuntimeError("Xvfb is not installed (sudo apt install xvfb)")
+        self.xvfb = subprocess.Popen(["Xvfb", "-displayfd", "1", "-screen", "0", "1280x1600x24", "-nolisten", "tcp"],
+                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+        disp = self.xvfb.stdout.readline().decode().strip()
+        if not disp.isdigit():
+            self._stop()
+            raise RuntimeError("Xvfb didn't start")
+        os.makedirs(CLAUDEPC_PROFILE, exist_ok=True)
+        b_in_r, b_in_w = os.pipe()    # bridge -> browser (its fd 3)
+        b_out_r, b_out_w = os.pipe()  # browser -> bridge (its fd 4)
+
+        def child():  # (close_fds=False: subprocess would close fds 3/4 again after this)
+            os.dup2(b_in_r, 3)
+            os.dup2(b_out_w, 4)
+            for fd in (b_in_r, b_in_w, b_out_r, b_out_w):
+                if fd > 4:
+                    os.close(fd)
+        env = {k: v for k, v in os.environ.items() if k not in ("WAYLAND_DISPLAY", "XDG_SESSION_TYPE")}
+        env["DISPLAY"] = ":" + disp  # the hidden screen, never the desktop's
+        self.proc = subprocess.Popen(
+            [exe, "--ozone-platform=x11", "--remote-debugging-pipe", "--user-data-dir=" + CLAUDEPC_PROFILE, "--no-first-run",
+             "--no-default-browser-check", "--password-store=basic", "--window-size=1072,1448",
+             "--window-position=0,0", "about:blank"],
+            env=env, preexec_fn=child, close_fds=False, stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        os.close(b_in_r)
+        os.close(b_out_w)
+        self.to_b, self.from_b = b_in_w, b_out_r
+        threading.Thread(target=self._read_loop, args=(self.proc, b_out_r), daemon=True).start()
+        print("claudepc: started %s on :%s" % (os.path.basename(exe), disp), flush=True)
+
+    def _stop(self):
+        for p in (self.proc, self.xvfb):
+            if p and p.poll() is None:
+                try:
+                    os.killpg(p.pid, 15)
+                    p.wait(5)
+                except Exception:
+                    try:
+                        os.killpg(p.pid, 9)
+                    except Exception:
+                        pass
+        for fd in (self.to_b,):
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+        self.proc = self.xvfb = self.to_b = None
+
+    def _read_loop(self, proc, fd):
+        buf = b""
+        while True:
+            try:
+                data = os.read(fd, 262144)
+            except OSError:
+                data = b""
+            if not data:
+                break
+            buf += data
+            *msgs, buf = buf.split(b"\0")
+            for m in msgs:
+                if m.startswith(b'{"id":') and int(re.match(rb'\{"id":(\d+)', m).group(1)) >= _BRIDGE_ID:
+                    cb = self.waiting.pop(int(re.match(rb'\{"id":(\d+)', m).group(1)), None)
+                    if cb:
+                        try:
+                            cb(json.loads(m))
+                        except Exception:
+                            pass
+                    continue
+                c = self.client
+                if c:
+                    try:
+                        c.sendall(m + b"\0")
+                    except OSError:
+                        pass
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        with self.lock:
+            if self.proc is proc:
+                print("claudepc: browser exited", flush=True)
+                self._stop()
+                c = self.client
+                if c:
+                    try:
+                        c.shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
+
+    def _write(self, data):
+        fd = self.to_b
+        if fd is None:
+            raise OSError("browser not running")
+        while data:
+            n = os.write(fd, data)
+            data = data[n:]
+
+    def _send(self, method, params=None, cb=None):
+        with self.lock:
+            self.next_id += 1
+            mid = self.next_id
+            if cb:
+                self.waiting[mid] = cb
+            self._write(json.dumps({"id": mid, "method": method, "params": params or {}}).encode() + b"\0")
+
+    def _detach_all(self):
+        """A new Kobo session starts clean: drop the old one's page sessions (the pages stay open)."""
+        def got(res):
+            for t in (res.get("result") or {}).get("targetInfos", []):
+                if t.get("attached") and t.get("type") == "page":
+                    try:
+                        self._send("Target.detachFromTarget", {"targetId": t["targetId"]})
+                    except OSError:
+                        pass
+        try:
+            self._send("Target.getTargets", {}, got)
+        except OSError:
+            pass
+
+    def attach(self, sock):
+        """Relay one Kobo connection until it closes."""
+        with self.lock:
+            if not self.alive():
+                self._stop()
+                self._start()
+            old, self.client = self.client, sock
+            if old:
+                try:
+                    old.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+            self._detach_all()
+        print("claudepc: Kobo attached", flush=True)
+        try:
+            while True:
+                data = sock.recv(262144)
+                if not data:
+                    break
+                with self.lock:
+                    self._write(data)
+                self.last_use = time.time()
+        except OSError:
+            pass
+        finally:
+            with self.lock:
+                if self.client is sock:
+                    self.client = None
+                    self._detach_all()
+                self.last_use = time.time()
+            print("claudepc: Kobo detached", flush=True)
+
+    def _idle_loop(self):
+        while True:
+            time.sleep(20)
+            with self.lock:
+                if self.alive() and self.client is None and time.time() - self.last_use > CLAUDEPC_IDLE:
+                    print("claudepc: idle, closing the browser", flush=True)
+                    self._stop()
+
+
+_claudepc = None
+
+
+def claudepc():
+    global _claudepc
+    if _claudepc is None:
+        _claudepc = ClaudePC()
+    return _claudepc
+
+
 # ------------------------------------------------------------------ OTA from a git ref (--ota-ref)
 # The same files as ota_files(), read from a commit instead of the working tree. A remote-tracking ref
 # (origin/<branch>) is fetched before a manifest, at most every OTA_FETCH_EVERY seconds; a file request
@@ -652,6 +854,19 @@ class Handler(BaseHTTPRequestHandler):
                 if data is not None:
                     return self._reply_raw(data, "")
                 return self._reply(code, obj)
+            if method == "GET" and u.path == "/api/claudepc/pipe":
+                if not self.headers.get("Authorization", "").startswith("Bearer "):
+                    return self._reply(403, {"ok": False, "error": "header token required"})
+                pc = claudepc()
+                self.wfile.write(b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n\r\n")
+                self.wfile.flush()
+                self.close_connection = True
+                self.connection.settimeout(None)
+                try:
+                    pc.attach(self.connection)
+                except Exception as e:  # no browser / Xvfb: the Kobo sees the connection close
+                    print("claudepc: %s" % e, flush=True)
+                return
             if method == "GET" and u.path == "/api/claude/cookies":
                 if not self.headers.get("Authorization", "").startswith("Bearer "):  # no ?t= (URLs end up in logs)
                     return self._reply(403, {"ok": False, "error": "header token required"})

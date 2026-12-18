@@ -321,6 +321,64 @@ function CDP:start(launcher, env)
     return true
 end
 
+-- Claude on the PC: the same pipe, but the child relays it to tools/cc-bridge.py (GET /api/claudepc/pipe), which
+-- runs a hidden Brave on the PC (Cloudflare stops claude.ai in the Kobo's own Chromium). The UI side is unchanged.
+function CDP:startRemote(cc)
+    pcall(function() C.signal(13, ffi.cast("kt_sighandler_t", 1)) end)
+    local host, port, token = cc.host, tonumber(cc.port) or 8765, cc.token
+    local pid, rfd, wfd = ffiutil.runInSubProcess(function(_cpid, child_write_fd, child_read_fd)
+        pcall(function() C.prctl(1, 9, 0, 0, 0) end) -- die with KOReader
+        local socket = require("socket")
+        local s = socket.tcp()
+        s:settimeout(20)
+        if not s:connect(host, port) then return end
+        s:send("GET /api/claudepc/pipe HTTP/1.1\r\nHost: " .. host .. "\r\nAuthorization: Bearer " .. token .. "\r\n\r\n")
+        s:settimeout(120) -- the PC may be starting its browser
+        local line = s:receive("*l")
+        if not (line and line:match("^HTTP/%S+ 200")) then return end
+        repeat line = s:receive("*l") until not line or line == ""
+        if not line then return end
+        local buf = ffi.new("uint8_t[?]", 65536)
+        local pipe = { getfd = function() return child_read_fd end, dirty = function() return false end }
+        local function put(data) -- to the parent (blocking is fine here)
+            local off = 0
+            while off < #data do
+                local n = tonumber(C.write(child_write_fd, ffi.cast("const char *", data) + off, #data - off))
+                if n <= 0 then if ffi.errno() ~= 4 then return false end else off = off + n end
+            end
+            return true
+        end
+        while true do
+            local ready = socket.select({ s, pipe }, nil, 60)
+            for _, o in ipairs(ready or {}) do
+                if o == s then
+                    s:settimeout(0)
+                    local data, err, part = s:receive(65536)
+                    data = data or part
+                    if data and #data > 0 and not put(data) then return end
+                    if err == "closed" then return end
+                else
+                    local n = tonumber(C.read(child_read_fd, buf, 65536))
+                    if n == 0 or (n < 0 and ffi.errno() ~= 4) then return end
+                    if n > 0 then
+                        s:settimeout(30)
+                        if not s:send(ffi.string(buf, n)) then return end
+                    end
+                end
+            end
+        end
+    end, "bidi")
+    if not pid then return false, tostring(rfd) end
+    self.pid, self.rfd, self.wfd = pid, rfd, wfd
+    for _, fd in ipairs({ rfd, wfd }) do
+        local fl = C.fcntl(fd, C.F_GETFL)
+        C.fcntl(fd, C.F_SETFL, ffi.new("int", bit.bor(fl, C.O_NONBLOCK)))
+    end
+    self.alive, self.remote = true, true
+    self.last_rx = os.time()
+    return true
+end
+
 -- Write as much of the queue as the pipe takes right now; never blocks.
 function CDP:flush()
     while self.wfd and #self.out > 0 do
@@ -651,6 +709,28 @@ function Browser:init()
     self.tmp = "/tmp/kt-chromium"
 end
 
+-- Claude app: where its browser runs. "pc" (the default once the Claude Code bridge is set up) or "kobo".
+function Browser:onPC()
+    local e = self.settings:readSetting("engine")
+    if e == "kobo" then return false end
+    return self:bridgeConf() ~= nil
+end
+
+function Browser:startOnPC()
+    local ok, err = self.cdp:startRemote(self:bridgeConf())
+    if not ok then
+        UIManager:show(InfoMessage:new{ text = "Cannot reach the PC: " .. tostring(err) })
+        return
+    end
+    self.stage = "connecting to the PC"
+    self.start_t = os.time()
+    self.starting = true
+    self.dead, self.wedged, self.low_mem = false, false, false
+    self.exit_shown = false
+    self:updateProgress(true)
+    return self:afterStart()
+end
+
 function Browser:logPath() return (os.getenv("KT_CHROMIUM_LOG")) or (self.tmp .. "/chromium.log") end
 
 function Browser:setStatus(text)
@@ -674,6 +754,7 @@ end
 -- Process / session management
 ---------------------------------------------------------------------------------------------------
 function Browser:start()
+    if self.claude and self:onPC() then return self:startOnPC() end
     local launcher = findLauncher()
     if lfs.attributes(launcher, "mode") ~= "file" then
         UIManager:show(InfoMessage:new{ text = "Chromium not installed:\n" .. launcher })
@@ -699,6 +780,10 @@ function Browser:start()
     self.dead, self.wedged, self.low_mem = false, false, false
     self.exit_shown = false
     self:updateProgress(true)
+    return self:afterStart()
+end
+
+function Browser:afterStart()
     local h = self.cdp.handlers
     h["Page.frameStartedLoading"] = function() self:onLoadStart() end
     h["Page.frameStoppedLoading"] = function() self:onLoadStop() end
@@ -1700,6 +1785,15 @@ function Browser:showClaudeMenu()
         end },
         { text = "Page as plain text (Read)", callback = function() UIManager:close(menu); self:readConversation() end },
         { text = "Type into the page", callback = function() UIManager:close(menu); self:promptType() end },
+        { text = "Browser runs on: " .. (self:onPC() and "PC (cc-bridge)" or "Kobo"), callback = function()
+            if not self:bridgeConf() then
+                return UIManager:show(InfoMessage:new{ text = "Set up the bridge first: Claude Code app > Settings." })
+            end
+            self.settings:saveSetting("engine", self:onPC() and "kobo" or "pc"):flush()
+            UIManager:close(menu)
+            UIManager:show(InfoMessage:new{ text = "Restarting the browser...", timeout = 2 })
+            self:restart(self.url)
+        end },
         { text = "Sign in from PC (cc-bridge)", callback = function() UIManager:close(menu); self:signInFromPC(false) end },
         { text = "Settings on claude.ai", callback = function() UIManager:close(menu); self:navigate("https://claude.ai/settings") end },
         { text = "View Chromium log", callback = function() UIManager:close(menu); self:showLog() end },
