@@ -653,6 +653,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._reply_raw(data, "")
                 return self._reply(code, obj)
             if method == "GET" and u.path == "/api/claude/cookies":
+                if not self.headers.get("Authorization", "").startswith("Bearer "):  # no ?t= (URLs end up in logs)
+                    return self._reply(403, {"ok": False, "error": "header token required"})
                 return self._reply(200, claude_cookies())
             if method == "GET" and u.path == "/api/ota/manifest":
                 return self._reply(200, ota_manifest())
