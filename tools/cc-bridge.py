@@ -393,7 +393,17 @@ class ClaudePC:
             raise RuntimeError("no Brave or Chrome on this PC")
         if not shutil.which("Xvfb"):
             raise RuntimeError("Xvfb is not installed (sudo apt install xvfb)")
-        self.xvfb = subprocess.Popen(["Xvfb", "-displayfd", "1", "-screen", "0", "1280x1600x24", "-nolisten", "tcp"],
+        # only Brave may use this screen: a private MIT cookie (any program could watch or type otherwise)
+        os.makedirs(CLAUDEPC_PROFILE, exist_ok=True)
+        self.xauth = os.path.join(os.path.dirname(CLAUDEPC_PROFILE), "claude-brave.xauth")
+        fd = os.open(self.xauth, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.close(fd)
+        os.chmod(self.xauth, 0o600)
+        cookie = secrets.token_hex(16)
+        subprocess.run(["xauth", "-f", self.xauth, "add", ":0", "MIT-MAGIC-COOKIE-1", cookie], check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.xvfb = subprocess.Popen(["Xvfb", "-displayfd", "1", "-auth", self.xauth, "-screen", "0", "1280x1600x24",
+                                      "-nolisten", "tcp"],
                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
         disp = self.xvfb.stdout.readline().decode().strip()
         if not disp.isdigit():
@@ -411,6 +421,9 @@ class ClaudePC:
                     os.close(fd)
         env = {k: v for k, v in os.environ.items() if k not in ("WAYLAND_DISPLAY", "XDG_SESSION_TYPE")}
         env["DISPLAY"] = ":" + disp  # the hidden screen, never the desktop's
+        subprocess.run(["xauth", "-f", self.xauth, "add", ":" + disp, "MIT-MAGIC-COOKIE-1", cookie], check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        env["XAUTHORITY"] = self.xauth
         self.proc = subprocess.Popen(
             [exe, "--ozone-platform=x11", "--remote-debugging-pipe", "--user-data-dir=" + CLAUDEPC_PROFILE, "--no-first-run",
              "--no-default-browser-check", "--password-store=basic", "--window-size=1072,1448",
@@ -545,6 +558,10 @@ class ClaudePC:
                 self.last_use = time.time()
             print("claudepc: Kobo detached", flush=True)
 
+    def close(self):
+        with self.lock:
+            self._stop()
+
     def _idle_loop(self):
         while True:
             time.sleep(20)
@@ -561,6 +578,8 @@ def claudepc():
     global _claudepc
     if _claudepc is None:
         _claudepc = ClaudePC()
+        import atexit
+        atexit.register(_claudepc.close)  # its Brave and Xvfb run in their own sessions: stop them with the bridge
     return _claudepc
 
 
@@ -971,6 +990,8 @@ def main():
         print("Kobo updates come from %s (checked on GitHub at most every %d s)" % (OTA_REF, OTA_FETCH_EVERY))
     else:
         print("Kobo updates come from this checkout: %s" % REPO)
+    import signal
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # (so atexit runs: the hidden Brave closes too)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
