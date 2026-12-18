@@ -48,6 +48,119 @@ local CLAUDE_HOME = "https://claude.ai/new"
 local CLAUDE_RECENTS = "https://claude.ai/recents"
 local CLAUDE_COOKIE_DOMAINS = { "claude.ai", "claude.com", "anthropic.com" }
 local WATCH_EVERY, WATCH_MAX = 3, 240 -- Wait: screenshot every 3 s while Claude writes, give up after 4 min
+-- Text view (the light client): no screenshots at all. The page runs in a small 1x viewport (a third of the pixels
+-- of the page view to lay out and raster), and the chat is read from the page as text and drawn by KOReader.
+local TEXT_VIEW_W, TEXT_VIEW_H = 420, 1200
+local TEXT_WATCH_EVERY = 2
+-- "Light engine": no images and no web fonts in this Chromium (Claude app only; needs a restart to change).
+local CLAUDE_LIGHT_FLAGS = "--blink-settings=imagesEnabled=false --disable-remote-fonts"
+-- Calmer page: no CSS animations/transitions (each one is frames to lay out and raster for nothing on e-ink).
+local CLAUDE_CALM_JS = [[
+(function(){
+  var css = '*,*::before,*::after{animation-duration:0s!important;animation-delay:0s!important;'
+          + 'transition:none!important;scroll-behavior:auto!important}';
+  function add(){ var s = document.createElement('style'); s.textContent = css;
+    (document.head || document.documentElement).appendChild(s); }
+  if (document.documentElement) add(); else document.addEventListener('DOMContentLoaded', add);
+})();]]
+-- Reads claude.ai's own page (window.__kt, defined once per document). The transcript is virtualised: only rows
+-- near the viewport exist, and older messages are loaded in pages when you scroll up, so rows are collected by
+-- their message id (article[data-of]) as they appear; data-message-position counts from the oldest *loaded*
+-- message, so position + (newest count - count when read) puts them in order.
+--   __kt.state(sig, tail) -> {path,url,title,streaming,box,login,sig,total,cut,items=[{r,t,p}]} ({same=true} when
+--                        sig matches); with tail only the last `tail` messages (while Claude writes: less to send,
+--                        decode and lay out every 2 s)
+--   __kt.older(n)     -> scrolls up n screens collecting rows, back to the bottom, then state('') (a Promise)
+--   __kt.chats()      -> {path,login,chats=[{href,title,sub}]} from the Recents page
+local CLAUDE_KT_JS = [[
+(function(){
+if (window.__kt && window.__kt.v === 3) return 1;
+var K = window.__kt = { v: 3, path: '', map: {}, maxCnt: 0, ver: 0, top: false };
+function scroller(){
+  var e = document.querySelector('[data-testid="transcript-list"]');
+  while (e && e !== document.body) { var o = getComputedStyle(e).overflowY;
+    if (o === 'auto' || o === 'scroll') return e; e = e.parentElement; }
+  return null;
+}
+function txt(e){ return ((e && e.innerText) || '').replace(/\u00a0/g, ' ').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim(); }
+function loginPage(){
+  return /^\/(login|logout|magic-link|verify|onboarding|signup|sign-up)/.test(location.pathname)
+      || !!document.querySelector('input[type="email"]');
+}
+K.grab = function(){
+  if (K.path !== location.pathname) { K.path = location.pathname; K.map = {}; K.maxCnt = 0; K.top = false; K.ver++; }
+  var arts = document.querySelectorAll('[data-testid="transcript-row"] article[data-of]'), ch = false;
+  for (var i = 0; i < arts.length; i++) {
+    var a = arts[i], k = a.getAttribute('data-of');
+    var cnt = +a.getAttribute('data-message-count') || 0, pos = +a.getAttribute('data-message-position') || 0;
+    if (cnt > K.maxCnt) K.maxCnt = cnt;
+    var u = a.querySelector('[data-testid="user-message"]'), m = a.querySelector('[data-testid="assistant-message"]'), r, t;
+    if (u) { r = 'u'; t = txt(u); }
+    else if (m) {
+      r = 'a';
+      var parts = [], els = m.querySelectorAll('[data-testid="TurnStatus"], [data-reply-words]');
+      for (var j = 0; j < els.length; j++) {
+        var e = els[j];
+        if (e.parentElement && e.parentElement.closest('[data-reply-words]')) continue;
+        if (e.hasAttribute('data-reply-words')) { var w = txt(e); if (w) parts.push(w); }
+        else { var s = txt(e).split('\n')[0]; if (s && s.length < 100) parts.push('[' + s + ']'); }
+      }
+      t = parts.length ? parts.join('\n\n') : txt(m);
+    } else { r = 'o'; t = txt(a).slice(0, 300); }
+    var old = K.map[k];
+    if (!old || old.t !== t || old.pos !== pos || old.cnt !== cnt) { K.map[k] = { r: r, t: t, pos: pos, cnt: cnt }; ch = true; }
+  }
+  if (ch) K.ver++;
+};
+K.state = function(sig, tail){
+  K.grab();
+  var s = { path: location.pathname, url: location.href,
+    title: document.title.replace(/\s*[-\u2013\u2014]\s*Claude\s*$/, ''),
+    streaming: !!document.querySelector('[data-is-streaming="true"]'),
+    box: !!document.querySelector('[data-testid="chat-input"], div.ProseMirror[contenteditable="true"]'),
+    login: loginPage(), top: K.top, sig: K.ver + '|' + K.path };
+  if (sig === s.sig) { s.same = true; return s; }
+  var out = [];
+  for (var k in K.map) { var m = K.map[k]; out.push({ r: m.r, t: m.t, p: m.pos + (K.maxCnt - m.cnt) }); }
+  out.sort(function(a, b){ return a.p - b.p; });
+  s.total = out.length;
+  if (tail && out.length > tail) { s.cut = out.length - tail; out = out.slice(-tail); }
+  s.items = out;
+  return s;
+};
+K.older = function(screens){
+  return new Promise(function(resolve){
+    var sc = scroller();
+    if (!sc) return resolve(K.state(''));
+    var n = 0, idle = 0;
+    function step(){
+      K.grab();
+      if (n >= screens || idle > 3) {
+        if (idle > 3) K.top = true;
+        sc.scrollTop = sc.scrollHeight;
+        return setTimeout(function(){ K.grab(); resolve(K.state('')); }, 300);
+      }
+      if (sc.scrollTop <= 0) { idle++; return setTimeout(step, 500); }
+      idle = 0;
+      sc.scrollTop = Math.max(0, sc.scrollTop - sc.clientHeight * 0.9); n++;
+      setTimeout(step, 250);
+    }
+    step();
+  });
+};
+K.chats = function(){
+  var seen = {}, out = [], as = document.querySelectorAll('main a[href*="/chat/"]');
+  if (!as.length) as = document.querySelectorAll('a[href*="/chat/"]');
+  for (var i = 0; i < as.length; i++) {
+    var a = as[i], h = a.getAttribute('href');
+    if (seen[h]) continue; seen[h] = 1;
+    var lines = txt(a).split('\n').map(function(x){ return x.trim(); }).filter(function(x){ return x; });
+    out.push({ href: a.href, title: lines[0] || 'Untitled', sub: lines.slice(1).join(' \u00b7 ').slice(0, 60) });
+  }
+  return { path: location.pathname, login: loginPage(), chats: out };
+};
+return 1;
+})()]]
 
 pcall(ffi.cdef, [[ typedef void (*kt_sighandler_t)(int); kt_sighandler_t signal(int, kt_sighandler_t); ]])
 pcall(ffi.cdef, [[ int setenv(const char *, const char *, int); ]])
@@ -448,24 +561,28 @@ function Browser:init()
     local function btn(text, cb) return { text = text, callback = cb } end
     local buttons
     if self.claude then
+        -- Text view (default): the light client, the chat drawn by KOReader. Page view: screenshots of the page.
+        self.text_mode = self.settings:readSetting("view") ~= "page"
+        self.text_size = self.settings:readSetting("text_size") or 22
+        self.follow = true
         buttons = {
             {
                 btn("New", function() self:navigate(CLAUDE_HOME) end),
-                btn("Chats", function() self:navigate(CLAUDE_RECENTS) end),
-                btn("Read", function() self:readConversation() end),
-                btn("Reload", function() self:reload() end),
-                btn("Back", function() self:goHistory(-1) end),
+                btn("Chats", function() self:openChats() end),
+                btn("Ask", function() self:promptAsk() end),
+                btn("Wait", function() self:toggleWatch() end),
+                btn("Earlier", function() self:loadOlder(6) end),
                 btn("More", function() self:showClaudeMenu() end),
                 btn("Exit", function() self:exit() end),
             },
             {
-                btn("Ask", function() self:promptAsk() end),
-                btn("Type", function() self:promptType() end),
-                btn("Wait", function() self:toggleWatch() end),
-                btn("Up", function() self:scrollPage(-0.85) end),
-                btn("Down", function() self:scrollPage(0.85) end),
-                btn("Zoom-", function() self:zoom(-1) end),
-                btn("Zoom+", function() self:zoom(1) end),
+                { text = self.text_mode and "Page" or "Text", id = "view", callback = function() self:setTextMode(not self.text_mode) end },
+                btn("Back", function() self:goHistory(-1) end),
+                btn("Up", function() self:claudeScroll(-1) end),
+                btn("Down", function() self:claudeScroll(1) end),
+                btn("A-", function() self:claudeZoom(-1) end),
+                btn("A+", function() self:claudeZoom(1) end),
+                btn("Reload", function() self:reload() end),
             },
         }
         self.lite = false -- claude.ai is a JavaScript app: Lite mode would only show a blank page
@@ -506,10 +623,19 @@ function Browser:init()
     self.page = PageView:new{ w = self.view_w, h = self.view_h }
     self.page_dimen = Geom:new{ x = 0, y = tb_h + self.status_h, w = self.view_w, h = self.view_h }
     self.status_dimen = Geom:new{ x = 0, y = tb_h, w = W, h = self.status_h }
+    if self.claude then
+        self.chat_pad = Screen:scaleBySize(10)
+        self.chat_holder = FrameContainer:new{
+            bordersize = 0, margin = 0, padding = self.chat_pad, background = Blitbuffer.COLOR_WHITE,
+            width = self.view_w, height = self.view_h,
+            Widget:new{ dimen = Geom:new{ w = self.view_w - 2 * self.chat_pad, h = self.view_h - 2 * self.chat_pad } },
+        }
+    end
+    self.vgroup = VerticalGroup:new{ align = "left", self.toolbar, self.status_frame, self.page }
     self[1] = FrameContainer:new{
         bordersize = 0, padding = 0, margin = 0, background = Blitbuffer.COLOR_WHITE,
         width = W, height = H,
-        VerticalGroup:new{ align = "left", self.toolbar, self.status_frame, self.page },
+        self.vgroup,
     }
     local range = function() return self.page_dimen end
     self.ges_events = {
@@ -526,11 +652,14 @@ end
 function Browser:logPath() return (os.getenv("KT_CHROMIUM_LOG")) or (self.tmp .. "/chromium.log") end
 
 function Browser:setStatus(text)
+    if text == self.status_last then return end
+    self.status_last = text
     self.status_text:setText(text)
     UIManager:setDirty(self, function() return "fast", self.status_dimen end)
 end
 
 function Browser:updateStatus()
+    if self.text_mode then return self:updateTextStatus() end
     local t = self.title and self.title ~= "" and self.title or ""
     local u = self.url or ""
     local s = (self.lite and "[lite] " or "") .. (self.loading and "Loading... " or "")
@@ -553,6 +682,9 @@ function Browser:start()
     if self.claude and not os.getenv("CHROMIUM_TMP") then self.tmp = self.tmp:gsub("kt%-chromium", "kt-claudeweb") end
     local env = { CHROMIUM_TMP = self.tmp }
     if self.settings:readSetting("multi") then env.CHROMIUM_MULTI = "1" end
+    if self.claude and self.settings:readSetting("light") ~= false then
+        env.CHROMIUM_EXTRA_FLAGS = ((os.getenv("CHROMIUM_EXTRA_FLAGS") or "") .. " " .. CLAUDE_LIGHT_FLAGS)
+    end
     killStaleChromium(self.tmp)
     self.stage = "launching chromium.sh"
     local ok, err = self.cdp:start(launcher, env)
@@ -575,7 +707,11 @@ function Browser:start()
     h["Page.frameNavigated"] = function(p)
         if p.frame and not p.frame.parentId then self.url = p.frame.url; self:updateStatus() end
     end
-    h["Page.navigatedWithinDocument"] = function(p) self.url = p.url; self:armShot(0.8) end
+    h["Page.navigatedWithinDocument"] = function(p)
+        self.url = p.url; self.settle = 0
+        self:loginCheck()
+        self:armShot(0.8)
+    end
     h["Page.javascriptDialogOpening"] = function(p)
         self.cdp:send("Page.handleJavaScriptDialog", { accept = true, promptText = p.defaultPrompt or "" }, nil, self.session)
         UIManager:show(InfoMessage:new{ text = (p.type or "dialog") .. ": " .. tostring(p.message or ""), timeout = 4 })
@@ -629,6 +765,10 @@ function Browser:attach(tid)
               }, true);
               window.open = function(u){ if (u) location.href = u; return null; };
             })();]] }, nil, s)
+        if self.claude then
+            c:send("Page.addScriptToEvaluateOnNewDocument", { source = CLAUDE_CALM_JS }, nil, s)
+            c:send("Emulation.setEmulatedMedia", { features = { { name = "prefers-reduced-motion", value = "reduce" } } }, nil, s)
+        end
         self:applyEmulation()
         self:applyLite()
         if self.settings:readSetting("ignore_certs") then
@@ -636,7 +776,7 @@ function Browser:attach(tid)
         end
         self.starting = false
         self.ready = true
-        self.page:setMessage(nil)
+        self.page:setMessage(self.text_mode and "Opening claude.ai..." or nil)
         local function go()
             local goto_url = self.pending_url or self:homeURL()
             self.pending_url = nil
@@ -656,11 +796,16 @@ end
 function Browser:applyEmulation()
     if not self.session then return end
     local c, s = self.cdp, self.session
-    self.css_w = math.floor(self.view_w / self.dsf)
-    self.css_h = math.floor(self.view_h / self.dsf)
+    local dsf = self.dsf
+    if self.text_mode then
+        dsf, self.css_w, self.css_h = 1, TEXT_VIEW_W, TEXT_VIEW_H
+    else
+        self.css_w = math.floor(self.view_w / self.dsf)
+        self.css_h = math.floor(self.view_h / self.dsf)
+    end
     local mobile = self.settings:readSetting("mobile") ~= false
     c:send("Emulation.setDeviceMetricsOverride", {
-        width = self.css_w, height = self.css_h, deviceScaleFactor = self.dsf,
+        width = self.css_w, height = self.css_h, deviceScaleFactor = dsf,
         -- mobile=false on purpose: the layout viewport is then exactly css_w wide (so Zoom +/- works and
         -- pages without a viewport meta are not shrunk to a 980px layout); "Mobile sites" only sets the UA.
         mobile = false, screenWidth = self.css_w, screenHeight = self.css_h,
@@ -786,6 +931,7 @@ function Browser:onDied()
     local was_starting = self.starting
     self.starting = false
     self.page:setMessage(nil)
+    if self.claude then self:showView("page") end
     self:setStatus("Chromium exited - tap Reload to restart")
     UIManager:setDirty(self, function() return "ui", self.page_dimen end)
     -- the exit status is usually available a moment later
@@ -838,6 +984,7 @@ function Browser:restart(url)
     UIManager:unschedule(self.shot_fn)
     self.page:setImage(nil)
     self.page:setMessage("Restarting Chromium...")
+    if self.claude then self:showView("page") end
     UIManager:setDirty(self, function() return "ui", self.page_dimen end)
     self:setStatus("Restarting Chromium...")
     local old = self.cdp
@@ -894,6 +1041,7 @@ function Browser:navigate(url)
     end
     if not self:ensureRunning() then self.pending_url = url; return end
     self.url = url; self.title = ""
+    self.settle = 0
     self.loading = true
     self.load_t = os.time()
     self:updateStatus()
@@ -938,6 +1086,7 @@ function Browser:goHistory(delta)
 end
 
 function Browser:onLoadStart()
+    self.settle = 0
     self.loading = true
     self.load_t = os.time()
     self:armShot(25)
@@ -946,6 +1095,7 @@ end
 
 function Browser:onLoadStop()
     self.loading = false
+    self:loginCheck()
     self:armShot(1.0)
     if self.cookie_file then self:saveCookiesSoon() end
 end
@@ -958,6 +1108,7 @@ end
 
 function Browser:captureNow()
     if not self.ready then return end
+    if self.text_mode then return self:scrapeNow() end
     if self.shot_inflight then self.shot_again = true; return end
     self.shot_inflight = true
     self.loading = false
@@ -1020,7 +1171,7 @@ function Browser:scrollPage(frac)
 end
 
 function Browser:onSwipePage(_arg, ges)
-    if not self.ready then return true end
+    if not self.ready or self.text_mode then return true end
     local d = ges.direction
     local dist = (ges.distance or 300) / self.dsf
     local dx, dy = 0, 0
@@ -1038,7 +1189,7 @@ function Browser:onSwipePage(_arg, ges)
 end
 
 function Browser:onTapPage(_arg, ges)
-    if not self.ready then return true end
+    if not self.ready or self.text_mode then return true end
     local x = (ges.pos.x - self.page_dimen.x) / self.dsf
     local y = (ges.pos.y - self.page_dimen.y) / self.dsf
     local c, s = self.cdp, self.session
@@ -1377,7 +1528,8 @@ end
 -- The message box on claude.ai: a ProseMirror contenteditable (or a textarea on some pages).
 local CLAUDE_FOCUS_JS = [[
 (function(){
-  var e = document.querySelector('div.ProseMirror[contenteditable="true"]')
+  var e = document.querySelector('[data-testid="chat-input"][contenteditable="true"]')
+       || document.querySelector('div.ProseMirror[contenteditable="true"]')
        || document.querySelector('[contenteditable="true"][role="textbox"]')
        || document.querySelector('fieldset [contenteditable="true"]')
        || document.querySelector('[contenteditable="true"]')
@@ -1416,6 +1568,7 @@ function Browser:sendAsk(text)
             if err then return self:setStatus("Typing failed: " .. tostring(err)) end
             self.ask_draft = nil
             self:pressEnter()
+            self.follow = true
             self:watchReply()
         end, s)
         self:schedulePoll(0.25)
@@ -1432,9 +1585,15 @@ function Browser:watchReply()
 end
 
 function Browser:stopWatch(msg)
+    local was = self.watch
     self.watch = nil
     if self.watch_fn then UIManager:unschedule(self.watch_fn) end
     if msg then self:setStatus(msg) end
+    -- text view: while watching only the last messages were read; read the whole chat again
+    if was and self.text_mode and self.ready and not self.closing then
+        self.chat_sig = nil
+        self:armShot(0.5)
+    end
 end
 
 function Browser:toggleWatch()
@@ -1451,7 +1610,7 @@ function Browser:watchTick()
         return self:stopWatch("Stopped waiting after 4 minutes. Tap Wait to keep watching.")
     end
     self:captureNow()
-    UIManager:scheduleIn(WATCH_EVERY, self.watch_fn)
+    UIManager:scheduleIn(self.text_mode and TEXT_WATCH_EVERY or WATCH_EVERY, self.watch_fn)
 end
 
 function Browser:readConversation()
@@ -1488,6 +1647,14 @@ function Browser:showClaudeMenu()
     local function again() UIManager:close(menu); self:showClaudeMenu() end
     local items = {
         { text = "Sign out on this Kobo", callback = function() UIManager:close(menu); self:signOut() end },
+        { text = "Light engine (no images, no web fonts): " .. (onoff("light", true) and "on" or "off"), callback = function()
+            self.settings:saveSetting("light", not onoff("light", true)):flush()
+            UIManager:close(menu)
+            UIManager:show(InfoMessage:new{ text = "Restarting Chromium to apply...", timeout = 2 })
+            self:restart(self.url)
+        end },
+        { text = "Page as plain text (Read)", callback = function() UIManager:close(menu); self:readConversation() end },
+        { text = "Type into the page", callback = function() UIManager:close(menu); self:promptType() end },
         { text = "Settings on claude.ai", callback = function() UIManager:close(menu); self:navigate("https://claude.ai/settings") end },
         { text = "View Chromium log", callback = function() UIManager:close(menu); self:showLog() end },
         { text = string.format("Memory available: %s MB (warn < %d)",
@@ -1506,9 +1673,14 @@ function Browser:showClaudeMenu()
                 "claude.ai in the Kobo's Chromium, signed in with your own Claude account, so your Pro plan works and no API key is needed.\n\n"
                 .. "Sign in once with your email: tap the email box, type it, then type the code Claude emails you. "
                 .. "Google sign-in opens a pop-up, which this browser can't show.\n\n"
+                .. "Text view (the default) is the light client: Chromium keeps running claude.ai for your sign-in, "
+                .. "but in a small viewport with no images, web fonts or animations, and no screenshots are taken. "
+                .. "The chat is read from the page as text and drawn sharp on e-ink; tap the left or right half "
+                .. "(or swipe) to page through it. Earlier loads older messages. Page shows the real page, for "
+                .. "signing in and anything the text view can't show (the app switches to it by itself to sign in).\n\n"
                 .. "New: a new chat. Chats: your recent chats. Ask: type a message, it goes into Claude's box and is sent. "
-                .. "Wait: refreshes the page every 3 s until Claude stops writing (Ask starts it for you). "
-                .. "Read: the page as plain text, sharp on e-ink. Type: types into the box you tapped.\n\n"
+                .. "Wait: follows Claude's answer until it stops writing (Ask starts it for you). "
+                .. "A-/A+: text size (page zoom in Page view). More > Type into the page: types into the box you tapped.\n\n"
                 .. "Your sign-in is saved on this Kobo in .kobotools/claudeweb/cookies.json. Anyone with the Kobo and a "
                 .. "USB cable could copy it and use your Claude account, so use More > Sign out before you lend the Kobo.\n\n"
                 .. "claude.ai is a heavy web app. If Chromium runs out of memory, Exit and start again.")
@@ -1521,6 +1693,293 @@ function Browser:showClaudeMenu()
         close_callback = function() UIManager:close(menu) end,
     }
     menu.onMenuSelect = function(_self, item) if item.callback then item.callback() end return true end
+    UIManager:show(menu)
+end
+
+---------------------------------------------------------------------------------------------------
+-- Claude text view: the light client
+---------------------------------------------------------------------------------------------------
+function Browser:showView(which)
+    local w = (which == "chat" and self.chat_holder) or self.page
+    if self.vgroup[3] == w then return end
+    self.vgroup[3] = w
+    self.vgroup:resetLayout()
+    UIManager:setDirty(self, function() return "ui", self.page_dimen end)
+end
+
+function Browser:setTextMode(on, msg, keep_setting)
+    on = on and true or false
+    self.text_mode = on
+    if not keep_setting then self.settings:saveSetting("view", on and "text" or "page"):flush() end
+    local b = self.toolbar:getButtonById("view")
+    if b then b:setText(on and "Page" or "Text", b.width) end
+    self.chat_sig = nil
+    if self.ready then self:applyEmulation() end
+    if on then
+        self.login_auto = false
+        if self.chat_scroll then self:showView("chat") else
+            self.page:setImage(nil)
+            self.page:setMessage(self.ready and "Reading the chat..." or nil)
+            self:showView("page")
+        end
+    else
+        self.page:setMessage(nil)
+        self:showView("page")
+    end
+    self.status_last = nil
+    self:updateStatus()
+    UIManager:setDirty(self, function() return "full", self.dimen end)
+    if self.ready then self:armShot(0.6) end
+    if msg then UIManager:show(InfoMessage:new{ text = msg, timeout = 8 }) end
+end
+
+local function claudeLoginURL(url)
+    local path = (url or ""):match("^https?://claude%.ai(/[^?#]*)") or ""
+    return path:match("^/login") or path:match("^/logout") or path:match("^/magic%-link") or path:match("^/verify")
+        or path:match("^/onboarding") or path:match("^/sign%-?up")
+end
+
+-- Back to the text view by itself once the person has signed in on the page.
+function Browser:loginCheck()
+    if not (self.claude and self.login_auto and not self.text_mode) then return end
+    local url = self.url or ""
+    if url:match("^https://claude%.ai/") and not claudeLoginURL(url) then
+        UIManager:scheduleIn(1, function()
+            if self.login_auto and not self.text_mode and not self.closing then
+                self:setTextMode(true, nil, true)
+            end
+        end)
+    end
+end
+
+function Browser:updateTextStatus()
+    local parts = {}
+    if self.mem_mb then parts[#parts + 1] = string.format("%dM", self.mem_mb) end
+    if self.loading then parts[#parts + 1] = "Loading..." end
+    parts[#parts + 1] = (self.title and self.title ~= "" and self.title) or "Claude"
+    if (self.chat_n or 0) > 0 then parts[#parts + 1] = self.chat_n .. (self.chat_n == 1 and " message" or " messages") end
+    if self.chat_streaming then parts[#parts + 1] = "Claude is writing..." end
+    self:setStatus(table.concat(parts, "  ·  "))
+end
+
+local function chatText(st, top)
+    local out = {}
+    local items = st.items or {}
+    if (tonumber(st.cut) or 0) > 0 then
+        out[#out + 1] = string.format("(%d earlier messages: shown when Claude has finished)", st.cut)
+    elseif top then out[#out + 1] = "(start of the chat)"
+    elseif items[1] and (tonumber(items[1].p) or 1) > 1 then out[#out + 1] = "(tap Earlier for older messages)" end
+    for _, it in ipairs(items) do
+        local t = type(it.t) == "string" and it.t or ""
+        if it.r == "u" then out[#out + 1] = "▶ You\n" .. t
+        elseif it.r == "a" then out[#out + 1] = "◆ Claude\n" .. (t ~= "" and t or "...")
+        else out[#out + 1] = "· " .. t end
+    end
+    return table.concat(out, "\n\n")
+end
+
+-- scroll: "bottom", "top", or nil (follow the end if we were at the end, else keep the position)
+function Browser:renderChat(text, scroll)
+    local ScrollTextWidget = require("ui/widget/scrolltextwidget")
+    local old = self.chat_scroll
+    local want = scroll or (self.follow and "bottom") or "keep"
+    local keep = old and old.text_widget and old.text_widget.virtual_line_num or 1
+    local inner_w = self.view_w - 2 * self.chat_pad
+    local inner_h = self.view_h - 2 * self.chat_pad
+    local w = ScrollTextWidget:new{
+        text = text, face = Font:getFace("cfont", self.text_size), width = inner_w, height = inner_h,
+        dialog = self, justified = false,
+    }
+    local tw = w.text_widget
+    if want == "bottom" then tw:scrollToBottom()
+    elseif want == "keep" and keep > 1 then tw:scrollLines(keep - 1) end
+    w:resetScroll()
+    local _, high = tw:getVisibleHeightRatios()
+    self.follow = high >= 0.999
+    w.scroll_callback = function(_, h) self.follow = h >= 0.999 end
+    self.chat_scroll = w
+    self.chat_holder[1] = w
+    if old then old:free() end
+    self.chat_text = text
+    self:showView("chat")
+    self.renders = (self.renders or 0) + 1
+    local mode = (self.renders % 12 == 0) and "full" or "ui"
+    UIManager:setDirty(self, function() return mode, self.page_dimen end)
+end
+
+function Browser:emptyChatText(st)
+    local path = st.path or ""
+    if path:match("^/recents") then return "Your chats. Tap Chats to pick one, or New for a new chat." end
+    if st.box then return "New chat.\n\nTap Ask to write your message." end
+    if (self.settle or 0) <= 12 then return "Reading the chat..." end
+    return "Nothing to show as text on this page.\n\nTap Page to see the page itself."
+end
+
+function Browser:scrapeNow()
+    if not (self.ready and self.text_mode) then return end
+    if self.scrape_inflight then self.scrape_again = true; return end
+    self.scrape_inflight = true
+    self.scrape_tail = self.watch and 6 or 0
+    local expr = CLAUDE_KT_JS .. ";window.__kt.state(" .. rapidjson.encode(self.chat_sig or "") .. "," .. self.scrape_tail .. ")"
+    self.cdp:send("Runtime.evaluate", { returnByValue = true, expression = expr }, function(res, err)
+        self.scrape_inflight = false
+        if self.scrape_again then self.scrape_again = false; self:armShot(0.3) end
+        local v = res and res.result and res.result.value
+        if type(v) ~= "table" then
+            local ex = res and res.exceptionDetails
+            logger.warn("kt_chromium claude: read failed", err, ex and ex.text)
+            return
+        end
+        self:onChatState(v)
+    end, self.session)
+    self:schedulePoll(0.25)
+end
+
+function Browser:onChatState(st, scroll)
+    if self.closing or not self.text_mode then return end
+    if type(st.url) == "string" then self.url = st.url end
+    if type(st.title) == "string" then self.title = st.title end
+    if st.login == true then
+        self.login_auto = true
+        self:stopWatch(nil)
+        return self:setTextMode(false, "Sign in to Claude on this page: tap the email box, type your email, then the code "
+            .. "Claude emails you. The light text view comes back by itself once you're in.", true)
+    end
+    self.chat_streaming = st.streaming == true
+    if st.path ~= self.chat_path then
+        self.chat_path, self.older_done, self.chat_top = st.path, false, false
+    end
+    if st.top == true then self.chat_top = true end
+    local next_look = 10 -- idle: look again in 10 s (an unchanged page answers {same=true}: nothing is redrawn)
+    if not st.same then
+        self.chat_sig = st.sig
+        local items = type(st.items) == "table" and st.items or {}
+        self.chat_items, self.chat_n = items, tonumber(st.total) or #items
+        local text = #items > 0 and chatText(st, self.chat_top) or self:emptyChatText(st)
+        if text ~= self.chat_text or scroll then self:renderChat(text, scroll) end
+        -- a chat still loading (or an empty page right after a navigation): look again shortly
+        if #items == 0 and (st.path or ""):match("^/chat/") or (#items == 0 and not st.box) then
+            self.settle = (self.settle or 0) + 1
+            if self.settle <= 12 then next_look = 1.5 end
+        end
+        -- a chat just opened: collect a couple of screens of older messages once
+        if #items > 0 and not self.older_done and not self.chat_streaming and (st.path or ""):match("^/chat/") then
+            self.older_done = true
+            UIManager:scheduleIn(0.5, function() self:loadOlder(2, true) end)
+        end
+    end
+    local w = self.watch
+    if w then
+        if self.chat_streaming then w.seen, w.same = true, 0
+        elseif st.same then w.same = w.same + 1
+        else w.same = 0 end
+        if not self.chat_streaming and w.same >= 2 and os.time() - w.t0 >= 6 then
+            self:stopWatch(nil)
+            if (tonumber(st.cut) or 0) > 0 or self.scrape_tail > 0 then
+                self.chat_sig = nil -- read the whole chat again, not just the tail
+                next_look = 0.3
+            end
+            UIManager:setDirty(self, function() return "full", self.page_dimen end)
+        end
+    elseif self.chat_streaming then
+        self:watchReply()
+    end
+    if not self.watch then
+        self:updateTextStatus()
+        self:armShot(next_look)
+    end
+end
+
+function Browser:loadOlder(screens, auto)
+    if not self.text_mode then
+        if not auto then self:scrollPage(-0.85) end
+        return
+    end
+    if not self:ensureRunning() or self.older_busy then return end
+    if self.chat_top and not auto then
+        UIManager:show(InfoMessage:new{ text = "This is the start of the chat.", timeout = 2 })
+        return
+    end
+    self.older_busy = true
+    if not auto then self:setStatus("Loading earlier messages...") end
+    local expr = CLAUDE_KT_JS .. ";window.__kt.older(" .. math.floor(screens) .. ")"
+    self.cdp:send("Runtime.evaluate", { returnByValue = true, awaitPromise = true, expression = expr }, function(res, err)
+        self.older_busy = false
+        local v = res and res.result and res.result.value
+        if type(v) ~= "table" then
+            logger.warn("kt_chromium claude: older failed", err)
+            if not auto then self:setStatus("Couldn't load earlier messages.") end
+            return
+        end
+        self.chat_text = nil -- re-render: the scroll position changes
+        self:onChatState(v, (not auto) and "top" or nil)
+    end, self.session)
+    self:schedulePoll(0.25)
+end
+
+function Browser:claudeScroll(dir)
+    if not self.text_mode then return self:scrollPage(dir * 0.85) end
+    if self.chat_scroll then self.chat_scroll:scrollText(dir) end
+end
+
+function Browser:claudeZoom(dir)
+    if not self.text_mode then return self:zoom(dir) end
+    local size = math.max(14, math.min(40, self.text_size + 2 * dir))
+    if size == self.text_size then
+        UIManager:show(InfoMessage:new{ text = "Text size limit", timeout = 1 })
+        return
+    end
+    self.text_size = size
+    self.settings:saveSetting("text_size", size):flush()
+    if self.chat_text then self:renderChat(self.chat_text) end
+end
+
+-- Chats: the Recents page, read as a list of links and shown as a KOReader menu.
+function Browser:openChats()
+    if not self.text_mode then return self:navigate(CLAUDE_RECENTS) end
+    if not self:ensureRunning() then return end
+    self:navigate(CLAUDE_RECENTS)
+    local tries = 0
+    local function try()
+        if self.closing or not self.ready or not self.text_mode then return end
+        tries = tries + 1
+        local expr = CLAUDE_KT_JS .. ";window.__kt.chats()"
+        self.cdp:send("Runtime.evaluate", { returnByValue = true, expression = expr }, function(res)
+            local v = res and res.result and res.result.value
+            if type(v) == "table" and type(v.chats) == "table" and #v.chats > 0 and (v.path or ""):match("^/recents") then
+                return self:showChatList(v.chats)
+            end
+            if type(v) == "table" and v.login == true then return self:armShot(0.1) end -- onChatState switches to the page
+            if tries < 15 then UIManager:scheduleIn(1.5, try)
+            else self:setStatus("Couldn't read your chats. Tap Page to see the page.") end
+        end, self.session)
+        self:schedulePoll(0.25)
+    end
+    self:setStatus("Loading your chats...")
+    UIManager:scheduleIn(2, try)
+end
+
+function Browser:showChatList(chats)
+    local Menu = require("ui/widget/menu")
+    local menu
+    local items = {}
+    for _, ch in ipairs(chats) do
+        if type(ch.href) == "string" then
+            items[#items + 1] = { text = type(ch.title) == "string" and ch.title or "Untitled", href = ch.href }
+        end
+    end
+    menu = Menu:new{
+        title = "Your chats", item_table = items,
+        width = Screen:getWidth(), height = Screen:getHeight(), is_borderless = true, is_popout = false,
+        is_enable_shortcut = false, items_per_page = 10,
+        close_callback = function() UIManager:close(menu) end,
+    }
+    menu.onMenuSelect = function(_self, item)
+        UIManager:close(menu)
+        self.follow = true
+        self:navigate(item.href)
+        return true
+    end
     UIManager:show(menu)
 end
 

@@ -121,9 +121,22 @@ only opens it.
 
 - **Sign in** on claude.ai with your email and the code it mails you. "Continue with Google" opens a
   popup, which this browser can't show.
-- **Buttons:** New (new chat), Chats (your chat list), Read (the open chat as plain text), Ask (write a
-  message in a big box and send it), Type (type into whatever field is focused), Wait (watch the page
-  while Claude writes and stop when it stops changing, at most 4 minutes), More (sign out, settings, log).
+- **Text view (default): the light client.** Chromium only keeps the signed-in claude.ai session; the chat
+  is read from the page as text (`CLAUDE_KT_JS`) and drawn by KOReader, so no screenshots are taken. The
+  page runs in a 420x1200 viewport at 1x (about a third of the page view's pixels), with no images, no web
+  fonts (More > Light engine, a Chromium restart) and no CSS animations or transitions. While Claude writes
+  it reads only the last 6 messages every 2 s; otherwise it checks every 10 s, and an unchanged page answers
+  with a short "same" reply, so nothing is redrawn. Measured on the PC on a test page streaming a reply,
+  Text against Page view with Wait: Chromium CPU -59%, KOReader CPU -32%, 12 MB less memory.
+  The transcript is virtualised and loads older messages as you scroll up, so rows are collected by their
+  message id (`article[data-of]`) and ordered by `data-message-position`; **Earlier** scrolls the page up a
+  few screens to collect more. **Page** switches to the screenshot view; the app goes there by itself
+  for sign-in and back once you're in. Page selectors were checked against claude.ai on 2026-12-18; if
+  claude.ai changes its markup, the text view says it has nothing to show and Page still works.
+- **Buttons:** New (new chat), Chats (your chat list, a KOReader menu in the text view), Ask (write a
+  message in a big box and send it), Wait (follow Claude's answer until it stops writing, at most 4
+  minutes), Earlier (older messages), Page/Text (switch view), Up/Down, A-/A+ (text size or page zoom),
+  More (sign out, light engine, the page as plain text, type into the page, log).
 - **Sign-in is kept between starts.** The Chromium profile lives in tmpfs (`/tmp/kt-claudeweb`), so the
   app saves the claude.ai cookies to `.kobotools/claudeweb/cookies.json` on each page load and on Exit,
   and puts them back at start. That file is your login: anyone who copies it over USB is signed in as
