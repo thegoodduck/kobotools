@@ -323,21 +323,31 @@ end
 
 -- Claude on the PC: the same pipe, but the child relays it to tools/cc-bridge.py (GET /api/claudepc/pipe), which
 -- runs a hidden Brave on the PC (Cloudflare stops claude.ai in the Kobo's own Chromium). The UI side is unchanged.
-function CDP:startRemote(cc)
+function CDP:startRemote(cc, logpath)
     pcall(function() C.signal(13, ffi.cast("kt_sighandler_t", 1)) end)
     local host, port, token = cc.host, tonumber(cc.port) or 8765, cc.token
     local pid, rfd, wfd = ffiutil.runInSubProcess(function(_cpid, child_write_fd, child_read_fd)
         pcall(function() C.prctl(1, 9, 0, 0, 0) end) -- die with KOReader
+        local function why(msg) -- shown by the app's "Chromium stopped" screen and View log
+            local f = logpath and io.open(logpath, "a")
+            if f then f:write("PC bridge: " .. msg .. "\n"); f:close() end
+        end
+        why(string.format("connecting to %s:%d", host, port))
         local socket = require("socket")
         local s = socket.tcp()
         s:settimeout(20)
-        if not s:connect(host, port) then return end
+        local okc, cerr = s:connect(host, port)
+        if not okc then return why("can't reach the PC (" .. tostring(cerr) .. "): is cc-bridge.py running?") end
         s:send("GET /api/claudepc/pipe HTTP/1.1\r\nHost: " .. host .. "\r\nAuthorization: Bearer " .. token .. "\r\n\r\n")
         s:settimeout(120) -- the PC may be starting its browser
         local line = s:receive("*l")
-        if not (line and line:match("^HTTP/%S+ 200")) then return end
+        if not (line and line:match("^HTTP/%S+ 200")) then
+            return why("the PC answered " .. tostring(line) .. (tostring(line):match(" 404") and
+                ": cc-bridge.py is older than this app, restart it on the PC" or ""))
+        end
         repeat line = s:receive("*l") until not line or line == ""
-        if not line then return end
+        if not line then return why("the PC closed the connection (no Brave/Xvfb? see the bridge's output)") end
+        why("connected: the browser runs on the PC")
         local buf = ffi.new("uint8_t[?]", 65536)
         local pipe = { getfd = function() return child_read_fd end, dirty = function() return false end }
         local function put(data) -- to the parent (blocking is fine here)
@@ -356,7 +366,7 @@ function CDP:startRemote(cc)
                     local data, err, part = s:receive(65536)
                     data = data or part
                     if data and #data > 0 and not put(data) then return end
-                    if err == "closed" then return end
+                    if err == "closed" then return why("the PC closed the connection") end
                 else
                     local n = tonumber(C.read(child_read_fd, buf, 65536))
                     if n == 0 or (n < 0 and ffi.errno() ~= 4) then return end
@@ -717,7 +727,10 @@ function Browser:onPC()
 end
 
 function Browser:startOnPC()
-    local ok, err = self.cdp:startRemote(self:bridgeConf())
+    self.tmp = "/tmp/kt-claudeweb"
+    lfs.mkdir(self.tmp)
+    local lf = io.open(self:logPath(), "w"); if lf then lf:close() end
+    local ok, err = self.cdp:startRemote(self:bridgeConf(), self:logPath())
     if not ok then
         UIManager:show(InfoMessage:new{ text = "Cannot reach the PC: " .. tostring(err) })
         return
