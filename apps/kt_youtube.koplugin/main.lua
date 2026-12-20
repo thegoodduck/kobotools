@@ -1,6 +1,7 @@
 -- kt_youtube: YouTube for the Kobo Clara Colour.
 --   Browse (native e-ink UI): Home (subscriptions / Explore / Trending), Shorts, Subscriptions, Library, Search.
---   Play: YouTube's official embedded player in the shared headless Chromium bundle, screencast frames
+--   Play: YouTube's stream addresses (InnerTube /player as a token-free app client) in a plain <video>, or
+--   YouTube's official embedded player as the fallback, in the shared headless Chromium bundle; screencast frames
 --   blitted to the framebuffer and refreshed with hand-picked hwtcon waveforms (ktyt_eink).
 --   Data: RSS (keyless), YouTube Data API v3 via Google sign-in (OAuth device flow) or an API key.
 local Blitbuffer = require("ffi/blitbuffer")
@@ -311,9 +312,12 @@ function App.tick()
         delay = App.player:wantsFast() and 0.02 or 0.12
         -- wake up right when the panel can take the next frame instead of up to one poll period later
         -- (at A2's 0.12 s interval a 20 ms grid alone cost ~10% of the frame rate)
-        if delay == 0.02 and App.session.frame then
+        if delay == 0.02 and (App.session.frame or App.player.pending or App.session.nat) then
             local r = App.player.engine:readyIn(App.player:mode())
-            if r > 0.002 and r < delay then delay = r end
+            -- native: wake when it is time to take the next picture (see PlayerView:natLead)
+            if App.session.nat and not App.player.pending then r = r - App.player:natLead() end
+            -- (due within 2 ms or overdue: come straight back, not a whole 20 ms later)
+            if r < delay then delay = math.max(0.001, r) end
         end
     elseif st == "starting" or st == "loading" then
         delay = 0.3
@@ -1408,6 +1412,13 @@ function App.calTable(mode, gains)
 end
 -- colour correction done on the Kobo (ktyt_eink applyFX) instead of by Chromium's CSS filters
 function App.colorOnKobo() return App.store:get("colorfx", true) end
+-- the unsharp mask for the chosen strength (nil = off); rebuilt only when the setting changes
+function App.sharpener()
+    if App.sharp_off then return nil end
+    local lv = App.store:get("sharpen", "medium")
+    if App.sharp_lv ~= lv then App.sharp_lv, App.sharp = lv, E.makeSharpen(E.SHARPEN[lv] or 0) end
+    return App.sharp
+end
 function App.calibFilter(mode, gains, kobo)
     local c = App.calib()
     local base = mode.css or ""
@@ -1450,6 +1461,12 @@ local CAL_PRESETS = {
 -- don't sync volume play everything at their own full level.
 App.VOL_STEPS = { 0, 1, 2, 3, 5, 7, 10, 14, 20, 28, 40, 56, 80, 100 }
 function App.volume() return App.store:get("volume", 20) end
+-- "chromium" (normal) or "native" (Kobo's own player, kt_video); KT_YOUTUBE_ENGINE overrides for tests
+function App.engine()
+    local e = os.getenv("KT_YOUTUBE_ENGINE")
+    if e == "native" or e == "chromium" then return e end
+    return App.store:get("engine", "chromium")
+end
 function App.setVolume(v)
     v = math.max(0, math.min(100, math.floor(v + 0.5)))
     App.store:set("volume", v); App.store:flush()
@@ -1586,6 +1603,26 @@ function App.openSettings()
                 App.session.opts.codec = c
                 if App.session:isUp() then App.session:stop(function() App.session:start() end) end
             end },
+            { icon = "⚙", icon_bg = K.C.orange, text = "Engine: " .. (App.engine() == "native" and "Native (Kobo's own player, experimental)" or "Chromium (normal)"),
+              sub = PL.nativeAvailable() and "Native: Chromium only finds the video, the Kobo decodes and draws it itself (no screen capture: faster, smoother). If a video won't play natively it falls back to Chromium. Chromium: the normal way"
+                  or "Native needs the kobotools video engine (kt_video): run Updates", fn = function()
+                K.choose("Engine", { "Chromium (normal)", "Native (experimental, faster)" }, function(i)
+                    local e = i == 2 and "native" or "chromium"
+                    if e == App.engine() then return end
+                    if e == "native" and not PL.nativeAvailable() then
+                        K.info("The video engine (kt_video) isn't installed yet: run Updates first.", 4); return
+                    end
+                    s:set("engine", e); s:flush()
+                    App.session.opts.native = e == "native"
+                    if App.session:isUp() then App.session:stop(function() App.session:start() end) end
+                    App.refreshTop()
+                end) end },
+            { icon = "▶", icon_bg = RED, text = "Streams: " .. (s:get("direct", true) and "direct (whole video)" or "YouTube embed only"),
+              sub = "Direct: plays YouTube's stream addresses itself, so videos aren't cut off after ~45 s; the embed is used only when a video refuses. Embed only: the old way", fn = function()
+                s:set("direct", not s:get("direct", true)); s:flush()
+                App.session.opts.direct = s:get("direct", true)
+                if App.session:isUp() then App.session:stop(function() App.session:start() end) end
+            end },
             { icon = "♫", icon_bg = K.C.purple, text = "Sound: " .. (s:get("sound", "auto") == "off" and "off"
                     or (App.sound_dev and ("on (" .. App.sound_dev .. ")") or "Bluetooth headphones (none connected)")),
               sub = "Plays through Bluetooth headphones connected in the Bluetooth app. Tap to re-check / switch", fn = function()
@@ -1602,6 +1639,10 @@ function App.openSettings()
               sub = "Automatic: smooth in colour, stable grid in black & white. Ordered can show a dot screen in colour", fn = function()
                 local d = ({ auto = "ordered", ordered = "diffusion", diffusion = "auto" })[s:get("dither2", "auto")] or "auto"
                 s:set("dither2", d); s:flush(); E.dither_algo = d; App.refreshTop() end },
+            { icon = "◇", icon_bg = K.C.orange, text = "Sharpen: " .. ({ off = "off", light = "light", medium = "medium", strong = "strong" })[s:get("sharpen", "medium")],
+              sub = "Crisper edges after the e-ink dither (an unsharp mask on the Kobo, before the picture is dithered)", fn = function()
+                K.choose("Sharpen", { "Off", "Light", "Medium", "Strong" }, function(i)
+                    s:set("sharpen", ({ "off", "light", "medium", "strong" })[i]); s:flush(); App.refreshTop() end) end },
             { icon = "⚙", icon_bg = K.C.navy, text = "Colour processing: " .. (s:get("colorfx", true) and "on the Kobo (faster)" or "in Chromium"),
               sub = "On the Kobo: Chromium skips its colour filters (about a third less work per frame), exact gamma", fn = function()
                 s:set("colorfx", not s:get("colorfx", true)); s:flush()
@@ -1620,7 +1661,7 @@ function App.openSettings()
                 for i, v in ipairs(opts) do names[i] = v .. " ms" end
                 K.choose("Sound delay (applies after pause / next video)", names, function(i)
                     s:set("av_delay_ms", opts[i]); s:flush(); require("ktyt_audio").setDelay(opts[i] / 1000); App.refreshTop() end) end },
-            { icon = "◉", icon_bg = BLACK, text = "Colour reset (flash): " .. (s:get("flash_every", 120) > 0 and ("after " .. s:get("flash_every", 120) .. " frames of motion") or "never"),
+            { icon = "◉", icon_bg = BLACK, text = "Colour reset (flash): " .. (s:get("flash_every", 0) > 0 and ("after " .. s:get("flash_every", 0) .. " frames of motion") or "never"),
               sub = "Stops colours drifting; counts only the parts of the picture that moved", fn = function()
                 K.choose("Colour reset flash", { "After 60 frames of motion", "After 120 frames of motion", "After 300 frames of motion", "Never" }, function(i)
                     s:set("flash_every", ({ 60, 120, 300, 0 })[i]); s:flush(); App.refreshTop() end) end },
@@ -1699,7 +1740,7 @@ end
 function App.help()
     K.viewer("YouTube for Kobo", table.concat({
         "HOW IT PLAYS",
-        "Videos run in YouTube's own embedded player inside the bundled Chromium engine (installed with the Chromium app). Instead of screenshots of a whole web page, the app streams just the video picture and drives the e-ink panel itself with the fastest waveform for the mode you choose.",
+        "Videos play inside the bundled Chromium engine (installed with the Chromium app): straight from YouTube's video servers, the way YouTube's own apps get them, or in YouTube's embedded player for the few videos that refuse that (live streams, some music and kids' videos). Instead of screenshots of a whole web page, the app streams just the video picture and drives the e-ink panel itself with the fastest waveform for the mode you choose.",
         "",
         "REFRESH MODES (Kobo Clara Colour) — pick with ◐ / Colour button in the player",
         App.modeGuide(),
@@ -1870,8 +1911,13 @@ function PlayerView:getSize() return Geom:new{ w = self.W, h = self.H } end
 
 -- forget the last shown frame (decoder-owned buffers are recycled, not freed)
 function PlayerView:dropFrame()
-    if self.frame_bb and not self.decoder:owns(self.frame_bb) then self.frame_bb:free() end
+    -- pool buffers (decoder's, or the upscaler's in Turbo colour) are recycled: freeing one here left
+    -- the pool pointing at freed memory -> segfault at the next decode after a Chromium restart
+    if self.frame_bb and not self.decoder:owns(self.frame_bb) and not self.upscaler:owns(self.frame_bb) then
+        self.frame_bb:free()
+    end
     self.frame_bb = nil
+    self.pending, self.info_due = nil, nil
 end
 
 function PlayerView:mode() return E.BY_KEY[App.store:get("mode", "hybrid")] or E.MODES[1] end
@@ -1950,6 +1996,7 @@ function PlayerView:open(it, list, idx)
     if S.state == "dead" or S.state == "failed" or S.state == "off" then S:start() end
     if App.store:get("cpu_boost", true) then App.cpuBoost(true) end
     S:setQuality(App.store:get("quality", "small"))
+    S:setNativeLook(self:mode().grey)
     S:applyGeometry(self.geo)
     local start = (not it.short) and App.store:resumePos(it.id) or 0
     S:load(it.id, start)
@@ -1969,6 +2016,7 @@ end
 
 function PlayerView:applyCapture()
     self.geo = self:geometry()
+    App.session:setNativeLook(self:mode().grey)
     App.session:applyGeometry(self.geo, true)
     App.session:startScreencast(self:mode().jpeg, true)
 end
@@ -1981,6 +2029,7 @@ function PlayerView:close()
     if self.item and self.status and self.status.t then App.store:setResume(self.item.id, self.status.t, self.status.d); App.store:flush() end
     S:cmd("pause")
     S:stopScreencast()
+    S:natStop(); S.nat_n = nil -- (a new open() loads the video again)
     App.cpuBoost(false)
     self.visible = false
     self:setAwake(false)
@@ -1994,7 +2043,17 @@ end
 
 function PlayerView:wantsFast()
     local S = App.session
+    if S.nat then return true end
     return S.screencasting and (S.state == "ready" or S.frame ~= nil)
+end
+
+-- native engine: how long before the panel is free to take ktvdec's newest picture (processing
+-- time + a margin for the tick's lateness), so the frame is ready the moment the panel is
+local NATLEAD_OLD = os.getenv("KT_YOUTUBE_NATLEAD") == "old" -- tests: the old "panel free" timing
+function PlayerView:natLead()
+    if NATLEAD_OLD then return 0.012 end
+    local d = self.nat_dec or 0.04
+    return math.min(0.15, math.max(0.012, d * 1.15 + 0.008))
 end
 
 -- Called by the poll loop: show the newest screencast frame when the panel can take it.
@@ -2014,7 +2073,12 @@ function PlayerView:frameTick()
         self.seen_frame = f
         if self.ack_t and f.rt then
             local lat = f.rt - self.ack_t
-            if lat > 0 and lat < 2 then self.cap_lat = self.cap_lat and (self.cap_lat * 0.8 + lat * 0.2) or lat end
+            if lat > 0 and lat < 2 then
+                self.cap_lat = self.cap_lat and (self.cap_lat * 0.8 + lat * 0.2) or lat
+                -- slow-falling peak: Chromium's capture time spikes now and then (a keyframe, its GC);
+                -- an average-based lead let those frames arrive late = a visible hitch every few seconds
+                self.cap_hi = math.max(lat, (self.cap_hi or lat) * 0.97)
+            end
         end
         self.ack_t = nil
         S.held = f
@@ -2022,7 +2086,7 @@ function PlayerView:frameTick()
     -- never sit on a frame for long (a failed decode shows nothing, so no new shown frame would unlock it)
     if S.held and S.held.rt and E.now() - S.held.rt > 1 then self.acked_at = nil end
     if S.held and self.acked_at ~= self.engine.frames then
-        local lead = math.min(0.35, (self.cap_lat or 0.1) * 1.25 + 0.02)
+        local lead = math.min(0.35, math.max((self.cap_lat or 0.1) * 1.25, (self.cap_hi or 0) * 1.1) + 0.03)
         if self.engine:readyIn(mode) <= lead then
             S:ackFrame(S.held)
             S.held = nil
@@ -2030,29 +2094,75 @@ function PlayerView:frameTick()
             self.ack_t = E.now()
         end
     end
-    if f and self.engine:ready(mode) then
-        S.frame = nil
-        local data = require("mime").unb64(f.data)
+    -- Decode a frame as soon as it arrives, while the panel is still busy with the previous one, and
+    -- present it the moment the panel is ready: decode / colour / sharpen / upscale then cost nothing
+    -- in the frame period (they used to sit between "panel ready" and "frame sent", every frame).
+    -- A newer frame that arrives first simply replaces the decoded one.
+    -- Native engine: the picture comes straight from ktvdec (shared memory), already at capture size
+    local nat = S.nat
+    local nat_img, nat_pts
+    if nat then
+        if f then S.frame = nil; f = nil end -- a last screencast frame from before the switch
+    end
+    -- take the newest picture one processing time before the panel is free: colour / sharpen / upscale
+    -- then overlap the running refresh (as with the screencast) instead of sitting between "panel
+    -- ready" and "frame sent", yet still run once per shown frame, not on all of ktvdec's pictures
+    if nat and not self.pending and self.engine:readyIn(mode) <= self:natLead() then
+        local buf = self.decoder:buffer(nat.w, nat.h, nat.bpp == 1 and Blitbuffer.TYPE_BB8 or Blitbuffer.TYPE_BBRGB32, self.frame_bb)
+        nat_pts = nat:take(buf)
+        if nat_pts then nat_img = buf end
+    end
+    if f or nat_img then
         local x, y, w, h = self:videoRect()
         local t_dec = E.now()
-        local ok, img = pcall(self.decoder.decode, self.decoder, data, not mode.grey, self.frame_bb)
+        local bgr = Screen.isBGRFrameBuffer and Screen:isBGRFrameBuffer()
+        local ok, img
+        if nat_img then
+            ok, img = true, nat_img
+        else
+            S.frame = nil
+            local data = require("mime").unb64(f.data)
+            ok, img = pcall(self.decoder.decode, self.decoder, data, not mode.grey, self.frame_bb)
+        end
         if ok and img and self.fx then
-            local okfx, e = pcall(E.applyFX, img, self.fx, Screen.isBGRFrameBuffer and Screen:isBGRFrameBuffer())
+            local okfx, e = pcall(E.applyFX, img, self.fx, bgr)
             if not okfx then logger.warn("kt_youtube colour:", e); self.fx = nil end
+        end
+        local sharp = ok and img and App.sharpener()
+        if sharp then
+            local oks, e = pcall(E.sharpen, img, sharp, bgr)
+            if not oks then logger.warn("kt_youtube sharpen:", e); App.sharp_off = true end
         end
         if ok and img and (img:getWidth() < w - 8 or img:getHeight() < h - 8) then
             -- reduced-size capture: back up to the video rectangle
             local ok2, up = pcall(E.upscale, img, w, h, self.upscaler, self.frame_bb)
             if ok2 then img = up else ok, img = false, up end
         end
-        if ok and img then
+        -- native engine: captions are ours to draw (Chromium drew them into its frames)
+        if ok and img and nat_pts and App.store:get("cc", true) then
+            local cue = S:cueAt(nat_pts)
+            if cue then pcall(self.drawCue, self, img, cue) end
+        end
+        self.pending = (ok and img) and { img = img, dec = E.now() - t_dec } or nil
+        if nat_img and self.pending then
+            -- running average of the processing time: how early natLead() takes the next picture
+            local d = self.pending.dec
+            self.nat_dec = self.nat_dec and (self.nat_dec * 0.8 + d * 0.2) or d
+        end
+    end
+    local pend = self.pending
+    if pend and self.engine:ready(mode) then
+        self.pending = nil
+        local img = pend.img
+        local x, y, w, h = self:videoRect()
+        do
             -- timing stats (logged every 60 frames; shown in the player's status line)
             local st2 = self.perf or { n = 0, dec = 0, pres = 0 }
             self.perf = st2
-            st2.dec = st2.dec + (E.now() - t_dec)
+            st2.dec = st2.dec + pend.dec
             st2.t_pres = E.now()
         end
-        if ok and img then
+        do
             local iw, ih = img:getWidth(), img:getHeight()
             local ox, oy = x + math.max(0, math.floor((w - iw) / 2)), y + math.max(0, math.floor((h - ih) / 2))
             local hq_every = App.store:get("hq_every", 40)
@@ -2064,6 +2174,17 @@ function PlayerView:frameTick()
             local prev = self.frame_bb
             if prev and (prev:getType() ~= img:getType()) then prev = nil end
             self.engine:present(img, prev, ox, oy, x, y, w, h, mode, { hq = hq })
+            -- the progress / info line rides along with the frame (same waveform, sent right after it)
+            -- instead of a separate refresh at a random moment that held up the next frame
+            local ir = self.info_due
+            if ir then
+                self.info_due = nil
+                if self.info_draw and UIManager:getTopmostVisibleWidget() == self then
+                    K.fill(Screen.bb, ir.x, ir.y, ir.w, ir.h, WHITE)
+                    self.info_draw(Screen.bb)
+                    self.engine.markers.info = self.engine:rawSubmit(ir.x, ir.y, ir.w, ir.h, mode.wfm, mode.full, mode.cfa, mode.dither)
+                end
+            end
             local pf = self.perf
             pf.pres = pf.pres + (E.now() - pf.t_pres)
             pf.n = pf.n + 1
@@ -2084,7 +2205,7 @@ function PlayerView:frameTick()
             -- as frames pass. A periodic flashing colour refresh (GCC16) resets the panel.
             -- counted in "whole frames' worth of change": a talking head that only moves a few tiles
             -- flashes far less often than a fast pan, which needs it sooner
-            local flash_every = App.store:get("flash_every", 120)
+            local flash_every = App.store:get("flash_every", 0)
             self.since_flash = (self.since_flash or 0) + (self.engine.changed or 1)
             if self.flash_now or (flash_every > 0 and self.since_flash >= flash_every) then
                 self:flashReset(mode)
@@ -2106,13 +2227,60 @@ function PlayerView:frameTick()
     elseif st.s == 2 and not self.paused_hq and self.frame_bb and self.last_frame_t and os.time() - self.last_frame_t >= 1 then
         -- paused: redraw the still frame in full quality once
         self.paused_hq = true
-        if App.store:get("flash_every", 120) > 0 then
+        if App.store:get("flash_every", 0) > 0 then
             self:flashReset(mode) -- a clean, drift-free still
         else
             self.engine:waitIdle()
             local x, y, w, h = self:videoRect()
             self.engine:submit(x, y, w, h, mode, { hq = true })
         end
+    end
+end
+
+-- one caption cue, white on a black band at the bottom of the picture (native engine)
+function PlayerView:drawCue(img, text)
+    local iw, ih = img:getWidth(), img:getHeight()
+    local RenderText = require("ui/rendertext")
+    local c = self.cue_w
+    if not c or c.text ~= text or c.iw ~= iw or c.ih ~= ih then
+        local Font = require("ui/font")
+        -- large bold text (~1/13 of the frame height; e-ink needs it), wrapped into at most 3 lines
+        local size = math.max(6, math.floor(ih / 13 / Screen:scaleBySize(1) + 0.5))
+        local face = Font:getFace("cfont", size)
+        local maxw = math.floor(iw * 0.92)
+        local lines, cur = {}, nil
+        local function width(t) return RenderText:sizeUtf8Text(0, iw, face, t, true, true).x end
+        for para in (text .. "\n"):gmatch("(.-)\n") do
+            cur = nil
+            for word in para:gmatch("%S+") do
+                local try = cur and (cur .. " " .. word) or word
+                if cur and width(try) > maxw then lines[#lines + 1] = cur; cur = word else cur = try end
+            end
+            if cur then lines[#lines + 1] = cur end
+        end
+        while #lines > 3 do table.remove(lines, 1) end
+        local L = {}
+        for i, t in ipairs(lines) do
+            if width(t) > maxw then t = RenderText:truncateTextByWidth(t, face, maxw, true, true) end
+            L[i] = { t = t, w = width(t) }
+        end
+        c = { text = text, iw = iw, ih = ih, face = face, lines = L,
+              lh = math.floor(face.ftsize:getHeightAndAscender() + 0.5),
+              asc = select(2, face.ftsize:getHeightAndAscender()) }
+        self.cue_w = c
+    end
+    local n = #c.lines
+    if n == 0 then return end
+    local padx, pady = math.max(2, math.floor(c.lh * 0.3)), math.max(1, math.floor(c.lh * 0.08))
+    local step = c.lh + 2 * pady
+    local y0 = ih - math.floor(ih / 30) - n * step
+    for i, l in ipairs(c.lines) do
+        local by = y0 + (i - 1) * step
+        local bw = math.min(iw, l.w + 2 * padx)
+        local bx = math.floor((iw - bw) / 2)
+        -- see-through backing: darken the picture under the line instead of covering it
+        img:darkenRect(bx, by, bw, step, 0.6)
+        RenderText:renderUtf8Text(img, bx + padx, by + pady + math.floor(c.asc + 0.5), c.face, l.t, true, true, Blitbuffer.COLOR_WHITE)
     end
 end
 
@@ -2139,9 +2307,11 @@ function PlayerView:onStatus(st)
     if st.id and st.id ~= self.item.id then return end -- still the previous video
     if st.title and st.title ~= "" and (self.item.title == "" or not self.item.title) then self.item.title = st.title end
     if st.author and st.author ~= "" and (self.item.channel == "" or not self.item.channel) then self.item.channel = st.author end
-    -- Stream recovery. Since late 2026 YouTube stops a stream after ~60-90 s with a generic error 5
+    -- Stream recovery. Since late 2026 YouTube stops an embed stream after ~45-90 s with a generic error 5
     -- (or an endless buffering spinner) when its attestation is still pending/failed; the codec is not
     -- the cause. A fresh player at the same position (2nd try: fresh cookies too) gets a new one.
+    -- Direct streams recover inside the page (new addresses at the same place); a stall still lands
+    -- here and kt.reload fetches new addresses.
     if st.s == 1 and st.t then
         -- 45 s of clean playback since the last recovery: a later break gets the full 3 tries again
         if self.recover_at and st.t - self.recover_at > 45 then self.recover_n, self.recover_at = 0, nil end
@@ -2235,7 +2405,13 @@ function PlayerView:onStatus(st)
         self.info_t = now
         local r = (prev.s ~= st.s and self.ctrl_rect) or self.info_rect
         if r then
-            if prev.s == st.s and self.info_draw and UIManager:getTopmostVisibleWidget() == self then
+            -- playing: drawn with the next video frame (frameTick). Still pending from 2 s ago means no
+            -- frame came (a still picture): then it gets its own refresh as before.
+            local ride = prev.s == st.s and st.s == 1 and self.frame_bb and self:wantsFast() and not self.info_due
+            self.info_due = ride and r or nil
+            if ride then
+                -- nothing to do now
+            elseif prev.s == st.s and self.info_draw and UIManager:getTopmostVisibleWidget() == self then
                 -- periodic progress/fps update: draw just that strip straight into the screen buffer and
                 -- refresh it (a full repaint of the player every 2 s cost a visible frame on the Kobo)
                 local bb = Screen.bb
@@ -2685,6 +2861,7 @@ function App.open(on_close)
     if force_mode and E.BY_KEY[force_mode] then App.store:set("mode", force_mode) end
     local audio = App.setupSound()
     App.session = PL.new{ W = Screen:getWidth(), H = Screen:getHeight(), codec = App.store:get("codec", "auto"), audio = audio,
+        direct = App.store:get("direct", true), native = App.engine() == "native", store = App.store,
         crash_log = K.dataDir("youtube") .. "/crash-log.txt" }
     App.restarts = {}
     App.session:on("tick", function(st) if App.player and App.player.visible then App.player:onStatus(st) end end)

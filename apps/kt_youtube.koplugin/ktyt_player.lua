@@ -1,5 +1,6 @@
 -- kt_youtube playback session: one long-lived headless Chromium (the shared bundle in
--- /mnt/onboard/.adds/chromium, see chromium/README.md) running YouTube's official IFrame embed player.
+-- /mnt/onboard/.adds/chromium, see chromium/README.md) playing direct stream addresses from YouTube's
+-- /player API in a plain <video> (see "Direct streams"), with YouTube's IFrame embed player as the fallback.
 -- Frames come from Page.startScreencast (JPEG, already scaled/rotated/colour-boosted by Chromium's
 -- compositor) and are blitted straight into the framebuffer; ktyt_eink drives the panel.
 -- Chromium is started as soon as the app opens (pre-warm: first start can take ~1 min on the Kobo) and
@@ -244,18 +245,68 @@ function CDP:shutdown(on_done)
 end
 
 ---------------------------------------------------------------------------------------------------
--- The page Chromium shows: only the IFrame player, laid out by kt.layout().
+-- Direct streams. YouTube cuts every stream of its IFrame embed in our headless Chromium at ~0:42
+-- (attestation / PO-token enforcement on the embed). Instead the page asks InnerTube's /player API as a
+-- token-free app client, like yt-dlp does, and plays the returned stream addresses in a plain <video>
+-- (+ <audio> for sound). The page fetches same-origin /yti/player?c=..&v=..; serve() below turns that
+-- into the real POST to www.youtube.com with Fetch.continueRequest (url/method/body/headers replaced,
+-- invisible to the page, so no CORS), so Chromium does the HTTPS and the JSON parse (~30-300 KB, parsed
+-- once in JS and dropped) and KOReader never blocks. Measured 2026-12-12 (yt-dlp's client table):
+--   ios_producer: always OK, H.264 + AAC only, no captions, full-length streams (whole 10-min file fetched)
+--   visionos: VP9/AV1/H.264 + captions, needs visitorData, ~1 in 3 answers "confirm you're not a bot"
+--     and its streams are sometimes refused (403) -> the page falls through to the next client
+--   android_vr: OK answers but every stream 403 (since 2026-08) -> not used
+-- Client versions: yt-dlp yt_dlp/extractor/youtube/_base.py INNERTUBE_CLIENTS.
 ---------------------------------------------------------------------------------------------------
-local PAGE = [[<!doctype html><html><head><meta charset="utf-8"><title>kt-youtube</title><style>
+P.CLIENTS = {
+    visionos = { name = "VISIONOS", version = "1.02", id = 101, vd = true, caps = true,
+        ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+        client = { deviceMake = "Apple", deviceModel = "RealityDevice17,1", osName = "visionOS", osVersion = "26.5.23O471" } },
+    ios_producer = { name = "IOS_PRODUCER", version = "0.147.945", id = 92,
+        ua = "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+        client = { deviceMake = "Apple", deviceModel = "iPhone16,2", osName = "iPhone", osVersion = "18.3.2.22D82" } },
+}
+-- order tried per video; VP9 (codec "auto", lighter on the Kobo) needs visionos, H.264 is always there
+function P.clientOrder(codec, native)
+    -- native engine: the iOS client's streams download outside Chromium (visionos' answer 403 there),
+    -- and H.264 decodes as fast as VP9 in ktvdec (it was Chromium that was slow at H.264)
+    if codec == "h264" or native then return { "ios_producer", "visionos" } end
+    return { "visionos", "ios_producer" }
+end
+local WEB_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36"
+
+local function urldecode(s)
+    return (s:gsub("%+", " "):gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
+end
+local function query(url)
+    local q = {}
+    for k, v in (url:match("%?(.*)$") or ""):gmatch("([^&=]+)=([^&]*)") do q[urldecode(k)] = urldecode(v) end
+    return q
+end
+
+---------------------------------------------------------------------------------------------------
+-- The page Chromium shows, laid out by kt.layout(): our own <video> on direct stream addresses
+-- (see "Direct streams" below), or YouTube's IFrame player as the fallback.
+---------------------------------------------------------------------------------------------------
+local PAGE = [==[<!doctype html><html><head><meta charset="utf-8"><title>kt-youtube</title><style>
 html,body{margin:0;padding:0;background:#000;overflow:hidden}
 #wrap{position:absolute;left:0;top:0;transform-origin:0 0;background:#000}
 #p{width:100%;height:100%;display:block}
+#v{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:contain;background:#000;display:none}
+video::cue{background:rgba(0,0,0,.85);color:#fff;font-weight:600;font-family:sans-serif}
 #tint{position:absolute;left:0;top:0;width:100%;height:100%;mix-blend-mode:multiply;pointer-events:none;display:none}
-</style></head><body><div id="wrap"><div id="p"></div><div id="tint"></div></div>
+</style></head><body><div id="wrap"><div id="p"></div><video id="v" muted playsinline preload="auto"></video><div id="tint"></div></div>
 <script>
-var kt = {P:null, ready:0, apiReady:0, st:-2, err:0, cc:1, pending:null, title:'', author:''};
+var kt = {P:null, ready:0, apiReady:0, st:-2, err:0, cc:1, pending:null, title:'', author:'', mode:'', D:null, noD:{}, seq:0};
 kt.sound=0;
+kt.direct=0;
+kt.native=0;
+kt.clients=[];
+kt.codec='auto';
 kt.vol = 100;
+kt.q = 'small';
+kt.log = []; kt.nlog = 0;
+kt.note = function(s){ kt.nlog++; kt.log.push(Math.round(performance.now()/1000) + ' ' + s); if (kt.log.length > 30) kt.log.shift(); };
 kt.applySound = function(p){ try { if (kt.sound) { p.unMute(); p.setVolume(kt.vol); } else p.mute(); } catch(x) {} };
 kt.setcal = function(cal){
   // Per-channel gains. Chromium ignores SVG reference filters (url(#..)) on the cross-origin player
@@ -283,6 +334,327 @@ kt.layout = function(c){
   document.body.style.width = c.vw + 'px'; document.body.style.height = c.vh + 'px';
   if (kt.P && kt.P.setSize) kt.P.setSize(c.cw, c.ch);
 };
+
+// ---------------------------------------------------------------------------------------------
+// Direct streams: our own <video> (+ <audio> when there is sound) on the stream addresses that
+// YouTube's /player API gives a token-free app client (the Lua side forwards /yti/player to it).
+// No embed, so no attestation cutoff. Falls back to the IFrame embed when no client gets streams.
+// ---------------------------------------------------------------------------------------------
+kt.V = document.getElementById('v');
+kt.A = null;
+kt.HEIGHT = {tiny:144, small:240, medium:360, large:480, hd720:720};
+kt.timeout = function(url, ms){
+  var ac = new AbortController(), t = setTimeout(function(){ ac.abort(); }, ms);
+  return fetch(url, {signal: ac.signal, cache: 'no-store'}).finally(function(){ clearTimeout(t); });
+};
+kt.visitor = function(){
+  if (kt.vd) return Promise.resolve(kt.vd);
+  return kt.timeout('/yt/vd', 15000).then(function(r){ return r.text(); }).then(function(s){
+    var m = s.match(/"(Cg[st][A-Za-z0-9_%\-]{16,})"/);
+    kt.vd = m ? decodeURIComponent(m[1]) : '';
+    return kt.vd;
+  });
+};
+kt.pick = function(list, kind){
+  var ok = list.filter(function(f){
+    if (kind == 'v' && kt.native && kt.D && !kt.noN[kt.D.id] && f.m.indexOf('av01') >= 0) return false;
+    try { return kt.V.canPlayType(f.m) == 'probably' || kt.V.canPlayType(f.m) == 'maybe'; } catch (x) { return false; } });
+  if (!ok.length) return null;
+  if (kind == 'a') {
+    var rank = function(f){ var aac = /mp4a\.40\.2/.test(f.m) ? 0 : (/opus/.test(f.m) ? 1 : 2);
+      return aac * 1e6 + Math.abs((f.br || 128000) - 128000) / 1000; };
+    ok.sort(function(a, b){ return rank(a) - rank(b); });
+    return ok[0];
+  }
+  var want = kt.HEIGHT[kt.q] || 240;
+  var pref = kt.codec == 'h264' ? ['avc1', 'vp9', 'vp09', 'av01'] : ['vp9', 'vp09', 'avc1', 'av01'];
+  var cr = function(f){ for (var i = 0; i < pref.length; i++) if (f.m.indexOf(pref[i]) >= 0) return i; return 9; };
+  var hr = function(f){ var h = Math.min(f.w || f.h, f.h) || f.h; return h <= want ? (want - h) : 1000 + h - want; };
+  ok.sort(function(a, b){ return (hr(a) - hr(b)) * 100 + ((a.fps > 30) - (b.fps > 30)) * 10 + (cr(a) - cr(b)); });
+  return ok[0];
+};
+kt.curT = function(){
+  var D = kt.D, v = kt.V;
+  if (!D) return 0;
+  if (!D.started || v.readyState < 1) return D.at || 0;
+  return v.currentTime || 0;
+};
+kt.loadD = function(id, start){
+  kt.dropI();
+  kt.mode = 'd'; kt.err = 0; kt.st = -1; kt.N = null; kt.cues = null;
+  kt.stopD();
+  kt.D = {id:id, at:start || 0, ci:0, tries:0, seq:++kt.seq};
+  kt.note('direct ' + id + ' @' + Math.floor(start || 0));
+  kt.fetchD(kt.D);
+  return 'direct';
+};
+kt.cbad = {};
+kt.fetchD = function(D){
+  if (D !== kt.D) return;
+  // a client whose streams were refused twice in a row (last 20 min) is skipped, unless it is the last one
+  while (D.ci < kt.clients.length - 1) {
+    var b = kt.cbad[kt.clients[D.ci].n];
+    if (!b || b.n < 2 || Date.now() - b.t > 1200000) break;
+    D.ci++;
+  }
+  if (D.ci >= kt.clients.length) return kt.toI(D.id, kt.curT(), 'no client');
+  var c = kt.clients[D.ci];
+  var go = function(vd){
+    return kt.timeout('/yti/player?c=' + c.n + '&v=' + encodeURIComponent(D.id) + (vd ? '&vd=' + encodeURIComponent(vd) : ''), 20000)
+      .then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function(j){ if (D === kt.D) kt.useD(D, c, j); });
+  };
+  (c.vd ? kt.visitor().then(go) : go(''))['catch'](function(e){
+    if (D !== kt.D) return;
+    kt.note(c.n + ': ' + e);
+    D.ci++; D.tries = 0; kt.fetchD(D);
+  });
+};
+kt.useD = function(D, c, j){
+  var ps = j.playabilityStatus || {}, sd = j.streamingData, vd = j.videoDetails || {};
+  var tr = (((j.captions || {}).playerCaptionsTracklistRenderer || {}).captionTracks) || [];
+  if (tr.length) D.caps = tr.map(function(t){ return {u:t.baseUrl, l:t.languageCode || '', asr:t.kind == 'asr', tr:!!t.isTranslatable}; });
+  if (ps.status != 'OK' || !sd) {
+    kt.note(c.n + ': ' + ps.status + ' ' + (ps.reason || ''));
+    D.ci++; D.tries = 0; return kt.fetchD(D);
+  }
+  if (vd.isLive || vd.isPostLiveDvr) return kt.toI(D.id, D.at, 'live');
+  var conv = function(f){ return {u:f.url, m:f.mimeType || '', h:f.height || 0, w:f.width || 0, fps:f.fps || 30, br:f.bitrate || 0,
+    itag:f.itag, q:f.qualityLabel || '', dflt:!f.audioTrack || f.audioTrack.audioIsDefault}; };
+  var fs = (sd.adaptiveFormats || []).filter(function(f){ return f.url; }).map(conv);
+  D.vl = fs.filter(function(f){ return f.m.indexOf('video/') == 0; });
+  D.al = fs.filter(function(f){ return f.m.indexOf('audio/') == 0 && f.dflt; });
+  if (!D.al.length) D.al = fs.filter(function(f){ return f.m.indexOf('audio/') == 0; });
+  if (!D.vl.length) { kt.note(c.n + ': no streams'); D.ci++; D.tries = 0; return kt.fetchD(D); }
+  D.client = c.n;
+  D.dur = +vd.lengthSeconds || 0;
+  D.title = vd.title || ''; D.author = vd.author || '';
+  D.exp = Date.now() + ((+sd.expiresInSeconds || 21000) - 120) * 1000;
+  j = null;
+  kt.playD(D, D.at);
+  if (!D.caps && kt.cc) kt.capsOnly(D);
+};
+// the iOS client has no captions: ask a client that has them (once per video), only for the track list
+kt.capsOnly = function(D){
+  if (D.capTried) return;
+  D.capTried = 1;
+  var c = kt.clients.filter(function(x){ return x.caps; })[0];
+  if (!c) return;
+  var go = function(vd){
+    return kt.timeout('/yti/player?c=' + c.n + '&v=' + encodeURIComponent(D.id) + (vd ? '&vd=' + encodeURIComponent(vd) : ''), 20000)
+      .then(function(r){ return r.json(); }).then(function(j){
+        var tr = (((j.captions || {}).playerCaptionsTracklistRenderer || {}).captionTracks) || [];
+        j = null;
+        if (D !== kt.D || !tr.length) return;
+        D.caps = tr.map(function(t){ return {u:t.baseUrl, l:t.languageCode || '', asr:t.kind == 'asr', tr:!!t.isTranslatable}; });
+        kt.setCaps();
+      });
+  };
+  (c.vd ? kt.visitor().then(go) : go(''))['catch'](function(e){ kt.note('captions: ' + e); });
+};
+kt.capUrl = function(D){
+  var c = D.caps || [], en = function(x){ return /^en/.test(x.l); }, pick = null, tl = '';
+  pick = c.filter(function(x){ return en(x) && !x.asr; })[0] || c.filter(en)[0];
+  if (!pick) { pick = c.filter(function(x){ return !x.asr && x.tr; })[0] || c.filter(function(x){ return x.tr; })[0]; if (pick) tl = '&tlang=en'; }
+  if (!pick) pick = c[0];
+  if (!pick || !pick.u) return '';
+  return '/yt/tt?u=' + encodeURIComponent(pick.u + tl);
+};
+kt.setCaps = function(){
+  var v = kt.V, D = kt.D;
+  if (D && D.nat) return kt.natCaps();
+  var old = v.querySelector('track');
+  if (old) old.parentNode.removeChild(old);
+  if (!kt.cc || !D || !D.caps || !D.caps.length) return;
+  var u = kt.capUrl(D);
+  if (!u) return;
+  var t = document.createElement('track');
+  t.kind = 'subtitles'; t.srclang = 'en'; t.src = u; t['default'] = true;
+  v.appendChild(t);
+  setTimeout(function(){ try { if (v.textTracks[0]) v.textTracks[0].mode = kt.cc ? 'showing' : 'hidden'; } catch (x) {} }, 0);
+};
+kt.audio = function(){
+  if (!kt.A) {
+    var a = kt.A = new Audio();
+    a.preload = 'auto';
+    a.addEventListener('error', function(){ kt.mediaErr('audio', a.error ? a.error.code : 0); });
+  }
+  return kt.A;
+};
+kt.playD = function(D, at){
+  var v = kt.V;
+  D.vf = kt.pick(D.vl, 'v');
+  D.af = kt.sound ? kt.pick(D.al, 'a') : null;
+  if (!D.vf) { kt.note(D.client + ': no playable video format'); D.ci++; return kt.fetchD(D); }
+  kt.note(D.client + ' ' + D.vf.itag + ' ' + D.vf.m + ' ' + (D.af ? D.af.itag : '-'));
+  if (kt.native && !kt.noN[D.id]) return kt.natPlay(D, at || 0);
+  D.at = at || 0; D.started = 0; D.t0 = performance.now();
+  document.getElementById('p').style.display = 'none';
+  v.style.display = 'block';
+  v.muted = true;
+  v.src = D.vf.u + '#t=' + (at || 0).toFixed(2);
+  kt.setCaps();
+  if (D.af) { var a = kt.audio(); a.src = D.af.u + '#t=' + (at || 0).toFixed(2); a.volume = kt.vol / 100; }
+  else if (kt.A) { kt.A.pause(); kt.A.removeAttribute('src'); }
+  var p = v.play(); if (p && p['catch']) p['catch'](function(){});
+};
+// Native engine (Lua's Settings -> Engine): this page only finds the stream addresses (YouTube gives
+// them to Chromium); the Kobo's own player (ktvdec) downloads, decodes and paces them. Lua reads kt.N
+// from the status and starts it; kt.natFail hands the video back to the <video> element.
+kt.noN = {}; kt.nseq = 0; kt.N = null;
+kt.natPlay = function(D, at){
+  kt.stopD();
+  D.nat = 1; D.at = at; D.started = 0; D.t0 = 0;
+  kt.N = {n:++kt.nseq, id:D.id, u:D.vf.u, a:D.af ? D.af.u : '', at:at, itag:D.vf.itag, m:D.vf.m, h:D.vf.h, w:D.vf.w};
+  kt.st = 3;
+  if (kt.cc) { if (D.caps) kt.natCaps(); else kt.capsOnly(D); }
+  return 'native';
+};
+kt.natFail = function(why, at){
+  var D = kt.D;
+  kt.note('native player: ' + why + ' -> <video>');
+  kt.N = null;
+  if (!D) return 0;
+  kt.noN[D.id] = 1; D.nat = 0;
+  kt.playD(D, at || D.at || 0);
+  return 1;
+};
+// captions for the native engine: cues for Lua to draw ([start, end, text])
+kt.cues = null; kt.cseq = 0;
+kt.natCaps = function(){
+  var D = kt.D;
+  if (!D || !D.caps || !D.caps.length || D.capsLoading) return;
+  var u = kt.capUrl(D);
+  if (!u) return;
+  D.capsLoading = 1;
+  kt.timeout(u, 20000).then(function(r){ return r.text(); }).then(function(t){
+    if (D !== kt.D) return;
+    kt.cues = {n:++kt.cseq, id:D.id, c:kt.parseVTT(t)};
+    kt.note('captions: ' + kt.cues.c.length + ' cues');
+  })['catch'](function(e){ D.capsLoading = 0; kt.note('captions: ' + e); });
+};
+kt.parseVTT = function(s){
+  var out = [], ts = function(x){ var p = x.split(':'), t = 0; for (var i = 0; i < p.length; i++) t = t * 60 + parseFloat(p[i]); return t; };
+  s.replace(/\r/g, '').split(/\n\n+/).forEach(function(b){
+    var L = b.split('\n'), i = 0;
+    while (i < L.length && L[i].indexOf('-->') < 0) i++;
+    if (i >= L.length) return;
+    var m = L[i].match(/([\d:.]+)\s*-->\s*([\d:.]+)/);
+    if (!m) return;
+    var a = ts(m[1]), e = ts(m[2]);
+    var txt = L.slice(i + 1).join('\n').replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&nbsp;/g, ' ').replace(/^\s+|\s+$/g, '');
+    if (txt && e - a > 0.05) out.push([a, e, txt]);
+  });
+  return out;
+};
+kt.stopD = function(){
+  var v = kt.V;
+  try { v.pause(); var t = v.querySelector('track'); if (t) v.removeChild(t); v.removeAttribute('src'); v.load(); } catch (x) {}
+  if (kt.A) { try { kt.A.pause(); kt.A.removeAttribute('src'); kt.A.load(); } catch (x) {} }
+  v.style.display = 'none';
+};
+kt.mediaErr = function(which, code){
+  var D = kt.D;
+  if (kt.mode != 'd' || !D || !D.vf || D.nat) return;
+  var at = kt.curT();
+  kt.note(which + ' error ' + code + ' at ' + Math.floor(at) + ' (' + D.client + ')');
+  // never played: this client's addresses are refused -> next client. Played: the addresses expired
+  // or a server dropped us -> new addresses from the same client, twice, then the next client.
+  if (!D.started) { var b = kt.cbad[D.client] = kt.cbad[D.client] || {n:0}; b.n++; b.t = Date.now(); }
+  if (!D.started || D.tries >= 2) { D.ci++; D.tries = 0; }
+  else D.tries++;
+  D.at = at; D.vf = null; D.started = 0; D.good = 0;
+  kt.st = 3;
+  var seq = D.seq;
+  setTimeout(function(){ if (kt.D && kt.D.seq == seq) kt.fetchD(kt.D); }, 1000);
+};
+kt.toI = function(id, at, why){
+  kt.note('embed fallback (' + why + ') ' + id);
+  kt.N = null;
+  kt.noD[id] = 1;
+  kt.stopD();
+  kt.D = null;
+  kt.mode = 'i';
+  document.getElementById('p').style.display = 'block';
+  return kt.loadI(id, at);
+};
+(function(){
+  var v = kt.V;
+  v.addEventListener('playing', function(){
+    var D = kt.D; if (kt.mode != 'd' || !D) return;
+    kt.st = 1; D.started = 1; D.good = D.good || performance.now(); kt.cbad[D.client] = null;
+    kt.syncA(true);
+  });
+  v.addEventListener('pause', function(){ if (kt.mode == 'd' && !v.ended && kt.D && kt.D.started) kt.st = 2; if (kt.A) kt.A.pause(); });
+  v.addEventListener('waiting', function(){ if (kt.mode == 'd' && kt.D && kt.D.started) kt.st = 3; if (kt.A) kt.A.pause(); });
+  v.addEventListener('seeking', function(){ if (kt.A && kt.A.src) { kt.A.pause(); try { kt.A.currentTime = v.currentTime; } catch (x) {} } });
+  v.addEventListener('ended', function(){ if (kt.mode == 'd') kt.st = 0; if (kt.A) kt.A.pause(); });
+  v.addEventListener('ratechange', function(){ if (kt.A) kt.A.playbackRate = v.playbackRate; });
+  v.addEventListener('error', function(){ kt.mediaErr('video', v.error ? v.error.code : 0); });
+  v.addEventListener('timeupdate', function(){
+    var D = kt.D;
+    if (D && D.tries && D.good && performance.now() - D.good > 60000) D.tries = 0;
+  });
+})();
+// keep the sound on the picture: the video element is the clock
+kt.syncA = function(hard){
+  var v = kt.V, a = kt.A, D = kt.D;
+  if (kt.mode != 'd' || !a || !D || !D.af || !a.src) return;
+  if (v.paused || v.ended || v.seeking || v.readyState < 3) { if (!a.paused) a.pause(); return; }
+  var dt = a.currentTime - v.currentTime;
+  if (hard || a.paused || Math.abs(dt) > 0.3) {
+    if (Math.abs(dt) > 0.08) try { a.currentTime = v.currentTime; } catch (x) {}
+    a.volume = kt.vol / 100;
+    if (a.paused) { var p = a.play(); if (p && p['catch']) p['catch'](function(){}); }
+  }
+};
+setInterval(function(){
+  kt.syncA(false);
+  // a stream that never starts (no error, no data) counts as refused
+  var D = kt.D;
+  if (kt.mode == 'd' && D && D.vf && !D.started && D.t0 && performance.now() - D.t0 > 30000) { D.t0 = 0; kt.mediaErr('video', 'timeout'); }
+}, 1000);
+kt.setq = function(q){
+  kt.q = q || kt.q;
+  var D = kt.D;
+  if (kt.mode != 'd' || !D || !D.vf) return 'pending';
+  if (D.nat) {
+    var g = kt.pick(D.vl, 'v');
+    if (g && g.itag != D.vf.itag) { D.vf = g; kt.N = {n:++kt.nseq, id:D.id, u:g.u, a:D.af ? D.af.u : '', at:-1, itag:g.itag, m:g.m, h:g.h, w:g.w}; }
+    return q + '|' + D.vf.m.replace(/^.*codecs="?([^".]*).*$/, '$1') + ' ' + (D.vf.q || (D.vf.h + 'p')) + ' native (' + D.client + ')';
+  }
+  var f = kt.pick(D.vl, 'v');
+  if (f && f.itag != D.vf.itag) {
+    var at = kt.curT(), paused = kt.V.paused && D.started;
+    D.vf = f; D.at = at; D.started = 0;
+    kt.V.src = f.u + '#t=' + at.toFixed(2);
+    if (!paused) { var p = kt.V.play(); if (p && p['catch']) p['catch'](function(){}); }
+  }
+  return q + '|' + D.vf.m.replace(/^.*codecs="?([^".]*).*$/, '$1') + ' ' + (D.vf.q || (D.vf.h + 'p')) + ' direct (' + D.client + ')';
+};
+kt.dstatus = function(){
+  var v = kt.V, D = kt.D, r = {api:1, ready:1, s:kt.st, e:kt.err, m:'d', nl:kt.nlog};
+  if (D) {
+    r.id = D.id; r.title = D.title; r.author = D.author;
+    r.t = kt.curT(); r.d = D.dur || (isFinite(v.duration) ? v.duration : 0);
+    if (D.vf) r.q = kt.q;
+    if (D.nat && kt.N) r.nat = kt.N;
+    if (kt.cues && kt.cues.id == D.id) r.cn = kt.cues.n;
+    try { var b = v.buffered; if (b.length && r.d) r.b = b.end(b.length - 1) / r.d; } catch (x) {}
+  }
+  return r;
+};
+
+// ---------------------------------------------------------------------------------------------
+// YouTube's IFrame embed (fallback; the only player when direct streams are off)
+// ---------------------------------------------------------------------------------------------
+kt.ensureApi = function(){
+  if (kt.apiLoading) return;
+  kt.apiLoading = 1;
+  var s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api';
+  document.body.appendChild(s);
+};
 kt.make = function(id, start){
   kt.P = new YT.Player('p', {width:'100%', height:'100%', videoId:id || '',
     playerVars:{autoplay:1, mute:kt.sound ? 0 : 1, controls:0, playsinline:1, rel:0, iv_load_policy:3, fs:0,
@@ -290,36 +662,72 @@ kt.make = function(id, start){
       origin:location.origin},
     events:{
       onReady:function(e){kt.ready=1; kt.applySound(e.target);
-        if(kt.pending){var q=kt.pending; kt.pending=null; kt.load(q[0], q[1]);} },
+        if(kt.pending){var q=kt.pending; kt.pending=null; kt.loadI(q[0], q[1]);} },
       onStateChange:function(e){kt.st=e.data; if(e.data==1) kt.err=0;},
       onError:function(e){kt.err=e.data;}
     }});
 };
-kt.load = function(id, start){
+kt.loadI = function(id, start){
+  kt.mode = 'i';
   kt.err = 0; kt.st = -1;
-  if (!kt.apiReady) { kt.pending = [id, start]; return 'queued'; }
+  document.getElementById('p').style.display = 'block';
+  if (!kt.apiReady) { kt.pending = [id, start]; kt.ensureApi(); return 'queued'; }
   if (!kt.P) { kt.make(id, start); return 'created'; }
   if (!kt.ready) { kt.pending = [id, start]; return 'queued'; }
   kt.P.loadVideoById({videoId:id, startSeconds:start||0});
   kt.applySound(kt.P);
   return 'loaded';
 };
+// the embed takes a lot of memory: gone while direct streams play
+kt.dropI = function(){
+  kt.pending = null;
+  if (!kt.P) return;
+  try { if (kt.P.destroy) kt.P.destroy(); } catch(x) {}
+  kt.P = null; kt.ready = 0;
+  var old = document.getElementById('p'); if (old && old.tagName == 'IFRAME') old.parentNode.removeChild(old), old = null;
+  if (!old) { var d = document.createElement('div'); d.id = 'p'; var w = document.getElementById('wrap');
+    w.insertBefore(d, w.firstChild); }
+};
+kt.load = function(id, start){
+  if (kt.direct && !kt.noD[id]) return kt.loadD(id, start);
+  if (kt.mode == 'd') { kt.stopD(); kt.D = null; }
+  return kt.loadI(id, start);
+};
 // Recreate the player from scratch at a position: a fresh player instance (and, after the Lua side
 // clears cookies, a fresh visitor) gets a fresh stream attestation. YouTube cuts streams whose
 // attestation is pending/failed after ~1 minute with a generic error 5, whatever the codec.
+// Direct streams: new stream addresses.
 kt.reload = function(id, start){
-  try { if (kt.P && kt.P.destroy) kt.P.destroy(); } catch(x) {}
-  kt.P = null; kt.ready = 0; kt.err = 0; kt.st = -1;
-  var old = document.getElementById('p'); if (old && old.tagName == 'IFRAME') old.parentNode.removeChild(old), old = null;
-  if (!old) { var d = document.createElement('div'); d.id = 'p'; var w = document.getElementById('wrap');
-    w.insertBefore(d, document.getElementById('tint')); }
-  if (!kt.apiReady) { kt.pending = [id, start]; return 'queued'; }
+  if (kt.direct && !kt.noD[id]) return kt.loadD(id, start);
+  if (kt.mode == 'd') { kt.stopD(); kt.D = null; }
+  kt.dropI();
+  kt.err = 0; kt.st = -1; kt.mode = 'i';
+  document.getElementById('p').style.display = 'block';
+  if (!kt.apiReady) { kt.pending = [id, start]; kt.ensureApi(); return 'queued'; }
   kt.make(id, start);
   return 'reloaded';
 };
 kt.cmd = function(c, a){
+  if (c=='vol') { kt.vol = Math.max(0, Math.min(100, a)); if (kt.A) kt.A.volume = kt.vol / 100; if (kt.P && kt.ready) kt.applySound(kt.P); return 1; }
+  if (c=='cc') kt.cc = a ? 1 : 0;
+  if (kt.mode == 'd') {
+    var v = kt.V, D = kt.D;
+    if (!D) return 0;
+    var pl = function(){ var p = v.play(); if (p && p['catch']) p['catch'](function(){}); };
+    // addresses expire after ~6 h: a long-paused video gets new ones before it plays on
+    if ((c=='play' || (c=='toggle' && v.paused)) && D.exp && Date.now() > D.exp && D.vf) {
+      kt.note('addresses expired, refreshing'); D.at = kt.curT(); D.tries = 0; D.vf = null; D.started = 0; kt.stopD(); kt.fetchD(D); return 1; }
+    if (c=='play') pl();
+    else if (c=='pause') v.pause();
+    else if (c=='toggle') { if (v.paused) pl(); else v.pause(); }
+    else if (c=='seek') { if (D.started) v.currentTime = Math.max(0, Math.min((D.dur || 1e9) - 1, v.currentTime + a)); }
+    else if (c=='seekto') { if (D.started) v.currentTime = Math.max(0, a); else D.at = a; }
+    else if (c=='stop') v.pause();
+    else if (c=='cc') { var tt = v.textTracks[0]; if (tt) tt.mode = a ? 'showing' : 'hidden'; else if (a) { if (D.caps) kt.setCaps(); else kt.capsOnly(D); } }
+    else if (c=='rate') v.playbackRate = a;
+    return 1;
+  }
   var P = kt.P;
-  if (c=='vol') { kt.vol = Math.max(0, Math.min(100, a)); if (P && kt.ready) kt.applySound(P); return 1; }
   if (!P || !kt.ready) return 0;
   if (c=='play') P.playVideo();
   else if (c=='pause') P.pauseVideo();
@@ -327,12 +735,13 @@ kt.cmd = function(c, a){
   else if (c=='seek') P.seekTo(Math.max(0, (P.getCurrentTime()||0) + a), true);
   else if (c=='seekto') P.seekTo(a, true);
   else if (c=='stop') P.stopVideo();
-  else if (c=='cc') { kt.cc = a ? 1 : 0; try { if (a) { P.loadModule('captions'); P.setOption('captions','track',{languageCode:'en'}); } else P.unloadModule('captions'); } catch(x) {} }
+  else if (c=='cc') { try { if (a) { P.loadModule('captions'); P.setOption('captions','track',{languageCode:'en'}); } else P.unloadModule('captions'); } catch(x) {} }
   else if (c=='rate') P.setPlaybackRate(a);
   return 1;
 };
 kt.status = function(){
-  var P = kt.P, r = {api:kt.apiReady, ready:kt.ready, s:kt.st, e:kt.err};
+  if (kt.mode == 'd') return JSON.stringify(kt.dstatus());
+  var P = kt.P, r = {api:kt.direct ? 1 : kt.apiReady, ready:kt.ready, s:kt.st, e:kt.err, m:kt.mode || 'i', nl:kt.nlog};
   if (P && kt.ready && P.getCurrentTime) {
     try { r.t = P.getCurrentTime(); r.d = P.getDuration(); r.q = P.getPlaybackQuality();
       r.b = P.getVideoLoadedFraction(); var vd = P.getVideoData && P.getVideoData();
@@ -340,8 +749,9 @@ kt.status = function(){
   }
   return JSON.stringify(r);
 };
-function onYouTubeIframeAPIReady(){ kt.apiReady = 1; if (kt.pending) { var q = kt.pending; kt.pending = null; kt.make(q[0], q[1]); } else kt.make('', 0); }
-</script><script src="https://www.youtube.com/iframe_api"></script></body></html>]]
+function onYouTubeIframeAPIReady(){ kt.apiReady = 1; if (kt.pending) { var q = kt.pending; kt.pending = null; kt.make(q[0], q[1]); } else if (!kt.direct) kt.make('', 0); }
+if (!kt.direct) kt.ensureApi();
+</script></body></html>]==]
 
 -- Runs inside the embed frame (YouTube's own page): pick the quality (YouTube's player API
 -- setPlaybackQualityRange) and hide YouTube's title/pause overlays, which our UI already shows.
@@ -588,6 +998,7 @@ end
 
 function S:died(why)
     if self.state == "dead" then return end
+    self:natStop(); self.nat_n = nil
     self.prev_state = self.state
     self.state = "dead"
     -- the pipe usually closes a moment before the process is gone: wait up to 0.4 s for its status
@@ -636,11 +1047,76 @@ function S:attach(tid)
     end)
 end
 
+function S:pageHTML()
+    local direct = self.opts.direct ~= false
+    local clients = {}
+    local native = direct and self.opts.native and P.nativeAvailable()
+    for i, n in ipairs(P.clientOrder(self.opts.codec, native)) do
+        local c = P.CLIENTS[n]
+        clients[i] = string.format('{"n":"%s","vd":%d,"caps":%d}', n, c.vd and 1 or 0, c.caps and 1 or 0)
+    end
+    local codec = self.opts.codec == "h264" and "h264" or "auto"
+    local subs = {
+        ["kt.sound=0;"] = "kt.sound=" .. (self.opts.audio and 1 or 0) .. ";",
+        ["kt.direct=0;"] = "kt.direct=" .. (direct and 1 or 0) .. ";",
+        ["kt.native=0;"] = "kt.native=" .. (native and 1 or 0) .. ";",
+        ["kt.clients=[];"] = "kt.clients=[" .. table.concat(clients, ",") .. "];",
+        ["kt.codec='auto';"] = "kt.codec='" .. codec .. "';",
+    }
+    local body = PAGE
+    for k, v in pairs(subs) do
+        local i, j = body:find(k, 1, true)
+        if i then body = body:sub(1, i - 1) .. v .. body:sub(j + 1) end
+    end
+    return body
+end
+
+-- Requests of the page to HOST: the page itself, or one of the fixed YouTube endpoints it may reach
+-- through us (rewritten in Chromium's network stack; the body never passes through Lua).
 function S:serve(p)
     local url = p.request and p.request.url or ""
-    local body, ctype = PAGE:gsub("kt%.sound=0;", "kt.sound=" .. (self.opts.audio and 1 or 0) .. ";"), "text/html; charset=utf-8"
-    if not url:find("player%.html") then body, ctype = "", "text/plain" end
+    local path = url:sub(#HOST + 1)
     local mime = require("mime")
+    local function forward(params)
+        params.requestId = p.requestId
+        self.cdp:send("Fetch.continueRequest", params, function(_, err)
+            if err then logger.warn("kt_youtube: forward failed", path:sub(1, 40), err) end
+        end, self.session)
+    end
+    if path:match("^yti/player%?") then
+        local q = query(path)
+        local c = P.CLIENTS[q.c or ""]
+        local id, vd = q.v or "", q.vd or ""
+        if c and id:match("^[%w_%-]+$") and #id <= 20 and #vd <= 1000 and not vd:find("[^%w_%-=+/%%]") then
+            local client = { clientName = c.name, clientVersion = c.version, userAgent = c.ua, hl = "en", gl = "US",
+                timeZone = "UTC", utcOffsetMinutes = 0 }
+            for k, v in pairs(c.client) do client[k] = v end
+            if vd ~= "" then client.visitorData = vd end
+            local req = rapidjson.encode({ context = { client = client }, videoId = id, contentCheckOk = true, racyCheckOk = true,
+                playbackContext = { contentPlaybackContext = { html5Preference = "HTML5_PREF_WANTS" } } })
+            local headers = {
+                { name = "Content-Type", value = "application/json" },
+                { name = "User-Agent", value = c.ua },
+                { name = "X-YouTube-Client-Name", value = tostring(c.id) },
+                { name = "X-YouTube-Client-Version", value = c.version },
+                { name = "Origin", value = "https://www.youtube.com" },
+            }
+            if vd ~= "" then headers[#headers + 1] = { name = "X-Goog-Visitor-Id", value = vd } end
+            return forward({ url = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false", method = "POST",
+                postData = mime.b64(req), headers = headers })
+        end
+    elseif path:match("^yt/vd") then
+        -- a visitor id for the clients that need one (YouTube's service-worker data carries it)
+        return forward({ url = "https://www.youtube.com/sw.js_data", headers = { { name = "User-Agent", value = WEB_UA } } })
+    elseif path:match("^yt/tt%?") then
+        -- caption track (WebVTT) of a track list the page got from /player
+        local u = query(path).u or ""
+        if u:sub(1, 38) == "https://www.youtube.com/api/timedtext?" and #u < 4000 and not u:find("[%s\"'<>]") then
+            return forward({ url = u .. "&fmt=vtt", headers = { { name = "User-Agent", value = WEB_UA } } })
+        end
+    end
+    local body, ctype = self:pageHTML(), "text/html; charset=utf-8"
+    if not path:match("^player%.html") then body, ctype = "", "text/plain" end
     self.cdp:send("Fetch.fulfillRequest", {
         requestId = p.requestId, responseCode = body == "" and 404 or 200,
         responseHeaders = { { name = "Content-Type", value = ctype }, { name = "Cache-Control", value = "no-store" } },
@@ -694,6 +1170,7 @@ function S:applyGeometry(geo, force)
     self.lay = lay
     self.layout_json = rapidjson.encode(lay)
     if self.screencasting then self:startScreencast(self.sc_quality, true) end
+    if self.nat and self.nat_size ~= vw .. "x" .. vh .. ":" .. (geo.rot or 0) then self:natRestart() end
 end
 
 -- colour gains only (auto colour balance): no re-layout, no screencast restart
@@ -706,8 +1183,9 @@ function S:setCal(cal)
 end
 
 function S:startScreencast(quality, restart)
+    if self.nat then self.sc_want = quality or 70; return end -- the native engine draws the video
     -- Chromium still starting (or restarting): start it as soon as the page session exists
-    if not self.session then self.sc_pending = quality or 70; return end
+    if not self.session or not self.cdp then self.sc_pending = quality or 70; return end
     self.sc_pending = nil
     if self.screencasting and not restart and quality == self.sc_quality then return end
     if self.screencasting then self.cdp:send("Page.stopScreencast", nil, nil, self.session) end
@@ -721,21 +1199,179 @@ function S:startScreencast(quality, restart)
 end
 function S:stopScreencast()
     self.sc_pending = nil
-    if self.screencasting and self.session then self.cdp:send("Page.stopScreencast", nil, nil, self.session) end
+    if self.screencasting and self.session and self.cdp then self.cdp:send("Page.stopScreencast", nil, nil, self.session) end
     self.screencasting = false
     self.frame = nil
     self.held = nil
 end
 function S:ackFrame(f)
-    if f and self.session then self.cdp:send("Page.screencastFrameAck", { sessionId = f.sid }, nil, self.session) end
+    if f and self.session and self.cdp then self.cdp:send("Page.screencastFrameAck", { sessionId = f.sid }, nil, self.session) end
+end
+
+---------------------------------------------------------------------------------------------------
+-- Native engine (Settings -> Engine -> Native). The page still asks YouTube for the stream addresses
+-- (YouTube answers them only to a real browser), then publishes them as status.nat instead of playing
+-- them; the Kobo's own player (kt_video's ktvdec) downloads, decodes and paces the stream and hands
+-- the picture over shared memory: no <video>, no screencast, no JPEG. Any failure (stream refused,
+-- engine missing or stopped) gives the video back to Chromium's <video> (kt.natFail).
+---------------------------------------------------------------------------------------------------
+function P.nativeEngine()
+    local ok, V = pcall(require, "ktvideo")
+    if ok and V and V.available() then return V end
+    return nil
+end
+function P.nativeAvailable() return P.nativeEngine() ~= nil end
+
+-- picture format of the native engine: "y8" for the grey modes, else 32-bit in the framebuffer's order
+function S:setNativeLook(grey)
+    local Screen = require("device").screen
+    local fmt = grey and "y8" or ((Screen.isBGRFrameBuffer and Screen:isBGRFrameBuffer()) and "bgrx" or "rgbx")
+    if fmt ~= self.nat_fmt then
+        self.nat_fmt = fmt
+        if self.nat then self:natRestart() end
+    end
+end
+
+function S:natStart(N, at)
+    local V = P.nativeEngine()
+    self:natStop()
+    if not V then
+        self:eval(string.format("kt.natFail(%q, %.2f)", "engine missing", at or 0))
+        return
+    end
+    local vw, vh = capSize(self.geo)
+    local AU = self.opts.audio and N.a ~= "" and require("ktyt_audio")
+    local settings = self.opts.store
+    local delay = settings and (settings:get("av_delay_ms", 200) or 200) / 1000 or 0.2
+    local h, err = V.start{
+        url = N.u, audio = AU and N.a or nil, pcm = AU and AU.FIFO or nil,
+        start = at or 0, w = vw, h = vh, fmt = self.nat_fmt or "bgrx", rot = self.geo.rot or 0,
+        ua = WEB_UA, alat = 0.45 + delay, vol = self.vol or 100, timeout = 20,
+        fps = 15, -- the panel shows ~8 a second: converting all 30 only takes CPU from the player
+    }
+    if not h then
+        logger.warn("kt_youtube native:", err)
+        self:eval(string.format("kt.natFail(%q, %.2f)", tostring(err), at or 0))
+        return
+    end
+    logger.info(string.format("kt_youtube native: itag %s %s %dx%d -> %dx%d rot %d at %.1f%s", tostring(N.itag),
+        tostring(N.m), N.w or 0, N.h or 0, vw, vh, self.geo.rot or 0, at or 0, AU and " +sound" or ""))
+    self.nat, self.nat_N, self.nat_pos, self.nat_t0 = h, N, at or 0, os.time()
+    self.nat_size = vw .. "x" .. vh .. ":" .. (self.geo.rot or 0)
+    -- the screencast only costs CPU now; remembered for a fallback
+    if self.screencasting then
+        self.sc_want = self.sc_quality
+        self:stopScreencast()
+    end
+end
+
+function S:natStop()
+    if self.nat then
+        self.nat:stop()
+        self.nat = nil
+    end
+end
+
+-- same stream, new size / format / quality: start again where it is
+function S:natRestart(N)
+    local n = N or self.nat_N
+    if not n then return end
+    self:natStart(n, self.nat_pos or 0)
+end
+
+-- status from the page + the native engine's own state (position, playing / paused, ended)
+local NAT_S = { playing = 1, paused = 2, seeking = 3, opening = 3, ended = 0 }
+function S:natUpdate(st)
+    local N = type(st.nat) == "table" and st.nat or nil
+    st.nat = nil
+    if N and N.n ~= self.nat_n then
+        self.nat_n = N.n
+        local at = (N.at or 0) >= 0 and N.at or (self.nat_pos or 0)
+        self:natStart(N, at)
+    elseif not N and self.nat then
+        self:natStop() -- the page plays it itself now
+    end
+    if st.cn and st.cn ~= self.cues_n then
+        self.cues_n = st.cn
+        self:eval("kt.cues ? JSON.stringify(kt.cues.c) : '[]'", function(v)
+            local ok, c = pcall(rapidjson.decode, v or "[]")
+            self.cues = ok and type(c) == "table" and c or nil
+        end)
+    end
+    local h = self.nat
+    if not h then
+        if self.sc_want and not self.screencasting and self.state == "ready" then
+            local q = self.sc_want
+            self.sc_want = nil
+            self:startScreencast(q, true)
+        end
+        return st
+    end
+    local ns = h:status()
+    if ns.state == "error" then
+        local at = self.nat_pos or 0
+        logger.warn("kt_youtube native:", ns.err, "-> Chromium plays this video from", at)
+        self:natStop()
+        self.nat_n = nil
+        self:eval(string.format("kt.natFail(%q, %.2f)", tostring(ns.err), at))
+        st.s = 3
+        return st
+    end
+    st.native = true
+    st.s = NAT_S[ns.state] or 3
+    if ns.state ~= "opening" then
+        st.t = ns.pos
+        self.nat_pos = ns.pos
+    end
+    if ns.dur and ns.dur > 0 then st.d = ns.dur end
+    st.b = nil
+    return st
+end
+
+-- player commands that the native engine handles itself
+function S:natCmd(c, a)
+    local h = self.nat
+    if c == "vol" then self.vol = a; h:volume(a); return false end -- the page keeps it too
+    if c == "cc" or c == "rate" then return false end
+    local ns = h:status()
+    if c == "play" then h:resume()
+    elseif c == "pause" or c == "stop" then h:pause()
+    elseif c == "toggle" then if ns.state == "paused" then h:resume() else h:pause() end
+    elseif c == "seek" then
+        local to = (self.nat_pos or ns.pos or 0) + (a or 0)
+        if ns.dur and ns.dur > 1 then to = math.min(ns.dur - 1, to) end
+        to = math.max(0, to)
+        self.nat_pos = to
+        h:seek(to)
+    elseif c == "seekto" then self.nat_pos = math.max(0, a or 0); h:seek(self.nat_pos); if ns.state == "ended" then h:resume() end
+    else return false end
+    return true
+end
+
+-- the caption cue at time t (native engine; Chromium draws its own)
+function S:cueAt(t)
+    local c = self.cues
+    if not c or not t then return nil end
+    local lo, hi = 1, #c
+    while lo <= hi do -- last cue that starts at or before t
+        local mid = math.floor((lo + hi) / 2)
+        if c[mid][1] <= t then lo = mid + 1 else hi = mid - 1 end
+    end
+    for i = hi, math.max(1, hi - 3), -1 do
+        local q = c[i]
+        if q[1] <= t and t < q[2] then return q[3] end
+    end
+    return nil
 end
 
 -- Only ever evaluates our own constant JS; ids are validated so they cannot inject anything.
 function S:load(id, start)
     if type(id) ~= "string" or not id:match("^[%w_%-]+$") or #id > 20 then return end
+    self:natStop(); self.nat_n, self.cues, self.cues_n, self.nat_pos = nil, nil, nil, start or 0
     self.want = { id = id, start = start or 0 }
     self.status = { s = -1 }
     self.quality_set_for = nil
+    self.gen = (self.gen or 0) + 1
     if self.state == "ready" then
         self:eval(string.format("kt.load(%q, %d)", id, math.floor(start or 0)))
     end
@@ -745,14 +1381,19 @@ end
 function S:reload(id, start, fresh)
     if type(id) ~= "string" or not id:match("^[%w_%-]+$") or #id > 20 then return end
     if self.state ~= "ready" then return self:load(id, start) end
+    self:natStop(); self.nat_n, self.nat_pos = nil, start or 0
     self.want = { id = id, start = start or 0 }
     self.status = { s = -1 }
     self.quality_set_for = nil
     self.embed_frame = nil
+    self.gen = (self.gen or 0) + 1
+    self.reload_t = os.time()
     if fresh then self.cdp:send("Network.clearBrowserCookies", nil, nil, self.session) end
     self:eval(string.format("kt.reload(%q, %d)", id, math.floor(start or 0)))
 end
 function S:cmd(c, a)
+    if c == "vol" then self.vol = a end
+    if self.nat and self:natCmd(c, a) then return end
     if self.state ~= "ready" then return end
     local arg = a == nil and "null" or (type(a) == "boolean" and (a and "true" or "false") or tostring(a))
     self:eval(string.format("kt.cmd(%q, %s)", c, arg))
@@ -773,6 +1414,7 @@ function S:poll()
     if (self.state == "loading" or self.state == "ready") and (self.last_status_t or 0) ~= t and not self.status_busy then
         self.last_status_t = t
         self.status_busy = true
+        local gen = self.gen
         self:eval("window.kt ? kt.status() : '{}'", function(v)
             self.status_busy = false
             local ok, st = pcall(rapidjson.decode, v or "{}")
@@ -785,6 +1427,13 @@ function S:poll()
                 if self.want then self:eval(string.format("kt.load(%q, %d)", self.want.id, math.floor(self.want.start or 0))) end
                 self:emit("status")
             end
+            -- asked before a load/reload: describes the old player (its stale error 5 fired recovery
+            -- tries 2 and 3 a second apart); the error of the old player can also linger a moment
+            if gen ~= self.gen then return end
+            if st.e and st.e ~= 0 and self.reload_t and os.time() - self.reload_t < 5 then st.e = 0 end
+            self.mode = st.m
+            if st.nl and st.nl ~= self.page_nl then self:pageLog(st.nl) end
+            st = self:natUpdate(st)
             self.status = st
             self:emit("tick", st)
             self:fixFrame(st)
@@ -795,11 +1444,35 @@ function S:poll()
     end
 end
 
+-- the page's notes (which client / format / fallback / stream error) into KOReader's log
+function S:pageLog(nl)
+    local from = self.page_nl or 0
+    self.page_nl = nl
+    if nl <= from then return end
+    self:eval(string.format("JSON.stringify(kt.log.slice(-%d))", math.min(nl - from, 30)), function(v)
+        local ok, lines = pcall(rapidjson.decode, v or "[]")
+        if ok and type(lines) == "table" then
+            for _, l in ipairs(lines) do logger.info("kt_youtube page:", tostring(l)) end
+        end
+    end)
+end
+
 -- Inside the embed frame: enforce quality + overlay CSS once per video (and re-check now and then).
+-- Direct streams: the page picks the stream of that height itself (kt.setq).
 function S:fixFrame(st)
     if not st.ready or st.s == -2 then return end
     local key = tostring(st.id) .. "|" .. tostring(self.quality)
     if self.quality_set_for == key and st.q == self.quality then return end
+    if st.m == "d" then
+        self:eval(string.format("kt.setq(%q)", self.quality or "small"), function(v)
+            if type(v) == "string" and v ~= "pending" then
+                self.quality_set_for = key
+                self.codec_info = v:match("|(.*)$")
+                logger.info("kt_youtube: quality/codec", v)
+            end
+        end)
+        return
+    end
     local ctx = self.embed_frame and self.contexts[self.embed_frame]
     if not ctx then
         -- out-of-process frame: its session's default context
@@ -816,8 +1489,13 @@ function S:fixFrame(st)
 end
 
 function S:stop(on_done)
+    self:natStop(); self.nat_n = nil
     self.screencasting = false
     self.state = "off"
+    -- forget the page session and any frame of the old Chromium: the player must not ack / draw them
+    -- once self.cdp is gone (it did on a 3rd stream recovery: Lua error, then a segfault)
+    self.session, self.contexts, self.embed_frame = nil, {}, nil
+    self.frame, self.held, self.sc_pending, self.status_busy = nil, nil, nil, false
     if self.cdp then
         local c = self.cdp
         self.cdp = nil

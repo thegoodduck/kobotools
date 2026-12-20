@@ -171,7 +171,96 @@ return function(on_close)
         if code ~= 200 then return nil, (okj and type(res) == "table" and res.error) or ("PC answered HTTP " .. tostring(code)) end
         return okj and res or nil, "bad answer from the PC"
     end
+    -- ------------------------------------------------------------ video (native: the Kobo plays it)
+    -- kt_video's ktvdec downloads Reddit's HLS stream and decodes it here; the PC bridge below is the
+    -- fallback when the engine is missing or the stream won't open. No sound (no speaker on the Kobo).
+    local logger = require("logger")
+    local function nativeV()
+        local ok, V = pcall(require, "ktvideo")
+        return ok and V and V.available() and V or nil
+    end
+    local bridgeVideo
     local function playVideo(url, title)
+        local V = nativeV()
+        if not V then return bridgeVideo(url, title) end
+        local v = InputContainer:new{ dimen = Geom:new{ x = 0, y = 0, w = W, h = H } }
+        v.key_events = { Close = { { "Back" } } }
+        local alive, colour, shown, status = true, true, false, "Loading video…"
+        local tb = TitleBar:new{ width = W, fullscreen = true, title = (title or "Video"):sub(1, 60), subtitle = "no sound · played on the Kobo",
+            close_callback = function() v:close() end }
+        local buttons, area_h, board, h, frame, tick, st
+        local function setPP() pcall(K.setBtn, buttons:getButtonById("pp"), (st and st.state == "paused") and "▶ Play" or "‖ Pause") end
+        local function toggle()
+            if not h then return end
+            st = h:status()
+            if st.state == "ended" then h:seek(0); h:resume()
+            elseif st.state == "paused" then h:resume() else h:pause() end
+            UIManager:scheduleIn(0.3, function() if alive and h then st = h:status(); setPP(); UIManager:setDirty(v, "ui") end end)
+        end
+        local function skip(d) if h then st = h:status(); h:seek(math.max(0, (st.pos or 0) + d)) end end
+        buttons = ButtonTable:new{ width = W - Screen:scaleBySize(8), sep_width = 0, buttons = {{
+            { text = "‖ Pause", id = "pp", callback = toggle },
+            { text = "« 10", callback = function() skip(-10) end },
+            { text = "10 »", callback = function() skip(10) end },
+            { text = "Colour ✓", id = "col", callback = function()
+                colour = not colour
+                pcall(K.setBtn, buttons:getButtonById("col"), colour and "Colour ✓" or "Fast (B/W)")
+                UIManager:setDirty(v, "full")
+            end },
+            { text = "✕ Close", callback = function() v:close() end },
+        }} }
+        area_h = H - tb:getHeight() - buttons:getSize().h
+        local fw, fh = W, area_h - area_h % 2
+        frame = Blitbuffer.new(fw, fh, Blitbuffer.TYPE_BBRGB32)
+        frame:fill(Blitbuffer.COLOR_BLACK)
+        board = K.board(W, area_h, function(_, bb, x, y)
+            K.fill(bb, x, y, W, area_h, K.BLACK)
+            if shown then bb:blitFrom(frame, x, y, 0, 0, fw, fh) end
+            if status ~= "" then K.drawText(bb, status, 34, x, y + area_h - 90, W, 80, K.WHITE, true) end
+        end, function() toggle() end)
+        v[1] = FrameContainer:new{ width = W, height = H, padding = 0, margin = 0, bordersize = 0,
+            background = Blitbuffer.COLOR_BLACK, VerticalGroup:new{ align = "center", tb, board, buttons } }
+        function v:close()
+            if not alive then return end
+            alive = false
+            if h then h:stop(); h = nil end
+            if frame then frame:free(); frame = nil end
+            UIManager:close(self, "full")
+        end
+        function v:onClose() self:close() return true end
+        local bgr = Screen.isBGRFrameBuffer and Screen:isBGRFrameBuffer()
+        local err
+        h, err = V.start{ url = url, w = fw, h = fh, fmt = bgr and "bgrx" or "rgbx", maxh = 480, timeout = 20 }
+        if not h then
+            alive = false; frame:free(); frame = nil
+            logger.warn("kt_oldreddit native video:", err)
+            return bridgeVideo(url, title)
+        end
+        tick = function()
+            if not alive then return end
+            st = h:status()
+            if st.state == "error" then
+                logger.warn("kt_oldreddit native video:", st.err)
+                if not shown and bridgeCfg() then v:close(); return bridgeVideo(url, title) end
+                status = "Can't play this video: " .. tostring(st.err); UIManager:setDirty(v, "ui"); return
+            end
+            local pts = h:take(frame)
+            local was = status
+            status = (st.state == "ended" and "▶ tap to replay") or (not shown and "Loading video…") or ""
+            if pts then
+                shown = true
+                status = st.state == "ended" and status or ""
+                UIManager:setDirty(v, colour and "ui" or "fast", board.dimen)
+            elseif status ~= was then
+                setPP(); UIManager:setDirty(v, "ui", board.dimen)
+            end
+            UIManager:scheduleIn(colour and 0.25 or 0.12, tick)
+        end
+        UIManager:show(v, "full")
+        UIManager:scheduleIn(0.3, tick)
+    end
+    -- the PC bridge (tools/cc-bridge.py) turns the video into JPEG frames with ffmpeg
+    bridgeVideo = function(url, title)
         local cc = bridgeCfg()
         if not cc then return info("Videos are converted by your PC: set up the Claude Code app's bridge first (address + token).", 5) end
         load("Preparing video on the PC…", function() return bridgePost(cc, "/api/video/start", { url = url, fps = 3, width = W }) end, function(job)
@@ -273,7 +362,7 @@ return function(on_close)
             return P.thread(html)
         end, function(T)
             local tp = T.post or {}
-            if (tp.media == "video" or p.media == "video") and tp.video and (tp.video.hls or tp.video.mp4) and bridgeCfg() then
+            if (tp.media == "video" or p.media == "video") and tp.video and (tp.video.hls or tp.video.mp4) and (nativeV() or bridgeCfg()) then
                 return playVideo(tp.video.hls or tp.video.mp4, p.title)
             end
             local urls = tp.images or {}
@@ -469,7 +558,7 @@ return function(on_close)
                         {
                             { text = (p.media == "video" and "▶ Media" or "▣ Media") .. ((p.images and #p.images > 1) and (" " .. #p.images) or ""),
                               enabled = (p.images and #p.images > 0) or p.video ~= nil, callback = function()
-                                  if p.video and (p.video.hls or p.video.mp4) and bridgeCfg() then return playVideo(p.video.hls or p.video.mp4, p.title) end
+                                  if p.video and (p.video.hls or p.video.mp4) and (nativeV() or bridgeCfg()) then return playVideo(p.video.hls or p.video.mp4, p.title) end
                                   showMedia(p.images, (p.title or ""):sub(1, 70))
                               end },
                             { text = "▲ Top", callback = function() v:top() end },
@@ -845,6 +934,9 @@ return function(on_close)
     end
     _G.KT_OR_GOTO = function(sub) feed.sub = sub; showFeed() end
 
+    -- testing: KTOR_VIDEO=<stream url> opens the video player over the app at start (desktop harness)
+    local test_video = os.getenv("KTOR_VIDEO")
+    if test_video and test_video ~= "" then UIManager:scheduleIn(2, function() playVideo(test_video, "Test video") end) end
     if imported > 0 then info(imported .. " cookie(s) imported from cookies.txt", 2) end
     if not N.hasCookie() and (os.getenv("KTOR_MOCK") or "") == "" then
         -- still try: if Reddit lets the page through logged-out, fine; otherwise the error explains sign-in

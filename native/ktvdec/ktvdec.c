@@ -1,0 +1,556 @@
+// ktvdec: the Kobo's own video player engine (no browser). Used by kt_youtube's "Native" engine and by
+// Old Reddit's videos, through apps/kt_video.koplugin/ktvideo.lua.
+//
+// It plays one video stream (file or http(s) URL: MP4/WebM/HLS with H.264 or VP9) and optionally a
+// separate audio stream (AAC/Opus) and hands the picture to KOReader through a shared-memory file:
+//
+//   ktvdec --shm PATH [-w W -h H] [-f bgrx|rgbx|y8] [--rot 0|90|270] [--start SEC]
+//          [--audio URL --pcm FIFO [--alat SEC]] [--ua UA] [--ca FILE] [--timeout SEC] URL
+//   ktvdec --bench [-w W -h H] [-f ...] [--every N] [-t THREADS] FILE     (decode speed test)
+//
+// Picture: scaled to fit W x H (aspect kept, black bars), rotated if asked, written at the pace of the
+// clock; frames that are late are decoded but not converted. The newest frame is always in the file.
+// Clock: the audio written to the PCM FIFO (S16LE 48 kHz stereo, kt_youtube's Bluetooth pipe) minus
+// --alat, or the wall clock when there is no audio.
+// Commands, one per line on stdin: "p" pause, "r" resume, "s SEC" seek to SEC, "v N" volume %, "q" quit. stdin closing
+// (KOReader gone) also quits.
+//
+// Shared-memory layout v2 (little endian; header 128 bytes, then stride * height pixel bytes).
+// A seqlock guards the picture: seq odd = being written. Reader: s1 = seq; if odd retry; copy; if seq
+// != s1 retry.
+//    0 u32 magic 'KTVF'   4 u32 version 2   8 u32 width   12 u32 height   16 u32 stride
+//   20 u32 format (0 bgrx, 1 rgbx, 2 y8)     24 u32 seq    28 u32 frames dropped
+//   32 i64 pts of the picture (us)           40 u32 eof (video ended)
+//   44 u32 state: 0 opening, 1 playing, 2 paused, 3 seeking/buffering, 4 ended, 5 error
+//   48 i64 duration (us, 0 = unknown)        56 i64 clock / position (us)
+//   64 u32 source width   68 u32 source height   72 u32 frames shown   76 u32 audio (1 = playing to FIFO)
+//   80 char[48] error text (when state 5)
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <libavcodec/avcodec.h>
+#include <libavformat/avformat.h>
+#include <libavutil/channel_layout.h>
+#include <libavutil/imgutils.h>
+#include <libswresample/swresample.h>
+#include <libswscale/swscale.h>
+
+#define HDR 128
+enum { ST_OPEN, ST_PLAY, ST_PAUSE, ST_SEEK, ST_END, ST_ERR };
+
+static double now_s(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec + ts.tv_nsec / 1e9;
+}
+
+// ------------------------------------------------------------------ options / shared state
+static const char *o_ua, *o_ca, *o_pcm;
+static double o_timeout = 20, o_alat = 0.45;
+static volatile int o_vol = 100;
+static double o_fps = 0; // --fps: most pictures a second to convert (0: all)
+static int o_maxh = 0; // --maxh: tallest video rendition to pick (HLS) // sound volume, percent (--vol, command "v N")
+
+static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+static volatile int quit, paused, seek_gen;
+static double seek_to;
+// clock: wall (base_pts + now - base_t) or audio (a_pts - alat, frozen while paused)
+static int use_audio;           // audio thread drives the clock
+static double base_pts, base_t; // wall clock
+static double a_pts = -1;       // pts just after the last audio sample written
+static double pause_pos;
+
+static uint8_t *map; // shared memory
+static void hdr32(int off, uint32_t v) { memcpy(map + off, &v, 4); }
+static void hdr64(int off, int64_t v) { memcpy(map + off, &v, 8); }
+static void set_state(int s) { hdr32(44, s); }
+static void set_error(const char *what, int err) {
+    char buf[48] = "", e[64] = "";
+    if (err < 0) av_strerror(err, e, sizeof e);
+    snprintf(buf, sizeof buf, "%s%s%s", what, *e ? ": " : "", e);
+    memcpy(map + 80, buf, sizeof buf);
+    set_state(ST_ERR);
+    fprintf(stderr, "ktvdec: %s\n", buf);
+}
+
+static double clock_now(void) {
+    pthread_mutex_lock(&mu);
+    double c;
+    if (paused) c = pause_pos;
+    else if (use_audio) {
+        // The audio position moves in jumps (the reader takes the FIFO 64 KB = 0.33 s at a time), which
+        // made frames look late and get dropped: run a wall clock that follows the audio gently.
+        static double sb = -1, st = 0;
+        if (a_pts < 0) { sb = -1; c = base_pts; } // no sound yet / reconnecting: hold
+        else {
+            double n = now_s(), target = a_pts - o_alat;
+            if (sb < 0) { sb = target; st = n; }
+            double w = sb + (n - st), err = target - w;
+            if (err > 0.8 || err < -0.8) { sb = target; st = n; w = target; } // jumped (seek, stall): follow
+            else { sb += err * 0.02; w += err * 0.02; }
+            c = w;
+        }
+    }
+    else c = base_pts + (now_s() - base_t);
+    pthread_mutex_unlock(&mu);
+    return c;
+}
+// restart the wall clock at pts (after a seek, or when audio stops driving it)
+static void clock_set(double pts) {
+    pthread_mutex_lock(&mu);
+    base_pts = pts; base_t = now_s(); pause_pos = pts;
+    if (use_audio) a_pts = -1;
+    pthread_mutex_unlock(&mu);
+}
+
+// ------------------------------------------------------------------ inputs
+typedef struct {
+    AVFormatContext *fc;
+    AVCodecContext *cc;
+    int si;
+    double tb;
+} Input;
+
+static int open_input(Input *in, const char *url, enum AVMediaType type, int threads) {
+    AVDictionary *opt = NULL;
+    if (o_ua) av_dict_set(&opt, "user_agent", o_ua, 0);
+    av_dict_set_int(&opt, "rw_timeout", (int64_t)(o_timeout * 1e6), 0);
+    av_dict_set(&opt, "reconnect", "1", 0);
+    av_dict_set(&opt, "reconnect_on_network_error", "1", 0);
+    av_dict_set(&opt, "reconnect_delay_max", "4", 0);
+    if (o_ca) { av_dict_set(&opt, "ca_file", o_ca, 0); av_dict_set(&opt, "tls_verify", "1", 0); }
+    int r = avformat_open_input(&in->fc, !strcmp(url, "-") ? "pipe:0" : url, NULL, &opt);
+    av_dict_free(&opt);
+    if (r < 0) return r;
+    if ((r = avformat_find_stream_info(in->fc, NULL)) < 0) return r;
+    const AVCodec *dec = NULL;
+    in->si = av_find_best_stream(in->fc, type, -1, -1, &dec, 0);
+    if (in->si < 0) return in->si;
+    if (type == AVMEDIA_TYPE_VIDEO && o_maxh > 0) {
+        // HLS / several renditions: the tallest one up to --maxh (else the smallest), not the best
+        int pick = -1, ph = 0;
+        for (unsigned i = 0; i < in->fc->nb_streams; i++) {
+            AVCodecParameters *cp = in->fc->streams[i]->codecpar;
+            if (cp->codec_type != AVMEDIA_TYPE_VIDEO || !avcodec_find_decoder(cp->codec_id) || cp->height <= 0) continue;
+            int ok = cp->height <= o_maxh, pok = pick >= 0 && ph <= o_maxh;
+            if (pick < 0 || (ok && (!pok || cp->height > ph)) || (!ok && !pok && cp->height < ph)) { pick = i; ph = cp->height; }
+        }
+        if (pick >= 0) { in->si = pick; dec = avcodec_find_decoder(in->fc->streams[pick]->codecpar->codec_id); }
+    }
+    for (unsigned i = 0; i < in->fc->nb_streams; i++)
+        if ((int)i != in->si) in->fc->streams[i]->discard = AVDISCARD_ALL; // HLS: don't fetch other renditions
+    in->cc = avcodec_alloc_context3(dec);
+    avcodec_parameters_to_context(in->cc, in->fc->streams[in->si]->codecpar);
+    in->cc->thread_count = threads;
+    in->cc->flags2 |= AV_CODEC_FLAG2_FAST;
+    if ((r = avcodec_open2(in->cc, dec, NULL)) < 0) return r;
+    in->tb = av_q2d(in->fc->streams[in->si]->time_base);
+    return 0;
+}
+static void seek_input(Input *in, double t) {
+    av_seek_frame(in->fc, -1, (int64_t)(t * AV_TIME_BASE), AVSEEK_FLAG_BACKWARD);
+    avcodec_flush_buffers(in->cc);
+}
+static double frame_pts(Input *in, AVFrame *f) {
+    int64_t p = f->best_effort_timestamp;
+    if (p == AV_NOPTS_VALUE) p = f->pts;
+    double t = p == AV_NOPTS_VALUE ? 0 : p * in->tb;
+    int64_t st = in->fc->streams[in->si]->start_time;
+    if (st != AV_NOPTS_VALUE) t -= st * in->tb; // HLS / TS streams don't start at 0
+    return t;
+}
+
+// ------------------------------------------------------------------ picture output
+static int ow, oh, ostride, obpp, orot, fmt_id;
+static enum AVPixelFormat opix;
+static uint8_t *pix, *tmp;
+static struct SwsContext *sws;
+static long shown, dropped;
+static volatile int video_done;
+static void on_term(int sig) { (void)sig; quit = 1; }
+
+static void publish(AVFrame *fr, double pts) {
+    // fit (aspect kept) into the output, before rotation
+    int bw = orot ? oh : ow, bh = orot ? ow : oh; // box in unrotated orientation
+    int sw = fr->width, sh = fr->height;
+    double sar = fr->sample_aspect_ratio.num > 0 ? av_q2d(fr->sample_aspect_ratio) : 1.0;
+    double sa = sw * sar / sh;
+    int fw = bw, fh = (int)(bw / sa + 0.5);
+    if (fh > bh) { fh = bh; fw = (int)(bh * sa + 0.5); }
+    fw &= ~1; fh &= ~1;
+    if (fw < 2 || fh < 2) return;
+    sws = sws_getCachedContext(sws, sw, sh, fr->format, fw, fh, opix,
+                               (fw == sw && fh == sh) ? SWS_POINT : SWS_FAST_BILINEAR, NULL, NULL, NULL);
+    if (!sws) return;
+    volatile uint32_t *seq = (volatile uint32_t *)(map + 24);
+    *seq = *seq + 1;
+    __sync_synchronize();
+    if (!orot) {
+        int x0 = (ow - fw) / 2, y0 = (oh - fh) / 2;
+        uint8_t *dst[4] = { pix + (size_t)y0 * ostride + x0 * obpp };
+        int dsts[4] = { ostride };
+        sws_scale(sws, (const uint8_t *const *)fr->data, fr->linesize, 0, sh, dst, dsts);
+    } else {
+        int ts = fw * obpp;
+        uint8_t *dst[4] = { tmp };
+        int dsts[4] = { ts };
+        sws_scale(sws, (const uint8_t *const *)fr->data, fr->linesize, 0, sh, dst, dsts);
+        // rotated size fh x fw, centred in ow x oh
+        int x0 = (ow - fh) / 2, y0 = (oh - fw) / 2;
+        for (int y = 0; y < fw; y++) {          // output row
+            uint8_t *orow = pix + (size_t)(y0 + y) * ostride + (size_t)x0 * obpp;
+            for (int x = 0; x < fh; x++) {      // output column
+                // 90 (clockwise): out(x, y) = in(col y, row fh-1-x); 270: in(col fw-1-y, row x)
+                int sx = orot == 90 ? y : fw - 1 - y;
+                int sy = orot == 90 ? fh - 1 - x : x;
+                if (obpp == 4) ((uint32_t *)orow)[x] = *(const uint32_t *)(tmp + (size_t)sy * ts + sx * 4);
+                else orow[x] = tmp[(size_t)sy * ts + sx];
+            }
+        }
+    }
+    hdr64(32, (int64_t)(pts * 1e6));
+    hdr32(28, (uint32_t)dropped);
+    hdr32(64, sw); hdr32(68, sh);
+    hdr32(72, (uint32_t)++shown);
+    __sync_synchronize();
+    *seq = *seq + 1;
+}
+
+// ------------------------------------------------------------------ video thread
+static Input vin;
+static void *video_thread(void *arg) {
+    (void)arg;
+    AVPacket *pkt = av_packet_alloc();
+    AVFrame *fr = av_frame_alloc();
+    int my_seek = seek_gen, eof = 0, preview = 1; // preview: show the first frame even when paused
+    double skip_until = -1, bad_since = 0, last_pub = -1;
+    while (!quit) {
+        if (my_seek != seek_gen) {
+            pthread_mutex_lock(&mu);
+            my_seek = seek_gen;
+            double t = seek_to;
+            pthread_mutex_unlock(&mu);
+            set_state(ST_SEEK);
+            seek_input(&vin, t);
+            skip_until = t - 0.02;
+            eof = 0; preview = 1; last_pub = -1;
+            hdr32(40, 0);
+        }
+        if (eof || (paused && !preview)) {
+            if (!eof && paused) set_state(ST_PAUSE);
+            hdr64(56, (int64_t)(clock_now() * 1e6));
+            usleep(20000);
+            continue;
+        }
+        int r = av_read_frame(vin.fc, pkt);
+        if (r == AVERROR_EOF || (r < 0 && vin.fc->pb && avio_feof(vin.fc->pb))) avcodec_send_packet(vin.cc, NULL);
+        else if (r < 0) { // network hiccup: FFmpeg reconnects; a stream that stays gone is an error
+            double n = now_s();
+            if (!bad_since) bad_since = n;
+            else if (n - bad_since > o_timeout) { set_error("stream lost", r); while (!quit && my_seek == seek_gen) usleep(50000); bad_since = 0; continue; }
+            usleep(50000);
+            continue;
+        }
+        else if ((bad_since = 0), pkt->stream_index != vin.si) { av_packet_unref(pkt); continue; }
+        else { avcodec_send_packet(vin.cc, pkt); av_packet_unref(pkt); }
+        for (;;) {
+            int d = avcodec_receive_frame(vin.cc, fr);
+            if (d == AVERROR_EOF) { eof = 1; hdr32(40, 1); set_state(ST_END); break; }
+            if (d < 0) break;
+            double pts = frame_pts(&vin, fr);
+            if (pts < skip_until) { av_frame_unref(fr); continue; }
+            if (skip_until >= 0) { skip_until = -1; clock_set(pts); }
+            if (preview) {
+                // first picture after open / seek: show it at once (also while paused)
+                preview = 0;
+                publish(fr, pts); last_pub = pts;
+                set_state(paused ? ST_PAUSE : ST_PLAY);
+                av_frame_unref(fr);
+                continue;
+            }
+            // wait for the clock
+            int convert = 1;
+            for (;;) {
+                if (quit || my_seek != seek_gen) { convert = 0; break; }
+                if (paused) { set_state(ST_PAUSE); usleep(20000); continue; }
+                double c = clock_now();
+                hdr64(56, (int64_t)(c * 1e6));
+                if (pts <= c + 0.004) { if (pts < c - 0.1) { convert = 0; dropped++; } break; }
+                double w = pts - c;
+                usleep((useconds_t)((w > 0.02 ? 0.02 : w) * 1e6));
+            }
+            // --fps: the panel shows ~8 a second, so converting all 30 only takes CPU from the player
+            if (convert && o_fps > 0 && last_pub >= 0 && pts >= last_pub && pts - last_pub < 1.0 / o_fps - 0.004) convert = 0;
+            if (convert) { set_state(ST_PLAY); publish(fr, pts); last_pub = pts; }
+            av_frame_unref(fr);
+            if (my_seek != seek_gen || quit) break;
+        }
+    }
+    av_packet_free(&pkt);
+    av_frame_free(&fr);
+    video_done = 1;
+    return NULL;
+}
+
+// ------------------------------------------------------------------ audio thread
+static Input ain;
+static int pcm_fd = -1;
+static int open_pcm(const char *path);
+// The Bluetooth pipeline (kt_youtube's ktyt_audio.lua) plays the FIFO from the moment it is opened and
+// restarts when the writer closes it, like Chromium's ALSA output does on pause: so on pause / seek
+// the FIFO is closed (nothing stale or late is played) and reopened when the sound goes on.
+static void drop_pcm(void) {
+    if (pcm_fd >= 0) { close(pcm_fd); pcm_fd = -1; }
+    pthread_mutex_lock(&mu);
+    a_pts = -1;
+    pthread_mutex_unlock(&mu);
+}
+static int ensure_pcm(void) {
+    if (pcm_fd < 0) pcm_fd = open_pcm(o_pcm);
+    return pcm_fd >= 0;
+}
+static void *audio_thread(void *arg) {
+    (void)arg;
+    AVPacket *pkt = av_packet_alloc();
+    AVFrame *fr = av_frame_alloc();
+    SwrContext *swr = NULL;
+    AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO;
+    if (swr_alloc_set_opts2(&swr, &stereo, AV_SAMPLE_FMT_S16, 48000, &ain.cc->ch_layout, ain.cc->sample_fmt,
+                            ain.cc->sample_rate, 0, NULL) < 0 || swr_init(swr) < 0) {
+        fprintf(stderr, "ktvdec: audio resampler failed\n");
+        goto off;
+    }
+    uint8_t *out = av_malloc(48000 * 4); // 1 s
+    int my_seek = seek_gen;
+    double skip_until = -1;
+    while (!quit) {
+        if (my_seek != seek_gen) {
+            pthread_mutex_lock(&mu);
+            my_seek = seek_gen;
+            double t = seek_to;
+            pthread_mutex_unlock(&mu);
+            drop_pcm();
+            seek_input(&ain, t);
+            swr_init(swr);
+            skip_until = t;
+        }
+        if (paused) { drop_pcm(); usleep(20000); continue; }
+        int r = av_read_frame(ain.fc, pkt);
+        if (r == AVERROR_EOF) break;
+        if (r < 0) { usleep(50000); continue; }
+        if (pkt->stream_index != ain.si) { av_packet_unref(pkt); continue; }
+        avcodec_send_packet(ain.cc, pkt);
+        av_packet_unref(pkt);
+        while (!quit && avcodec_receive_frame(ain.cc, fr) == 0) {
+            double pts = frame_pts(&ain, fr);
+            double dur = (double)fr->nb_samples / fr->sample_rate;
+            if (pts + dur < skip_until || my_seek != seek_gen) { av_frame_unref(fr); continue; }
+            skip_until = -1;
+            int n = swr_convert(swr, &out, 48000, (const uint8_t **)fr->extended_data, fr->nb_samples);
+            av_frame_unref(fr);
+            if (n <= 0) continue;
+            int vol = o_vol;
+            if (vol != 100) {
+                int16_t *s16 = (int16_t *)out;
+                for (int i = 0; i < n * 2; i++) s16[i] = (int16_t)((s16[i] * vol) / 100);
+            }
+            size_t len = (size_t)n * 4, off = 0;
+            while (off < len && !quit && my_seek == seek_gen) {
+                if (paused) { drop_pcm(); usleep(20000); continue; } // keep the rest for after the pause
+                if (!ensure_pcm()) { fprintf(stderr, "ktvdec: sound gone (nobody reads the pipe)\n"); goto off; }
+                ssize_t w = write(pcm_fd, out + off, len - off > 8192 ? 8192 : len - off); // blocks: real time
+                if (w < 0) { if (errno == EINTR) continue; drop_pcm(); continue; } // reader restarted: reopen
+                off += w;
+                pthread_mutex_lock(&mu);
+                if (my_seek == seek_gen) a_pts = pts + (double)off / (48000 * 4);
+                pthread_mutex_unlock(&mu);
+            }
+        }
+    }
+off:
+    // no more audio: the wall clock takes over from where the sound was
+    {
+        double c = clock_now();
+        pthread_mutex_lock(&mu);
+        use_audio = 0;
+        base_pts = c; base_t = now_s();
+        pthread_mutex_unlock(&mu);
+        hdr32(76, 0);
+    }
+    av_packet_free(&pkt);
+    av_frame_free(&fr);
+    return NULL;
+}
+
+static int open_pcm(const char *path) {
+    // a reader (the Bluetooth pipeline) must be there; don't wait forever for one
+    for (int i = 0; i < 60 && !quit; i++) {
+        int fd = open(path, O_WRONLY | O_NONBLOCK);
+        if (fd >= 0) { fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK); return fd; }
+        if (errno != ENXIO && errno != ENOENT) break;
+        usleep(100000);
+    }
+    return -1;
+}
+
+// ------------------------------------------------------------------ commands
+static void *cmd_thread(void *arg) {
+    (void)arg;
+    char line[128];
+    while (fgets(line, sizeof line, stdin)) {
+        pthread_mutex_lock(&mu);
+        if (line[0] == 'q') { quit = 1; }
+        else if (line[0] == 'p' && !paused) { pause_pos = use_audio && a_pts >= 0 ? a_pts - o_alat : base_pts + (now_s() - base_t); paused = 1; }
+        else if (line[0] == 'r' && paused) { paused = 0; base_pts = pause_pos; base_t = now_s(); if (use_audio) a_pts = -1; }
+        else if (line[0] == 'v') { int v = atoi(line + 1); o_vol = v < 0 ? 0 : (v > 100 ? 100 : v); }
+        else if (line[0] == 's') {
+            double t = atof(line + 1);
+            seek_to = t < 0 ? 0 : t;
+            pause_pos = base_pts = seek_to; base_t = now_s();
+            if (use_audio) a_pts = -1;
+            seek_gen++;
+        }
+        pthread_mutex_unlock(&mu);
+        if (quit) break;
+    }
+    quit = 1; // stdin closed: KOReader is gone
+    return NULL;
+}
+
+// ------------------------------------------------------------------ bench (decode speed test)
+static int bench(const char *in, int every, int threads) {
+    Input b = { 0 };
+    int r = open_input(&b, in, AVMEDIA_TYPE_VIDEO, threads);
+    if (r < 0) { char e[64]; av_strerror(r, e, sizeof e); fprintf(stderr, "ktvdec: open %s\n", e); return 1; }
+    if (!ow) ow = b.cc->width;
+    if (!oh) oh = b.cc->height;
+    ostride = (ow * obpp + 15) & ~15;
+    map = av_mallocz(HDR + (size_t)ostride * oh);
+    pix = map + HDR;
+    tmp = av_malloc((size_t)ow * oh * obpp + 64);
+    fprintf(stderr, "ktvdec: %s %dx%d -> %dx%d, %d thread(s)\n", b.cc->codec->name, b.cc->width, b.cc->height, ow, oh, threads);
+    AVPacket *pkt = av_packet_alloc();
+    AVFrame *fr = av_frame_alloc();
+    double t_dec = 0, t_cvt = 0, t0 = now_s();
+    long n = 0, nc = 0;
+    int eof = 0;
+    while (!eof) {
+        double a = now_s();
+        r = av_read_frame(b.fc, pkt);
+        if (r < 0) { avcodec_send_packet(b.cc, NULL); eof = 1; }
+        else if (pkt->stream_index != b.si) { av_packet_unref(pkt); continue; }
+        else { avcodec_send_packet(b.cc, pkt); av_packet_unref(pkt); }
+        while (avcodec_receive_frame(b.cc, fr) == 0) {
+            double c = now_s();
+            t_dec += c - a;
+            n++;
+            if (n % every == 0) { publish(fr, 0); t_cvt += now_s() - c; nc++; }
+            av_frame_unref(fr);
+            a = now_s();
+        }
+    }
+    printf("frames %ld, decode %.2f ms/frame, convert %.2f ms/frame (%ld converted), dropped 0, wall %.1f s\n",
+           n, n ? t_dec / n * 1000 : 0, nc ? t_cvt / nc * 1000 : 0, nc, now_s() - t0);
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    const char *in = NULL, *shm = NULL, *fmt_s = "bgrx", *aurl = NULL;
+    int bench_mode = 0, every = 1, threads = 2;
+    double start = 0;
+    for (int i = 1; i < argc; i++) {
+        const char *a = argv[i];
+        int more = i + 1 < argc;
+        if (!strcmp(a, "--bench")) bench_mode = 1;
+        else if (!strcmp(a, "--shm") && more) shm = argv[++i];
+        else if (!strcmp(a, "-w") && more) ow = atoi(argv[++i]);
+        else if (!strcmp(a, "-h") && more) oh = atoi(argv[++i]);
+        else if (!strcmp(a, "-f") && more) fmt_s = argv[++i];
+        else if (!strcmp(a, "--rot") && more) orot = atoi(argv[++i]);
+        else if (!strcmp(a, "--every") && more) every = atoi(argv[++i]);
+        else if (!strcmp(a, "-t") && more) threads = atoi(argv[++i]);
+        else if (!strcmp(a, "--start") && more) start = atof(argv[++i]);
+        else if (!strcmp(a, "--audio") && more) aurl = argv[++i];
+        else if (!strcmp(a, "--pcm") && more) o_pcm = argv[++i];
+        else if (!strcmp(a, "--alat") && more) o_alat = atof(argv[++i]);
+        else if (!strcmp(a, "--fps") && more) o_fps = atof(argv[++i]);
+        else if (!strcmp(a, "--maxh") && more) o_maxh = atoi(argv[++i]);
+        else if (!strcmp(a, "--vol") && more) { int v = atoi(argv[++i]); o_vol = v < 0 ? 0 : (v > 100 ? 100 : v); }
+        else if (!strcmp(a, "--ua") && more) o_ua = argv[++i];
+        else if (!strcmp(a, "--ca") && more) o_ca = argv[++i];
+        else if (!strcmp(a, "--timeout") && more) o_timeout = atof(argv[++i]);
+        else in = a;
+    }
+    if (!in || (!bench_mode && !shm)) {
+        fprintf(stderr, "usage: ktvdec --shm PATH|--bench [-w W -h H] [-f bgrx|rgbx|y8] [--rot 0|90|270] [--start S]\n"
+                        "              [--audio URL --pcm FIFO [--alat S] [--vol 0-100]] [--maxh H] [--fps N] [--ua UA] [--ca FILE] [--timeout S] URL\n");
+        return 2;
+    }
+    if (orot != 90 && orot != 270) orot = 0;
+    if (every < 1) every = 1;
+    fmt_id = !strcmp(fmt_s, "y8") ? 2 : (!strcmp(fmt_s, "rgbx") ? 1 : 0);
+    opix = fmt_id == 2 ? AV_PIX_FMT_GRAY8 : (fmt_id == 1 ? AV_PIX_FMT_RGB0 : AV_PIX_FMT_BGR0);
+    obpp = fmt_id == 2 ? 1 : 4;
+    avformat_network_init();
+    if (bench_mode) return bench(in, every, threads);
+
+    signal(SIGPIPE, SIG_IGN);
+    if (ow <= 0 || oh <= 0) { ow = 640; oh = 360; }
+    ostride = (ow * obpp + 15) & ~15;
+    size_t mapsz = HDR + (size_t)ostride * oh;
+    int fd = open(shm, O_RDWR | O_CREAT | O_TRUNC, 0600);
+    if (fd < 0 || ftruncate(fd, mapsz) < 0) { perror("ktvdec: shm"); return 1; }
+    map = mmap(NULL, mapsz, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    close(fd);
+    if (map == MAP_FAILED) { perror("ktvdec: mmap"); return 1; }
+    memset(map, 0, mapsz); // black picture (BGR0 / grey 0)
+    uint32_t h[6] = { 0x4656544b, 2, (uint32_t)ow, (uint32_t)oh, (uint32_t)ostride, (uint32_t)fmt_id };
+    memcpy(map, h, sizeof h);
+    pix = map + HDR;
+    tmp = av_malloc((size_t)ow * oh * obpp + 64);
+    set_state(ST_OPEN);
+
+    pthread_t tc, tv, ta;
+    pthread_create(&tc, NULL, cmd_thread, NULL);
+    int r = open_input(&vin, in, AVMEDIA_TYPE_VIDEO, 2);
+    if (r < 0) { set_error("video", r); return 1; }
+    if (vin.fc->duration > 0) hdr64(48, vin.fc->duration);
+    fprintf(stderr, "ktvdec: video %s %dx%d\n", vin.cc->codec->name, vin.cc->width, vin.cc->height);
+    if (aurl && o_pcm) {
+        if ((r = open_input(&ain, aurl, AVMEDIA_TYPE_AUDIO, 1)) < 0) { char e[64]; av_strerror(r, e, sizeof e); fprintf(stderr, "ktvdec: no audio (%s)\n", e); }
+        else if ((pcm_fd = open_pcm(o_pcm)) < 0) fprintf(stderr, "ktvdec: no audio (nobody reads %s)\n", o_pcm);
+        else { use_audio = 1; hdr32(76, 1); fprintf(stderr, "ktvdec: audio %s\n", ain.cc->codec->name); }
+    }
+    if (start > 0) { seek_to = start; seek_gen++; }
+    clock_set(start);
+    signal(SIGTERM, on_term);
+    pthread_create(&tv, NULL, video_thread, NULL);
+    if (use_audio) pthread_create(&ta, NULL, audio_thread, NULL);
+    // a line every 10 s for the log (kobo-link log reads it off the device)
+    double t0 = now_s(), next = t0 + 10;
+    long last_shown = 0;
+    while (!video_done) {
+        usleep(100000);
+        double n = now_s();
+        if (n >= next) {
+            next = n + 10;
+            fprintf(stderr, "ktvdec: %.0f s: pos %.1f, %.1f fps shown, %ld dropped%s\n", n - t0, clock_now(),
+                    (shown - last_shown) / 10.0, dropped, paused ? " (paused)" : "");
+            last_shown = shown;
+        }
+    }
+    pthread_join(tv, NULL);
+    fprintf(stderr, "ktvdec: done after %.0f s, %ld shown, %ld dropped\n", now_s() - t0, shown, dropped);
+    if (pcm_fd >= 0) close(pcm_fd);
+    return 0;
+}

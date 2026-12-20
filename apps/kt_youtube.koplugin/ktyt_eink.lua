@@ -521,6 +521,81 @@ function E.applyFX(bb, fx, bgr)
     end
 end
 
+---------------------------------------------------------------------------------------------------
+-- Sharpening (unsharp mask) at capture size, before the 2x upscale and the panel's 1-bit dither.
+-- Dithering to a few primaries smears edges into dot noise; a little edge overshoot first keeps them
+-- crisp after the dither (the usual e-ink trick). Luma only: one delta per pixel added to all three
+-- channels, so edges get sharper without colour fringes. A small threshold leaves flat areas and JPEG
+-- noise alone (sharpening noise would make the dither pattern crawl from frame to frame).
+-- Cost: ~3x3 luma blur + 3 table lookups per pixel, at capture size (a quarter of the panel's pixels).
+---------------------------------------------------------------------------------------------------
+E.SHARPEN = { off = 0, light = 0.6, medium = 1.1, strong = 1.8 }
+
+function E.makeSharpen(amount, threshold)
+    if not amount or amount <= 0 then return nil end
+    threshold = threshold or 2
+    local sh = { amount = amount }
+    -- delta table: luma - blur (-255..255) -> signed change, indexed + 255
+    local DT = ffi.new("int16_t[511]")
+    for d = -255, 255 do
+        local a = math.abs(d)
+        local v = 0
+        if a > threshold then v = math.floor(amount * (a - threshold) + 0.5); if v > 96 then v = 96 end end
+        DT[d + 255] = d < 0 and -v or v
+    end
+    sh.DT = DT
+    -- clamp table: value + delta (-96..351), indexed + 96
+    local CL = ffi.new("uint8_t[448]")
+    for i = 0, 447 do local v = i - 96; CL[i] = v < 0 and 0 or (v > 255 and 255 or v) end
+    sh.CL = CL
+    return sh
+end
+
+-- in place; bgr = byte order of 32-bit frames
+function E.sharpen(bb, sh, bgr)
+    local w, h = bb:getWidth(), bb:getHeight()
+    if w < 3 or h < 3 then return end
+    local stride = tonumber(bb.stride)
+    local p = ffi.cast("uint8_t*", bb.data)
+    local n = w * h
+    if not sh.L or sh.n < n then sh.L = ffi.new("uint8_t[?]", n); sh.n = n end
+    local L, DT, CL = sh.L, sh.DT, sh.CL
+    local color = bb:getType() == BB.TYPE_BBRGB32
+    local ri, bi = bgr and 2 or 0, bgr and 0 or 2
+    -- luma plane (Rec.709 weights, like applyFX), or a copy of the grey frame
+    for y = 0, h - 1 do
+        local row, lrow = p + y * stride, L + y * w
+        if color then
+            for x = 0, w - 1 do
+                local o = x * 4
+                lrow[x] = bit.rshift(54 * row[o + ri] + 183 * row[o + 1] + 19 * row[o + bi], 8)
+            end
+        else
+            ffi.copy(lrow, row, w)
+        end
+    end
+    for y = 1, h - 2 do
+        local row = p + y * stride
+        local up, mid, dn = L + (y - 1) * w, L + y * w, L + (y + 1) * w
+        for x = 1, w - 2 do
+            local c = mid[x]
+            -- 3x3 Gaussian (1 2 1 / 2 4 2 / 1 2 1) / 16
+            local blur = bit.rshift(4 * c + 2 * (mid[x - 1] + mid[x + 1] + up[x] + dn[x])
+                + up[x - 1] + up[x + 1] + dn[x - 1] + dn[x + 1] + 8, 4)
+            local d = DT[c - blur + 255]
+            if d ~= 0 then
+                d = d + 96
+                if color then
+                    local o = x * 4
+                    row[o] = CL[row[o] + d]; row[o + 1] = CL[row[o + 1] + d]; row[o + 2] = CL[row[o + 2] + d]
+                else
+                    row[x] = CL[row[x] + d]
+                end
+            end
+        end
+    end
+end
+
 function Dec:free()
     for k, l in pairs(self.pool) do
         for _, b in ipairs(l) do b:free() end
