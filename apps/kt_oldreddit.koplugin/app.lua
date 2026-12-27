@@ -36,6 +36,12 @@ return function(on_close)
     local font_size = st:readSetting("font_size") or 19
     local feed = st:readSetting("feed") or { sub = nil, sort = "hot" }
     local subs = st:readSetting("subs") or {}
+    if not st:readSetting("foryou_intro") then feed.foryou = true; st:saveSetting("foryou_intro", true) end
+    -- For You: what it learned lives in foryou.lua, posts waiting to be shown in pool.json
+    local FYM = require("ktor_feed")
+    local fyst = LuaSettings:open(dir .. "/foryou.lua")
+    math.randomseed(os.time())
+    local FY = FYM.new(fyst:readSetting("state") or {})
 
     -- ------------------------------------------------------------ helpers
     local function ago(t)
@@ -673,16 +679,19 @@ return function(on_close)
         return path .. (#qs > 0 and ("?" .. table.concat(qs, "&")) or "")
     end
     local function feedTitle()
+        if feed.foryou then return "★ For You" end
         return (feed.sub and ("r/" .. feed.sub) or "Front page") .. " · " .. feed.sort
     end
     local function postActions(p)
         local dlg
         local function b(t, f) return {{ text = t, callback = function() UIManager:close(dlg); f() end }} end
         local list = {
-            b("Open comments", function() openThread(p.permalink) end),
-            b("▲ Upvote", function() load("Voting…", function() return N.vote(p.name, 1) end, function() info("▲", 1) end) end),
-            b("▼ Downvote", function() load("Voting…", function() return N.vote(p.name, -1) end, function() info("▼", 1) end) end),
-            b("r/" .. (p.sub or "?"), function() feed.sub = p.sub; showFeed() end),
+            b("Open comments", function() FY:signal(p, "open"); openThread(p.permalink) end),
+            b("♥ More like this", function() FY:signal(p, "more"); info("More from r/" .. (p.sub or "?"), 1) end),
+            b("✕ Less like this", function() FY:signal(p, "less"); info("Less from r/" .. (p.sub or "?"), 1) end),
+            b("▲ Upvote", function() FY:signal(p, "up"); load("Voting…", function() return N.vote(p.name, 1) end, function() info("▲", 1) end) end),
+            b("▼ Downvote", function() FY:signal(p, "down"); load("Voting…", function() return N.vote(p.name, -1) end, function() info("▼", 1) end) end),
+            b("r/" .. (p.sub or "?"), function() feed.sub = p.sub; feed.foryou = nil; showFeed() end),
         }
         if p.media then table.insert(list, 2, b(p.media == "video" and "▶ Video poster" or "▣ Show pictures", function() openMedia(p) end)) end
         if p.url and not p.is_self then list[#list + 1] = b("Open link in Lite Web", function() K.web(p.url) end) end
@@ -691,7 +700,10 @@ return function(on_close)
     end
 
     -- ------------------------------------------------------------ card feed (thumbnails)
-    local CARDS = 5
+    local CARDS = 5  -- per page; 3 big ones in For You
+    local function pic(p) return feed.foryou and p.big or p.thumb end
+    local cancel_pics, cancel_more -- running background jobs
+    local fy_wait = false          -- "next" was tapped before more posts had arrived
     local view       -- the feed widget (nil when closed)
     local thumbs = {} -- url -> BlitBuffer (or false when it failed)
     local function freeThumbs()
@@ -720,18 +732,19 @@ return function(on_close)
         local dlg
         local function b(t, f) return {{ text = t, callback = function() UIManager:close(dlg); f() end }} end
         local list = {
-            b("Front page", function() feed.sub = nil; showFeed() end),
+            b("★ For You", function() feed.foryou = true; showFeed() end),
+            b("Front page", function() feed.sub = nil; feed.foryou = nil; showFeed() end),
             b("Go to r/…", function()
                 ask("Subreddit", "", function(s)
                     s = s:gsub("^%s*/?r/", ""):gsub("[^%w_]", "")
-                    if s ~= "" then feed.sub = s; showFeed() end
+                    if s ~= "" then feed.sub = s; feed.foryou = nil; showFeed() end
                 end)
             end),
             b("My subreddits (" .. #subs .. ")", function()
                 local items = {}
                 local sm
                 for _, s in ipairs(subs) do
-                    items[#items + 1] = { text = "r/" .. s, callback = function() UIManager:close(sm); feed.sub = s; showFeed() end }
+                    items[#items + 1] = { text = "r/" .. s, callback = function() UIManager:close(sm); feed.sub = s; feed.foryou = nil; showFeed() end }
                 end
                 if #items == 0 then items[1] = { text = "(open the front page once while signed in)" } end
                 sm = K.menu{ title = "My subreddits", items = items, per_page = 12 }
@@ -741,12 +754,12 @@ return function(on_close)
                 local opts = {}
                 for _, so in ipairs(SORTS) do
                     opts[#opts + 1] = {{ text = so, callback = function()
-                        UIManager:close(sd); feed.sort = so; showFeed()
+                        UIManager:close(sd); feed.sort = so; feed.foryou = nil; showFeed()
                     end }}
                 end
                 for _, per in ipairs({ "day", "week", "month", "year", "all" }) do
                     opts[#opts + 1] = {{ text = "top of the " .. per, callback = function()
-                        UIManager:close(sd); feed.sort = "top"; feed.period = per; showFeed()
+                        UIManager:close(sd); feed.sort = "top"; feed.period = per; feed.foryou = nil; showFeed()
                     end }}
                 end
                 sd = ButtonDialog:new{ title = "Sort", buttons = opts }
@@ -756,6 +769,16 @@ return function(on_close)
             b("Account: " .. (N.user and ("u/" .. N.user) or "not signed in"), account),
             b("Refresh", function() showFeed() end),
         }
+        if feed.foryou then
+            list[#list + 1] = b("Reset what For You learned", function()
+                UIManager:show(require("ui/widget/confirmbox"):new{ text = "Forget your interests and the posts you've seen?", ok_text = "Forget",
+                    ok_callback = function()
+                        FY = FYM.new({}); os.remove(dir .. "/pool.json")
+                        fyst:saveSetting("state", FY:state()); fyst:flush()
+                        showFeed()
+                    end })
+            end)
+        end
         dlg = ButtonDialog:new{ title = "Old Reddit", buttons = list }
         UIManager:show(dlg)
     end
@@ -770,7 +793,9 @@ return function(on_close)
         local function cardGeom(i, bw)
             local ch = math.floor(bh / CARDS)
             local y = (i - 1) * ch
-            local tw = math.floor(bw * 0.27)
+            local tw = math.floor(bw * (feed.foryou and 0.46 or 0.27))
+            local p = posts[(page - 1) * CARDS + i]
+            if feed.foryou and p and not pic(p) then tw = 0 end -- a text post uses the whole width
             return y, ch, tw
         end
         local function paint(bb, x, y, bw)
@@ -783,8 +808,9 @@ return function(on_close)
                 local pad = 10
                 -- thumbnail box
                 local bx, by, bw2, bh2 = x + pad, cy + pad, tw, ch - 2 * pad
-                local t = p.thumb and thumbs[p.thumb]
-                if t then
+                local t = pic(p) and thumbs[pic(p)]
+                if tw == 0 then bw2 = -6
+                elseif t then
                     K.fill(bb, bx, by, bw2, bh2, K.GRAY_E)
                     local iw, ih = t:getWidth(), t:getHeight()
                     bb:blitFrom(t, bx + math.floor((bw2 - iw) / 2), by + math.floor((bh2 - ih) / 2), 0, 0, iw, ih)
@@ -793,7 +819,7 @@ return function(on_close)
                     local glyph = p.is_self and "¶" or (p.media and "▣" or "↗")
                     K.drawText(bb, glyph, 54, bx, by, bw2, bh2, K.GRAY, true)
                 end
-                if p.media then
+                if p.media and tw > 0 then
                     local badge = p.media == "video" and "▶" or (p.media == "gallery" and "▣▣" or "▣")
                     local s = 46
                     K.rrect(bb, bx + 6, by + bh2 - s - 6, s + (p.media == "gallery" and 22 or 0), s, K.BLACK, 8)
@@ -802,15 +828,26 @@ return function(on_close)
                 -- text
                 local tx = bx + bw2 + 16
                 local twid = x + bw - tx - pad
-                local fpx = math.floor(ch * 0.135)
-                local lines = wrapLines((p.stickied and "★ " or "") .. (p.nsfw and "[nsfw] " or "") .. p.title, fpx, twid, 3, true)
+                local fpx = math.floor(ch * (feed.foryou and 0.092 or 0.135))
+                local lines = wrapLines((p.stickied and "★ " or "") .. (p.nsfw and "[nsfw] " or "") .. p.title, fpx, twid, feed.foryou and (tw == 0 and 3 or 6) or 3, true)
                 local ly = by
                 for _, ln in ipairs(lines) do K.drawTextL(bb, ln, fpx, tx, ly, K.BLACK, true); ly = ly + math.floor(fpx * 1.28) end
                 local meta = (feed.sub and "" or ("r/" .. (p.sub or "?") .. " · ")) .. ago(p.time) ..
                     ((p.domain and not p.is_self and not p.domain:find("reddit") and not p.domain:find("redd%.it")) and (" · " .. p.domain) or "")
                 local mpx = math.floor(fpx * 0.82)
+                if feed.foryou and p.excerpt then
+                    local epx = math.floor(fpx * 0.86)
+                    local room = by + bh2 - math.floor(mpx * 2.9) - ly - 8
+                    local nl = math.floor(room / math.floor(epx * 1.3))
+                    if nl > 0 then
+                        ly = ly + 8
+                        for _, ln in ipairs(wrapLines(p.excerpt, epx, twid, nl)) do
+                            K.drawTextL(bb, ln, epx, tx, ly, K.DARK); ly = ly + math.floor(epx * 1.3)
+                        end
+                    end
+                end
                 K.drawTextL(bb, meta, mpx, tx, by + bh2 - math.floor(mpx * 2.6), K.DARK)
-                K.drawTextL(bb, string.format("%s %s   ◆ %s comments", p.likes == 1 and "▲" or (p.likes == -1 and "▼" or "△"), num(p.score), num(p.comments)),
+                K.drawTextL(bb, string.format("%s %s   ◆ %s comments", p.likes == 1 and "▲" or (p.likes == -1 and "▼" or "△"), num(p.score), num(p.comments)) .. (p.touched == "more" and "   ♥" or (p.touched == "less" and "   ✕" or "")),
                     mpx, tx, by + bh2 - math.floor(mpx * 1.3), K.C.orange, true)
                 if i < CARDS then K.fill(bb, x + pad, cy + ch - 1, bw - 2 * pad, 2, K.LIGHT) end
             end
@@ -822,32 +859,114 @@ return function(on_close)
             local p = posts[(page - 1) * CARDS + i]
             if not p then return end
             local _, _, tw = cardGeom(i, bw)
-            return p, px < tw + 20
+            return p, tw > 0 and px < tw + 20
         end
+        -- pictures of this page and the next, fetched in the background; older ones are freed
         local function fetchThumbs()
-            -- visible page only; small (~140 px) previews, so this is quick
-            local todo = {}
-            for i = 1, CARDS do
-                local p = posts[(page - 1) * CARDS + i]
-                if p and p.thumb and thumbs[p.thumb] == nil then todo[#todo + 1] = p.thumb end
+            if not view then return end
+            local want, todo = {}, {}
+            for i = (page - 2) * CARDS + 1, (page + 1) * CARDS do
+                local p = posts[i]
+                local u = p and pic(p)
+                if u then
+                    want[u] = true
+                    if i > (page - 1) * CARDS and thumbs[u] == nil then todo[#todo + 1] = u end
+                end
             end
-            if #todo == 0 or not view then return end
-            local _, ch, tw = cardGeom(1, W)
-            for _, u in ipairs(todo) do
-                local b = N.image(u)
-                local bb = b and decode(b, tw, ch - 20, true)
-                thumbs[u] = bb or false
+            for u, bb in pairs(thumbs) do
+                if not want[u] then if bb then pcall(bb.free, bb) end; thumbs[u] = nil end
             end
-            if view then UIManager:setDirty(v, "ui") end
+            if cancel_pics then cancel_pics(); cancel_pics = nil end
+            if #todo == 0 then return end
+            -- one job per picture, in reading order, so the visible page fills first
+            local fy = feed.foryou
+            local ch = math.floor(bh / CARDS)
+            local tw = math.floor(W * (fy and 0.46 or 0.27))
+            local function nextPic(k)
+                local u = todo[k]
+                if not u then cancel_pics = nil; return end
+                cancel_pics = N.background(function() return (N.image(u)) end, function(b)
+                    if not view or feed.foryou ~= fy then return end
+                    thumbs[u] = b and decode(b, tw, ch - 20, true) or false
+                    local visible = false
+                    for i = (page - 1) * CARDS + 1, page * CARDS do
+                        if posts[i] and pic(posts[i]) == u then visible = true end
+                    end
+                    if visible and thumbs[u] then UIManager:setDirty(v, "ui") end
+                    nextPic(k + 1)
+                end)
+            end
+            nextPic(1)
         end
+        local turns = 0
         local function refresh(full)
-            K.setBtn(buttons:getButtonById("pg"), string.format("%d / %d%s", page, pages(), after and "+" or ""))
+            K.setBtn(buttons:getButtonById("pg"), feed.foryou and tostring(page)
+                or string.format("%d / %d%s", page, pages(), after and "+" or ""))
             UIManager:setDirty(v, full and "full" or "ui")
-            UIManager:scheduleIn(0.3, fetchThumbs)
+            UIManager:scheduleIn(0.1, fetchThumbs)
+        end
+        -- For You: keep this page and the next one picked, and the pool filled
+        local function fySaved()
+            fyst:saveSetting("state", FY:state()); fyst:flush()
+            local list = {}
+            for i, p in ipairs(posts) do if not p.was_shown and i > (page - 1) * CARDS then list[#list + 1] = p end end
+            for _, p in ipairs(FY.pool) do if #list < 60 then list[#list + 1] = p end end
+            local okj, js = pcall(require("rapidjson").encode, { time = os.time(), posts = list })
+            local f = okj and io.open(dir .. "/pool.json", "w")
+            if f then f:write(js); f:close() end
+        end
+        local function fyMore()
+            if cancel_more or #FY.pool >= 30 or FY.dry >= 6 then return end
+            local path, stream = FY:nextPath(N.user ~= nil)
+            cancel_more = N.background(function()
+                local html, err = N.page(path)
+                if not html then return require("rapidjson").encode({ error = tostring(err) }) end
+                local Lst = P.listing(html)
+                return require("rapidjson").encode({ posts = Lst.posts, after = Lst.after })
+            end, function(data)
+                cancel_more = nil
+                if not view or not feed.foryou then return end
+                local okj, r = pcall(require("rapidjson").decode, data or "")
+                if okj and type(r) == "table" and r.posts then
+                    FY:add(r.posts, r.after, stream)
+                    v:fyFill()
+                    if fy_wait and #posts > page * CARDS then fy_wait = false; v:fyNext()
+                    elseif FY.dry < 6 then UIManager:scheduleIn(3, function() if view and feed.foryou then fyMore() end end) end
+                    if fy_wait and FY.dry >= 6 then fy_wait = false; info("You're all caught up. New posts keep coming: try again in a bit.", 4) end
+                else
+                    if fy_wait then fy_wait = false; info("Couldn't load more posts" .. (okj and type(r) == "table" and r.error and (": " .. r.error) or "") .. ".\nTap Next to try again.", 4) end
+                end
+            end)
+        end
+        function v:fyFill()
+            while #posts < (page + 1) * CARDS do
+                local p = FY:pick()
+                if not p then break end
+                posts[#posts + 1] = p
+            end
+            fyMore()
+        end
+        local function fyShown()
+            for i = (page - 1) * CARDS + 1, page * CARDS do if posts[i] then FY:shown(posts[i]) end end
+        end
+        function v:fyNext()
+            for i = (page - 1) * CARDS + 1, page * CARDS do if posts[i] then FY:signal(posts[i], "skip") end end
+            page = page + 1
+            self:fyFill(); fyShown()
+            turns = turns + 1
+            refresh(turns % 8 == 0)
+            if turns % 4 == 0 then fySaved() end
         end
         local function go(d)
             local np = page + d
             if np < 1 then return end
+            if feed.foryou and d > 0 then
+                if posts[page * CARDS + 1] then return v:fyNext() end
+                if FY.dry >= 6 then FY.dry = 0 end
+                fy_wait = true
+                info("Finding more posts…", 2)
+                return require("ui/network/manager"):runWhenOnline(fyMore)
+            end
             if np > pages() then
                 if after then showFeed(after, total) end
                 return
@@ -867,7 +986,8 @@ return function(on_close)
             function(_, px, py)
                 local p, onThumb = hitPost(px, py, W)
                 if not p then return end
-                if onThumb and p.media then openMedia(p) else openThread(p.permalink) end
+                if onThumb and p.media then FY:signal(p, "media"); openMedia(p)
+                else FY:signal(p, "open"); openThread(p.permalink) end
             end,
             function(_, px, py) local p = hitPost(px, py, W) if p then postActions(p) end end)
         v[1] = FrameContainer:new{ width = W, height = H, padding = 0, margin = 0, bordersize = 0,
@@ -879,10 +999,22 @@ return function(on_close)
         end
         function v:setListing(t, Lst, cnt)
             tb:setTitle(t)
+            if cancel_pics then cancel_pics(); cancel_pics = nil end
+            freeThumbs()
+            CARDS = feed.foryou and 3 or 5
+            fy_wait = false
+            if feed.foryou then
+                posts, after, total, page = {}, nil, 0, 1
+                self:fyFill(); fyShown(); refresh(true); fySaved()
+                return
+            end
             posts, after, total, page = Lst.posts, Lst.after, cnt + #Lst.posts, 1
             refresh(true)
         end
         function v:close()
+            if feed.foryou then fySaved() else fyst:saveSetting("state", FY:state()); fyst:flush() end
+            if cancel_pics then cancel_pics(); cancel_pics = nil end
+            if cancel_more then cancel_more(); cancel_more = nil end
             UIManager:close(self, "full")
             view = nil
             freeThumbs()
@@ -891,12 +1023,47 @@ return function(on_close)
         end
         function v:onClose() self:close() return true end
         UIManager:show(v, "full")
+        view = v
         v:setListing(title, L, count)
         return v
     end
 
     local good_feed = { sub = nil, sort = "hot" } -- last feed that loaded (kept when a new one fails)
+    local function showForYou()
+        local function open()
+            st:saveSetting("feed", feed); st:flush()
+            local title = feedTitle() .. (N.mail and "  ✉" or "")
+            if view then view:setListing(title, {}, 0) else makeFeedView(title, {}, 0) end
+        end
+        FY.dry = 0
+        -- posts left over from last time: start at once, newer ones load behind it
+        if #FY.pool == 0 then
+            local f = io.open(dir .. "/pool.json", "r")
+            local js = f and f:read("*a")
+            if f then f:close() end
+            local okj, r = pcall(require("rapidjson").decode, js or "")
+            if okj and type(r) == "table" and type(r.posts) == "table" and os.time() - (tonumber(r.time) or 0) < 6 * 3600 then
+                FY:add(r.posts)
+            end
+        end
+        if #FY.pool >= 6 then return require("ui/network/manager"):runWhenOnline(open) end
+        local path, stream = FY:nextPath(N.user ~= nil or N.hasCookie())
+        K.work("Finding posts for you…", function()
+            local html, err = N.page(path)
+            if not html then return nil, err end
+            local s = P.subs(html)
+            if N.user and #s > 0 then subs = s; st:saveSetting("subs", subs) end
+            return P.listing(html)
+        end, function(L, err)
+            if L ~= nil then FY:add(L.posts, L.after, stream) end
+            if #FY.pool > 0 or (L ~= nil and view) then return open() end
+            feed.foryou = nil
+            if L == nil then info("For You: " .. tostring(err or "Failed"), 5) end
+            if view == nil then showFeed(); feed.foryou = true; st:saveSetting("feed", feed); feed.foryou = nil end
+        end)
+    end
     function showFeed(after, count)
+        if feed.foryou then return showForYou() end
         K.work("Loading " .. feedTitle() .. "…", function()
             local html, err = N.page(feedPath(after, count))
             if not html then return nil, err end
@@ -932,7 +1099,7 @@ return function(on_close)
             end
         end)
     end
-    _G.KT_OR_GOTO = function(sub) feed.sub = sub; showFeed() end
+    _G.KT_OR_GOTO = function(sub) feed.sub = sub; feed.foryou = nil; showFeed() end
 
     -- testing: KTOR_VIDEO=<stream url> opens the video player over the app at start (desktop harness)
     local test_video = os.getenv("KTOR_VIDEO")

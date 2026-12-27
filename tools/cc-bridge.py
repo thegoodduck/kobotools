@@ -27,6 +27,7 @@ import json
 import os
 import re
 import secrets
+import select
 import shlex
 import shutil
 import socket
@@ -44,7 +45,11 @@ ALLOWED_KEYS = {
     "Enter", "Escape", "Up", "Down", "Left", "Right", "Tab", "BTab", "Space", "BSpace",
     "PageUp", "PageDown", "Home", "End", "C-c", "C-d", "C-o", "C-r", "C-t", "C-l", "C-u",
     "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "y", "n", "!", "/", "#", "?",
+    "C-w", "C-a", "C-e", "C-k", "C-g", "C-b", "C-f", "C-p", "C-n", "C-v", "C-z", "M-Enter", "S-Enter",
+    "WheelUp", "WheelDown",  # mouse wheel (SGR) for fullscreen apps such as Claude Code's TUI
 }
+WHEEL_NOTCHES = 5
+
 # no bypassPermissions from the Kobo: a leaked token must not start fully unattended sessions
 MODES = {"default", "acceptEdits", "plan", "auto"}
 ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(\x07|\x1b\\)|\x1b[()][A-Z0-9]")
@@ -234,6 +239,323 @@ def send_keys(pid_str, keys):
         time.sleep(0.05)
 
 
+# ------------------------------------------------------------------ terminal grid (colour, for the Kobo terminal view)
+import unicodedata
+SGR = re.compile(r"\x1b\[([0-9;:]*)m")
+OTHER_ESC = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-ln-~]|\x1b\][^\x07]*(\x07|\x1b\\)|\x1b[()][A-Z0-9]")
+_BASE16 = ["000000", "cd3131", "0dbc79", "e5e510", "2472c8", "bc3fbc", "11a8cd", "e5e5e5",
+           "666666", "f14c4c", "23d18b", "f5f543", "3b8eea", "d670d6", "29b8db", "ffffff"]
+
+
+def _c256(n):
+    if n < 16:
+        return _BASE16[n]
+    if n < 232:
+        n -= 16
+        v = [0, 95, 135, 175, 215, 255]
+        return "%02x%02x%02x" % (v[n // 36], v[(n // 6) % 6], v[n % 6])
+    g = 8 + (n - 232) * 10
+    return "%02x%02x%02x" % (g, g, g)
+
+
+def _sgr(params, a):
+    ps = [int(x) if x.isdigit() else 0 for x in re.split(r"[;:]", params)] if params else [0]
+    i = 0
+    while i < len(ps):
+        p = ps[i]
+        if p == 0:
+            a.update(fg=None, bg=None, b=0, r=0, d=0)
+        elif p == 1:
+            a["b"] = 1
+        elif p == 2:
+            a["d"] = 1
+        elif p == 22:
+            a["b"] = a["d"] = 0
+        elif p == 7:
+            a["r"] = 1
+        elif p == 27:
+            a["r"] = 0
+        elif 30 <= p <= 37:
+            a["fg"] = _BASE16[p - 30]
+        elif 90 <= p <= 97:
+            a["fg"] = _BASE16[p - 82]
+        elif 40 <= p <= 47:
+            a["bg"] = _BASE16[p - 40]
+        elif 100 <= p <= 107:
+            a["bg"] = _BASE16[p - 92]
+        elif p == 39:
+            a["fg"] = None
+        elif p == 49:
+            a["bg"] = None
+        elif p in (38, 48) and i + 1 < len(ps):
+            key = "fg" if p == 38 else "bg"
+            if ps[i + 1] == 5 and i + 2 < len(ps):
+                a[key] = _c256(ps[i + 2] & 255)
+                i += 2
+            elif ps[i + 1] == 2 and i + 4 < len(ps):
+                a[key] = "%02x%02x%02x" % tuple(min(255, x) for x in ps[i + 2:i + 5])
+                i += 4
+        i += 1
+
+
+def _cw(ch):
+    if unicodedata.combining(ch):
+        return 0
+    return 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+
+
+def _parse_row(line):
+    """one captured line -> list of cells (ch, width, attrkey) and the attr table"""
+    cells = []
+    a = {"fg": None, "bg": None, "b": 0, "r": 0, "d": 0}
+    pos = 0
+    line = OTHER_ESC.sub("", line)
+    for m in list(SGR.finditer(line)) + [None]:
+        end = m.start() if m else len(line)
+        key = (a["fg"], a["bg"], a["b"], a["r"], a["d"])
+        for ch in line[pos:end]:
+            if ch < " ":
+                continue
+            w = _cw(ch)
+            if w == 0 and cells:
+                c = cells[-1]
+                cells[-1] = (c[0] + ch, c[1], c[2])
+                continue
+            cells.append((ch, w, key))
+        if m:
+            _sgr(m.group(1), a)
+            pos = m.end()
+    return cells
+
+
+DECOR = set("─━═│┃║╭╮╯╰┌┐└┘├┤┬┴┼ ▔▁")
+
+
+def _wrap(cells, cols):
+    # drop trailing blanks with no background
+    while cells and cells[-1][0] == " " and cells[-1][2][1] is None and not cells[-1][2][3]:
+        cells.pop()
+    width = sum(c[1] for c in cells)
+    if width <= cols:
+        return [cells]
+    # a too-wide line whose overflow is only box drawing (rules, frames) is cut, not wrapped
+    acc, cut = 0, None
+    for i, c in enumerate(cells):
+        if acc + c[1] > cols:
+            cut = i
+            break
+        acc += c[1]
+    if cut is not None and all(c[0] in DECOR for c in cells[cut:]):
+        return [cells[:cut]]
+    out, cur, acc = [], [], 0
+    for c in cells:
+        if acc + c[1] > cols:
+            out.append(cur)
+            cur, acc = [], 0
+        cur.append(c)
+        acc += c[1]
+    out.append(cur)
+    return out
+
+
+def _runs(cells):
+    """cells -> [[col, text, fg, bg, flags]]; flags: 1 bold, 2 reverse, 4 dim; wide chars get their own run"""
+    runs, col = [], 0
+    for ch, w, k in cells:
+        fl = (1 if k[2] else 0) | (2 if k[3] else 0) | (4 if k[4] else 0)
+        last = runs[-1] if runs else None
+        if last and w == 1 and last[5] == 1 and last[2] == k[0] and last[3] == k[1] and last[4] == fl \
+                and last[0] + len(last[1]) == col:
+            last[1] += ch
+        else:
+            runs.append([col, ch, k[0], k[1], fl, w])
+        col += w
+    return [r[:5] for r in runs]
+
+
+def grid(pid_str, cols=80, back=0, since=""):
+    sock, pane = resolve(pid_str)
+    cols = max(20, min(int(cols), 300))
+    back = max(0, int(back))
+    info = tmux(sock, "display-message", "-p", "-t", pane,
+                "#{cursor_x} #{cursor_y} #{pane_width} #{pane_height} #{cursor_flag} #{history_size} #{alternate_on}").split()
+    cx, cy, pw, ph, cflag, hist, alt = [int(x) for x in info[:7]]
+    back = min(back, hist)
+    out = tmux(sock, "capture-pane", "-p", "-e", "-N", "-t", pane, "-S", str(-back), "-E", str(ph - 1 - back))
+    lines = out.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    rows, cur = [], None
+    for y, line in enumerate(lines):
+        parts = _wrap(_parse_row(line), cols)
+        if back == 0 and y == cy and cflag:
+            acc = 0
+            for j, part in enumerate(parts):
+                w = sum(c[1] for c in part)
+                if cx < acc + w or j == len(parts) - 1:
+                    cur = [len(rows) + j, min(cx - acc, cols - 1)]
+                    break
+                acc += w
+        for part in parts:
+            rows.append(_runs(part))
+    # trailing empty rows (below the prompt) are not shown
+    while rows and not rows[-1] and (cur is None or cur[0] < len(rows) - 1):
+        rows.pop()
+    plain = "\n".join("".join(r[1] for r in row) for row in rows)
+    rh = [hashlib.md5(json.dumps(r).encode()).hexdigest()[:10] for r in rows]
+    h = hashlib.md5(("|".join(rh) + repr(cur) + str(back)).encode()).hexdigest()[:12]
+    res = {"id": pid_str, "hash": h, "hist": hist, "alt": alt == 1, "back": back, "pw": pw, "ph": ph,
+           "state": screen_state(plain), "time": time.time()}
+    if since and since == h:
+        res["same"] = True
+        return res
+    res.update(rows=rows, rh=rh, cur=cur)
+    return res
+
+
+def send_input(pid_str, seq):
+    """seq: [{"t": literal text} | {"k": key name}] typed in order"""
+    sock, pane = resolve(pid_str)
+    if not isinstance(seq, list) or len(seq) > 400:
+        raise ValueError("bad input")
+    for it in seq:
+        if "k" in it and it["k"] not in ALLOWED_KEYS:
+            raise ValueError("key not allowed: %r" % (it["k"],))
+        if "t" in it and (not isinstance(it["t"], str) or len(it["t"]) > 5000):
+            raise ValueError("bad text")
+    for it in seq:
+        if it.get("t"):
+            tmux(sock, "send-keys", "-t", pane, "-l", it["t"])
+        elif it.get("k") in ("WheelUp", "WheelDown"):
+            # tmux has no wheel key: type the SGR mouse report the app asked for (mouse tracking on)
+            pw, ph, mouse, sgr = [int(x or 0) for x in tmux(sock, "display", "-p", "-t", pane,
+                "#{pane_width},#{pane_height},#{mouse_any_flag},#{mouse_sgr_flag}").strip().split(",")]
+            if not (mouse and sgr):  # the app doesn't listen to the mouse: the report would be typed as text
+                tmux(sock, "send-keys", "-t", pane, "PageUp" if it["k"] == "WheelUp" else "PageDown")
+                continue
+            btn = 64 if it["k"] == "WheelUp" else 65
+            n = max(1, min(30, int(it.get("n") or WHEEL_NOTCHES)))
+            ev = "\x1b[<%d;%d;%dM" % (btn, max(1, pw // 2), max(1, ph // 2))
+            tmux(sock, "send-keys", "-t", pane, "-l", ev * n)
+        elif it.get("k"):
+            tmux(sock, "send-keys", "-t", pane, it["k"])
+
+
+# ------------------------------------------------------------------ live view
+# While the Kobo watches a session its tmux window takes the size of the Kobo's screen (so the app
+# fills it and nothing wraps); the old size comes back shortly after the Kobo leaves.
+VIEW_LOCK = threading.Lock()
+VIEWS = {}  # (sock, window id) -> {"n": open streams, "orig": (w, h, window-size option), "timer": Timer | None}
+VIEW_LINGER = 6.0      # s: a reconnect within this time keeps the size (no resize flicker)
+STREAM_POLL = 0.1      # s between looks at the pane
+STREAM_MIN_GAP = 0.3   # s between two frames: about what the e-ink screen can follow
+STREAM_PING = 8.0      # s: an empty line, so both ends notice a dead connection
+
+
+def view_open(sock, pane, cols, rows):
+    """-> key for view_close, or None when the window can't be resized (split into several panes)"""
+    win, n, w, h = tmux(sock, "display-message", "-p", "-t", pane,
+                        "#{window_id} #{window_panes} #{window_width} #{window_height}").split()
+    if n != "1":
+        return None
+    key = (sock, win)
+    with VIEW_LOCK:
+        v = VIEWS.get(key)
+        if v is None:
+            opt = tmux(sock, "show-options", "-wqv", "-t", win, "window-size").strip()
+            v = VIEWS[key] = {"n": 0, "orig": (w, h, opt), "timer": None}
+        if v["timer"]:
+            v["timer"].cancel()
+            v["timer"] = None
+        v["n"] += 1
+        try:
+            if (int(w), int(h)) != (cols, rows):
+                tmux(sock, "resize-window", "-t", win, "-x", str(cols), "-y", str(rows))
+        except (RuntimeError, subprocess.SubprocessError):
+            pass
+    return key
+
+
+def _view_restore(key):  # VIEW_LOCK held
+    v = VIEWS.pop(key, None)
+    if not v:
+        return
+    sock, win = key
+    w, h, opt = v["orig"]
+    try:
+        tmux(sock, "resize-window", "-t", win, "-x", w, "-y", h)
+        # resize-window pins the size ("manual"): undo that, so a terminal tab showing it fits again
+        if opt:
+            tmux(sock, "set-option", "-w", "-t", win, "window-size", opt)
+        else:
+            tmux(sock, "set-option", "-wu", "-t", win, "window-size")
+    except (RuntimeError, subprocess.SubprocessError):
+        pass  # the session ended
+
+
+def view_close(key):
+    if key is None:
+        return
+
+    def later():
+        with VIEW_LOCK:
+            v = VIEWS.get(key)
+            if v and v["n"] <= 0 and v["timer"] is me:
+                _view_restore(key)
+    with VIEW_LOCK:
+        v = VIEWS.get(key)
+        if not v:
+            return
+        v["n"] -= 1
+        if v["n"] <= 0:
+            me = v["timer"] = threading.Timer(VIEW_LINGER, later)
+            me.daemon = True
+            me.start()
+
+
+def views_restore_all():
+    with VIEW_LOCK:
+        for key in list(VIEWS):
+            _view_restore(key)
+
+
+def stream(conn, write, pid_str, cols, rows, back):
+    """Push the pane to the Kobo as it changes: one JSON object per line, an empty line as a ping.
+    Same fields as grid(), but a row the Kobo already has (same hash in the previous frame) is 0."""
+    sock, pane = resolve(pid_str)
+    cols, rows, back = max(20, min(int(cols), 300)), max(8, min(int(rows), 200)), max(0, int(back))
+    key = view_open(sock, pane, cols, rows)
+    try:
+        if key:
+            time.sleep(0.15)  # let the app redraw at the new size
+        last, state, have, hist0, sent = "", None, set(), None, time.time()
+        while True:
+            g = grid(pid_str, cols, back, last)
+            if hist0 is not None and back > 0 and g["hist"] > hist0:
+                # scrolled back: stay on the same lines while new output pushes them up
+                back += g["hist"] - hist0
+                hist0 = g["hist"]
+                continue
+            hist0 = g["hist"]
+            now = time.time()
+            wait = STREAM_POLL
+            if not g.get("same") or g["state"] != state:
+                last, state = g["hash"], g["state"]
+                if not g.get("same"):
+                    g["rows"] = [0 if h in have else r for r, h in zip(g["rows"], g["rh"])]
+                    have = set(g["rh"])
+                write(json.dumps(g, separators=(",", ":")).encode("utf-8") + b"\n")
+                sent, wait = now, STREAM_MIN_GAP
+            elif now - sent > STREAM_PING:
+                write(b"\n")
+                sent = now
+            # the Kobo never sends anything here: readable means it hung up
+            if select.select([conn], [], [], wait)[0]:
+                return
+    finally:
+        view_close(key)
+
+
 # ------------------------------------------------------------------ projects / transcripts
 def projects(limit=40):
     """Recent Claude Code project folders (from ~/.claude/projects/*/*.jsonl 'cwd' fields)."""
@@ -283,7 +605,8 @@ def new_session(cwd, prompt="", mode="default", resume=False):
         cmd += ["--", prompt]
     name = "kobo-%s-%d" % (re.sub(r"[^A-Za-z0-9_-]", "", os.path.basename(cwd))[:20] or "cc", int(time.time()) % 100000)
     # 80 columns: readable on the Kobo without horizontal wrapping
-    subprocess.run(["tmux", "-L", OWN_SOCKET, "new-session", "-d", "-s", name, "-x", "80", "-y", "60",
+    own_server_conf()
+    subprocess.run(TMUX_SPAWN + ["tmux", "-L", OWN_SOCKET, "-f", TMUX_CONF, "new-session", "-d", "-s", name, "-x", "80", "-y", "60",
                     "-c", cwd, " ".join(shlex.quote(c) for c in cmd) +
                     "; echo; echo '[claude exited - press Enter to close]'; read _"],
                    check=True, capture_output=True, timeout=10)
@@ -297,6 +620,111 @@ def kill_session(pid_str):
     if os.path.basename(sock) != OWN_SOCKET:
         raise ValueError("only sessions started from the Kobo can be closed here")
     tmux(sock, "kill-pane", "-t", pane)
+
+
+# ------------------------------------------------------------------ sessions outside tmux
+# A Claude Code started in a plain terminal tab can't be read or typed into from here. It can be taken
+# over: stop it, then resume the same conversation (claude --resume <id>) in a tmux pane we control.
+# Start our tmux server in its own systemd scope: otherwise it lives in cc-bridge.service's
+# cgroup and restarting the bridge kills every Kobo-driven Claude session with it.
+TMUX_SPAWN = (["systemd-run", "--user", "--scope", "--quiet", "--collect", "--slice", "app-kobo_tmux.slice"]
+              if shutil.which("systemd-run") else [])
+TMUX_CONF = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cc-tmux.conf")
+SESSIONS = os.path.expanduser("~/.claude/sessions")
+
+
+def _ppid(pid):
+    with open("/proc/%d/stat" % pid) as f:
+        return int(f.read().rsplit(")", 1)[1].split()[1])
+
+
+def _under_tmux(pid):
+    for _ in range(40):
+        try:
+            pid = _ppid(pid)
+            with open("/proc/%d/comm" % pid) as f:
+                if f.read().startswith("tmux"):
+                    return True
+        except (OSError, ValueError, IndexError):
+            return False
+        if pid <= 1:
+            return False
+    return False
+
+
+def loose_sessions():
+    """Interactive Claude Code processes in a terminal tab, not in tmux."""
+    out = []
+    for d in os.listdir("/proc"):
+        if not d.isdigit():
+            continue
+        pid = int(d)
+        try:
+            with open("/proc/%d/comm" % pid) as f:
+                if f.read().strip() != "claude":
+                    continue
+            if os.stat("/proc/%d" % pid).st_uid != os.getuid():
+                continue
+            tty = os.readlink("/proc/%d/fd/0" % pid)
+        except OSError:
+            continue
+        if not tty.startswith("/dev/pts/") or _under_tmux(pid):
+            continue
+        try:
+            with open(os.path.join(SESSIONS, "%d.json" % pid)) as f:
+                info = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if info.get("kind") != "interactive" or not info.get("sessionId"):
+            continue
+        cwd = info.get("cwd") or ""
+        out.append({"pid": pid, "tty": tty, "cwd": cwd, "project": os.path.basename(cwd.rstrip("/")) or cwd,
+                    "name": info.get("name") or "", "status": info.get("status") or "",
+                    "activity": int((info.get("updatedAt") or 0) / 1000)})
+    out.sort(key=lambda p: -p["activity"])
+    return out
+
+
+def own_server_conf():
+    """-f only counts when the server starts; re-source so a running server gets the colours too."""
+    subprocess.run(TMUX_SPAWN + ["tmux", "-L", OWN_SOCKET, "-f", TMUX_CONF, "start-server", ";", "source-file", TMUX_CONF],
+                   capture_output=True, timeout=5)
+
+
+def takeover(pid):
+    """Stop a terminal-tab session and resume it in tmux (-L kobo). -> {"id", "session"}"""
+    pid = int(pid)
+    s = [x for x in loose_sessions() if x["pid"] == pid]
+    if not s:
+        raise ValueError("that session isn't running outside tmux any more")
+    s = s[0]
+    with open(os.path.join(SESSIONS, "%d.json" % pid)) as f:
+        sid = json.load(f)["sessionId"]
+    if not re.fullmatch(r"[0-9a-fA-F-]{8,64}", sid):
+        raise ValueError("odd session id")
+    os.kill(pid, 15)
+    for _ in range(60):
+        time.sleep(0.1)
+        if not os.path.exists("/proc/%d" % pid):
+            break
+    else:
+        raise RuntimeError("Claude in that tab didn't stop (still busy?). Try again in a moment.")
+    exe = shutil.which("claude") or os.path.expanduser("~/.local/bin/claude")
+    name = "tab-%s-%d" % (re.sub(r"[^A-Za-z0-9_-]", "", s["project"])[:20] or "cc", pid)
+    cwd = s["cwd"] if os.path.isdir(s["cwd"]) else os.path.expanduser("~")
+    own_server_conf()
+    subprocess.run(TMUX_SPAWN + ["tmux", "-L", OWN_SOCKET, "-f", TMUX_CONF, "new-session", "-d", "-s", name, "-x", "80", "-y", "60",
+                    "-c", cwd, "%s --resume %s; echo; echo '[claude exited - press Enter to close]'; read _"
+                    % (shlex.quote(exe), sid)], check=True, capture_output=True, timeout=10)
+    try:  # leave a note in the old tab (output only)
+        with open(s["tty"], "w") as t:
+            t.write("\r\n[this Claude session moved to tmux for the Kobo. Back here: tmux -L %s attach -t %s]\r\n"
+                    % (OWN_SOCKET, name))
+    except OSError:
+        pass
+    sock = [x for x in tmux_sockets() if os.path.basename(x) == OWN_SOCKET][0]
+    pane = tmux(sock, "list-panes", "-t", name, "-F", "#{pane_id}").split()[0]
+    return {"id": "%s:%s" % (OWN_SOCKET, pane), "session": name}
 
 
 # ------------------------------------------------------------------ OTA updates for the Kobo
@@ -842,9 +1270,38 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(401, {"error": "bad token"})
         try:
             if method == "GET" and u.path == "/api/panes":
-                return self._reply(200, {"panes": list_panes(q.get("all", ["0"])[0] == "1")})
+                return self._reply(200, {"panes": list_panes(q.get("all", ["0"])[0] == "1"), "loose": loose_sessions()})
             if method == "GET" and u.path == "/api/screen":
                 return self._reply(200, capture(q.get("id", [""])[0], q.get("lines", ["300"])[0]))
+            if method == "GET" and u.path == "/api/grid":
+                return self._reply(200, grid(q.get("id", [""])[0], q.get("cols", ["80"])[0],
+                                             q.get("back", ["0"])[0], q.get("since", [""])[0]))
+            if method == "GET" and u.path == "/api/stream":
+                a = [q.get("id", [""])[0], int(q.get("cols", ["80"])[0]), int(q.get("rows", ["40"])[0]),
+                     int(q.get("back", ["0"])[0])]
+                resolve(a[0])  # (a bad id is still answered as a normal error)
+                self.connection.settimeout(15)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-ndjson")
+                self.end_headers()
+                self.close_connection = True
+                try:
+                    stream(self.connection, self.wfile.write, *a)
+                except OSError:
+                    pass  # the Kobo went away
+                except (RuntimeError, ValueError, subprocess.SubprocessError) as e:
+                    try:
+                        self.wfile.write(json.dumps({"error": str(e)}).encode("utf-8") + b"\n")
+                    except OSError:
+                        pass
+                return
+            if method == "POST" and u.path == "/api/input":
+                b = self._body()
+                send_input(b.get("id"), b.get("seq"))
+                if b.get("quiet"):  # a live stream is open: it shows the result
+                    return self._reply(200, {"ok": True})
+                time.sleep(0.12)
+                return self._reply(200, grid(b.get("id"), b.get("cols", 80), 0, ""))
             if method == "GET" and u.path == "/api/projects":
                 return self._reply(200, {"projects": projects()})
             # --- link (Kobo side)
@@ -914,6 +1371,8 @@ class Handler(BaseHTTPRequestHandler):
                 elif u.path == "/api/new":
                     return self._reply(200, new_session(b.get("cwd"), b.get("prompt", ""), b.get("mode", "default"),
                                                         bool(b.get("continue"))))
+                elif u.path == "/api/takeover":
+                    return self._reply(200, takeover(b.get("pid")))
                 elif u.path == "/api/kill":
                     kill_session(b.get("id"))
                     return self._reply(200, {"ok": True})
@@ -996,6 +1455,8 @@ def main():
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        views_restore_all()
 
 
 if __name__ == "__main__":

@@ -166,6 +166,24 @@ local function parsePost(tag, body)
     if p.flair then p.flair = U(p.flair) end
     local th = body:match('<a class="thumbnail[^>]*>%s*<img src="([^"]+)"')
     if th then p.thumb = (th:find("^//") and "https:" or "") .. U(th) end
+    -- the collapsed preview ("expando") that comes with the listing: a bigger picture and the text
+    local cached = body:match('data%-cachedhtml="([^"]*)"')
+    if cached then
+        cached = U(cached)
+        local best, bw
+        for u in cached:gmatch('https://[%w%-]*preview%.redd%.it/[^"%s<>]+') do
+            u = U(u)
+            local w = tonumber(u:match("[?&]width=(%d+)") or "") or 0
+            if w >= 200 and w <= 1200 and (not bw or w > bw) then best, bw = u, w end
+        end
+        p.big = best
+        local md = cached:match('<div class="md">(.-)</div>')
+        if md then
+            md = U((md:gsub("<[^>]+>", " "))):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+            if #md > 700 then md = md:sub(1, 700):gsub("[\128-\255]*$", "") .. "…" end
+            if md ~= "" then p.excerpt = md end
+        end
+    end
     p.likes = voteState(body)
     if p.url and p.url:find("^/") then p.url = "https://old.reddit.com" .. p.url end
     local kind = tag:match("data%-kind=['\"](%w+)")

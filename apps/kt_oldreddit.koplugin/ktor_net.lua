@@ -227,10 +227,53 @@ function N.save_(name, on) return N.post(on and "/api/save" or "/api/unsave", { 
 
 -- image bytes (any host; reddit cookies are not sent to i.redd.it/preview.redd.it)
 function N.image(url)
+    if MOCK then
+        local f = io.open(MOCK .. "/img.jpg", "rb")
+        if not f then return nil, "mock: no fixture" end
+        local b = f:read("*a"); f:close()
+        return b
+    end
     local s, code = N.http("GET", url, nil, nil, 12 * 1024 * 1024)
     if not s then N.log("image", url, code); return nil, code end
     if code ~= 200 then N.log("image", url, code, s); return nil, "HTTP " .. tostring(code) end
     return s
+end
+
+-- ---------------------------------------------------------------- background
+-- Run fn in a forked child so the UI never waits for the network. fn returns a string; cb(string or
+-- nil) runs in the app when it's there. Returns a cancel function. The child never saves settings.
+function N.background(fn, cb)
+    local ffiutil = require("ffi/util")
+    local UIManager = require("ui/uimanager")
+    local pid, fd = ffiutil.runInSubProcess(function(_, wfd)
+        N.save = function() end
+        local ok, res = pcall(fn)
+        ffiutil.writeToFD(wfd, ok and type(res) == "string" and res or "", true)
+    end, true)
+    if not pid then cb(nil); return function() end end
+    local cancelled, waited, poll = false, 0, nil
+    local function reap()
+        if not ffiutil.isSubProcessDone(pid) then UIManager:scheduleIn(2, reap) end
+    end
+    function poll()
+        waited = waited + 0.3
+        local size = ffiutil.getNonBlockingReadSize(fd)
+        local dead = (size == nil or size == 0) and ffiutil.isSubProcessDone(pid)
+        if cancelled or waited > 90 then
+            ffiutil.terminateSubProcess(pid)
+            ffiutil.readAllFromFD(fd)
+            reap()
+            if not cancelled then cb(nil) end
+        elseif dead or (size and size > 0) then
+            local data = ffiutil.readAllFromFD(fd) -- (the child writes everything at once, then exits)
+            if not dead then reap() end
+            cb(data ~= "" and data or nil)
+        else
+            UIManager:scheduleIn(0.3, poll)
+        end
+    end
+    UIManager:scheduleIn(0.3, poll)
+    return function() cancelled = true end
 end
 
 return N
