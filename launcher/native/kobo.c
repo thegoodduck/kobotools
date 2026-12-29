@@ -1,7 +1,9 @@
 // Claude Apps launcher, Kobo side: draws the UI with FBInk and reads the touch panel via evdev.
 // Usage: kt-home <apps.txt> <koreader plugins dir> <regular.ttf> <bold.ttf> [state file]
 // Prints the chosen app's name and exits 0; exits 1 on Exit, the power button or idle timeout.
-// Expects Nickel to be stopped already (claude-apps.sh does that).
+// Expects Nickel to be stopped already (claude-apps-kbmenu.sh does that).
+// Files next to apps.txt: recent.txt, opened.txt, favorites.txt (pinned apps), home.conf (settings),
+// usage.txt (how often each app was opened).
 #include "fbink.h"
 #include "ui.h"
 #include <dirent.h>
@@ -13,16 +15,18 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <time.h>
 #include <unistd.h>
 
-#define IDLE_MS (10 * 60 * 1000) // back to Nickel (which handles sleep) after 10 idle minutes
 #define SWIPE_PX 160
+#define LONGPRESS_MS 650
 #define MAX_DEV 16
+#define FLASH_EVERY 8 // a flashing full refresh every so many redraws clears e-ink ghosting
 #define BIT(arr, b) ((arr[(b) / (8 * sizeof(long))] >> ((b) % (8 * sizeof(long)))) & 1)
 
-static const char *plugin_dir;
 static FILE *logf;
 
 static void lg(const char *fmt, ...)
@@ -36,12 +40,181 @@ static void lg(const char *fmt, ...)
     fflush(logf);
 }
 
+static long long now_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+// --- installed apps: one listing of the plugins folder instead of a stat() per app ----------------
+
+static char (*installed)[48];
+static int ninstalled;
+
+static int cmp_name(const void *a, const void *b) { return strcmp(a, b); }
+
+static void scan_plugins(const char *dir)
+{
+    installed = calloc(2048, sizeof *installed);
+    DIR *d = installed ? opendir(dir) : NULL;
+    if (!d) return;
+    struct dirent *e;
+    while ((e = readdir(d)) && ninstalled < 2048) {
+        const char *n = e->d_name;
+        size_t l = strlen(n);
+        if (strncmp(n, "kt_", 3) || l < 13 || strcmp(n + l - 9, ".koplugin") || l - 12 >= 48) continue;
+        snprintf(installed[ninstalled++], 48, "%.*s", (int)(l - 12), n + 3);
+    }
+    closedir(d);
+    qsort(installed, ninstalled, sizeof *installed, cmp_name);
+}
+
 static int keep(const char *name)
 {
+    char key[48];
+    snprintf(key, sizeof key, "%s", name);
+    return bsearch(key, installed, ninstalled, sizeof *installed, cmp_name) != NULL;
+}
+
+// --- device status (/sys and /proc) ---------------------------------------------------------------
+
+static int read_line(const char *path, char *buf, int n)
+{
+    FILE *f = fopen(path, "r");
+    if (!f) return -1;
+    int ok = fgets(buf, n, f) != NULL;
+    fclose(f);
+    if (!ok) return -1;
+    buf[strcspn(buf, "\r\n")] = 0;
+    return 0;
+}
+
+static int read_int(const char *path, int def)
+{
+    char b[64];
+    return read_line(path, b, sizeof b) ? def : atoi(b);
+}
+
+static char bat_dir[256], light_dir[256];
+static unsigned long long cpu_busy0, cpu_total0;
+
+static void find_paths(void)
+{
+    char p[512], b[64];
+    DIR *d = opendir("/sys/class/power_supply");
+    struct dirent *e;
+    while (d && (e = readdir(d))) {
+        if (e->d_name[0] == '.') continue;
+        snprintf(p, sizeof p, "/sys/class/power_supply/%s/type", e->d_name);
+        if (read_line(p, b, sizeof b) == 0 && !strcmp(b, "Battery")) {
+            snprintf(bat_dir, sizeof bat_dir, "/sys/class/power_supply/%.200s", e->d_name);
+            break;
+        }
+    }
+    if (d) closedir(d);
+    // front light: the first backlight with a max_brightness (white light; warmth mixers have "color")
+    d = opendir("/sys/class/backlight");
+    while (d && (e = readdir(d))) {
+        if (e->d_name[0] == '.') continue;
+        snprintf(p, sizeof p, "/sys/class/backlight/%s/max_brightness", e->d_name);
+        if (read_int(p, 0) > 0) {
+            snprintf(light_dir, sizeof light_dir, "/sys/class/backlight/%.200s", e->d_name);
+            break;
+        }
+    }
+    if (d) closedir(d);
+    lg("battery %s, light %s", bat_dir[0] ? bat_dir : "-", light_dir[0] ? light_dir : "-");
+}
+
+static void cpu_sample(unsigned long long *busy, unsigned long long *total)
+{
+    unsigned long long v[8] = {0};
+    FILE *f = fopen("/proc/stat", "r");
+    *busy = *total = 0;
+    if (!f) return;
+    if (fscanf(f, "cpu %llu %llu %llu %llu %llu %llu %llu %llu", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]) >= 4) {
+        for (int i = 0; i < 8; i++) *total += v[i];
+        *busy = *total - v[3] - v[4]; // minus idle and iowait
+    }
+    fclose(f);
+}
+
+static void read_status(Status *s)
+{
+    char p[512], b[128];
+    s->batt = -1;
+    s->charging = 0;
+    if (bat_dir[0]) {
+        snprintf(p, sizeof p, "%s/capacity", bat_dir);
+        s->batt = read_int(p, -1);
+        snprintf(p, sizeof p, "%s/status", bat_dir);
+        if (read_line(p, b, sizeof b) == 0) s->charging = !strcmp(b, "Charging");
+    }
+    s->mem_total_mb = -1;
+    FILE *f = fopen("/proc/meminfo", "r");
+    if (f) {
+        long total = 0, avail = -1, fr = 0, buf = 0, cached = 0, v;
+        char k[64];
+        while (fscanf(f, "%63s %ld kB\n", k, &v) == 2) {
+            if (!strcmp(k, "MemTotal:")) total = v;
+            else if (!strcmp(k, "MemAvailable:")) avail = v;
+            else if (!strcmp(k, "MemFree:")) fr = v;
+            else if (!strcmp(k, "Buffers:")) buf = v;
+            else if (!strcmp(k, "Cached:")) cached = v;
+        }
+        fclose(f);
+        if (avail < 0) avail = fr + buf + cached;
+        if (total > 0) { s->mem_total_mb = total / 1024; s->mem_avail_mb = avail / 1024; }
+    }
+    struct statvfs vf;
+    s->disk_total_mb = -1;
+    if (statvfs(getenv("KT_DISK") ? getenv("KT_DISK") : "/mnt/onboard", &vf) == 0 && vf.f_blocks) {
+        s->disk_total_mb = (int)((unsigned long long)vf.f_blocks * vf.f_frsize / (1024 * 1024));
+        s->disk_free_mb = (int)((unsigned long long)vf.f_bavail * vf.f_frsize / (1024 * 1024));
+    }
+    int t = read_int("/sys/class/thermal/thermal_zone0/temp", -100000);
+    s->temp_c = t == -100000 ? -1000 : (t > 1000 ? t / 1000 : t);
+    unsigned long long busy, total;
+    cpu_sample(&busy, &total);
+    s->cpu_pct = -1;
+    if (total > cpu_total0 && cpu_total0) s->cpu_pct = (int)((busy - cpu_busy0) * 100 / (total - cpu_total0));
+    cpu_busy0 = busy;
+    cpu_total0 = total;
+    s->wifi = 0;
+    if (read_line("/sys/class/net/wlan0/operstate", b, sizeof b) == 0) {
+        s->wifi = !strcmp(b, "up") || !strcmp(b, "unknown");
+        s->wifi_q = 0;
+        f = fopen("/proc/net/wireless", "r");
+        while (f && fgets(b, sizeof b, f)) {
+            float q;
+            if (sscanf(b, " wlan0: %*x %f", &q) == 1) s->wifi_q = (int)(q * 100 / 70);
+        }
+        if (f) fclose(f);
+        if (s->wifi && s->wifi_q == 0) s->wifi_q = 50; // up but no quality figure
+    }
+    s->light = -1;
+    if (light_dir[0]) {
+        snprintf(p, sizeof p, "%s/max_brightness", light_dir);
+        s->light_max = read_int(p, 0);
+        snprintf(p, sizeof p, "%s/brightness", light_dir);
+        s->light = s->light_max > 0 ? read_int(p, -1) : -1;
+    }
+    f = fopen("/proc/uptime", "r");
+    if (f) { double up; if (fscanf(f, "%lf", &up) == 1) s->uptime_s = (long)up; fclose(f); }
+    time_t now = time(NULL);
+    s->have_time = localtime_r(&now, &s->now) != NULL;
+}
+
+static void set_light(int v)
+{
+    if (!light_dir[0]) return;
     char p[512];
-    struct stat st;
-    snprintf(p, sizeof p, "%s/kt_%s.koplugin/main.lua", plugin_dir, name);
-    return stat(p, &st) == 0;
+    snprintf(p, sizeof p, "%s/brightness", light_dir);
+    FILE *f = fopen(p, "w");
+    if (!f) { lg("light: can't write %s", p); return; }
+    fprintf(f, "%d\n", v);
+    fclose(f);
 }
 
 // --- touch ---------------------------------------------------------------------------------------
@@ -135,22 +308,31 @@ static void blit(const Canvas *c, int x, int y, int w, int h, int flash)
     free(b);
 }
 
+// --- files next to apps.txt ------------------------------------------------------------------------
+
+static char base_dir[512];
+
+static void sibling(char *out, size_t n, const char *file)
+{
+    snprintf(out, n, "%s/%s", base_dir, file);
+}
+
 static void save_state(const char *path, const UI *ui)
 {
     if (!path) return;
     FILE *f = fopen(path, "w");
     if (!f) return;
-    fprintf(f, "%d %d %s\n", ui->cat, ui->page, ui->cats[ui->cat]); // the name: tabs come and go
+    fprintf(f, "%d %d %s %d\n", ui->cat, ui->page, ui->cats[ui->cat], ui->mode == MODE_APPS ? MODE_APPS : MODE_HOME);
     fclose(f);
 }
 
 static void load_state(const char *path, UI *ui)
 {
     FILE *f = path ? fopen(path, "r") : NULL;
-    int cat = 0, page = 0;
+    int cat = 0, page = 0, mode = MODE_HOME;
     char name[32] = "";
     if (f) {
-        if (fscanf(f, "%d %d %31s", &cat, &page, name) < 2) cat = page = 0;
+        if (fscanf(f, "%d %d %31s %d", &cat, &page, name, &mode) < 2) cat = page = 0;
         fclose(f);
     }
     if (name[0]) { // a tab that is gone (no game in progress any more): back to All
@@ -159,61 +341,49 @@ static void load_state(const char *path, UI *ui)
     }
     ui_set_cat(ui, cat);
     if (page >= 0 && page < ui_pages(ui)) ui->page = page;
+    ui->mode = mode == MODE_APPS ? MODE_APPS : MODE_HOME;
 }
 
-// Recently launched apps live next to apps.txt (on the user partition, survives reboots).
-static char recent_path[512];
-static char recent_names[MAX_RECENT][48];
-static int nrecent_names;
-
-static void load_recent(const char *apps_txt)
+static int load_names(const char *file, char (*names)[48], int max)
 {
-    snprintf(recent_path, sizeof recent_path, "%s", apps_txt);
-    char *slash = strrchr(recent_path, '/');
-    if (slash) snprintf(slash + 1, sizeof recent_path - (slash + 1 - recent_path), "recent.txt");
-    else snprintf(recent_path, sizeof recent_path, "recent.txt");
-    FILE *f = fopen(recent_path, "r");
-    nrecent_names = 0;
-    if (!f) return;
+    char p[640];
+    sibling(p, sizeof p, file);
+    FILE *f = fopen(p, "r");
+    int n = 0;
+    if (!f) return 0;
     char line[64];
-    while (nrecent_names < MAX_RECENT && fgets(line, sizeof line, f)) {
+    while (n < max && fgets(line, sizeof line, f)) {
         line[strcspn(line, "\r\n")] = 0;
-        if (line[0]) snprintf(recent_names[nrecent_names++], 48, "%.47s", line);
+        if (line[0]) snprintf(names[n++], 48, "%.47s", line);
     }
     fclose(f);
+    return n;
 }
 
-static void save_recent(const char *name)
+// write via a temporary file + rename, so a power cut never leaves half a file
+static void save_text(const char *file, const char *text)
 {
-    FILE *f = fopen(recent_path, "w");
+    char p[640], t[660];
+    sibling(p, sizeof p, file);
+    snprintf(t, sizeof t, "%s.tmp", p);
+    FILE *f = fopen(t, "w");
     if (!f) return;
-    fprintf(f, "%s\n", name);
-    int n = 1;
-    for (int i = 0; i < nrecent_names && n < MAX_RECENT; i++)
-        if (strcmp(recent_names[i], name)) { fprintf(f, "%s\n", recent_names[i]); n++; }
-    fclose(f);
+    fputs(text, f);
+    if (fclose(f) == 0) rename(t, p);
 }
 
-// Apps opened at least once (for the "New" tag), next to apps.txt: one name per line.
-static char opened_path[512];
+static char recent_names[MAX_RECENT][48];
+static int nrecent_names;
 static char (*opened_names)[48];
 static int nopened;
 
-static void load_opened(const char *apps_txt)
+static void save_recent(const char *name)
 {
-    snprintf(opened_path, sizeof opened_path, "%s", apps_txt);
-    char *slash = strrchr(opened_path, '/');
-    if (slash) snprintf(slash + 1, sizeof opened_path - (slash + 1 - opened_path), "opened.txt");
-    else snprintf(opened_path, sizeof opened_path, "opened.txt");
-    opened_names = calloc(MAX_APPS, sizeof *opened_names);
-    FILE *f = opened_names ? fopen(opened_path, "r") : NULL;
-    if (!f) return;
-    char line[64];
-    while (nopened < MAX_APPS && fgets(line, sizeof line, f)) {
-        line[strcspn(line, "\r\n")] = 0;
-        if (line[0]) snprintf(opened_names[nopened++], 48, "%.47s", line);
-    }
-    fclose(f);
+    static char buf[MAX_RECENT * 50];
+    int len = snprintf(buf, sizeof buf, "%s\n", name), n = 1;
+    for (int i = 0; i < nrecent_names && n < MAX_RECENT; i++)
+        if (strcmp(recent_names[i], name)) { len += snprintf(buf + len, sizeof buf - len, "%s\n", recent_names[i]); n++; }
+    save_text("recent.txt", buf);
 }
 
 static int was_opened(const char *name)
@@ -226,10 +396,29 @@ static int was_opened(const char *name)
 static void note_opened(const char *name)
 {
     if (was_opened(name)) return;
-    FILE *f = fopen(opened_path, "a");
+    char p[640];
+    sibling(p, sizeof p, "opened.txt");
+    FILE *f = fopen(p, "a");
     if (!f) return;
     fprintf(f, "%s\n", name);
     fclose(f);
+}
+
+static void save_favs(const UI *ui)
+{
+    static char names[MAX_APPS][48];
+    static char buf[MAX_APPS * 50];
+    int n = ui_fav_names(ui, names, MAX_APPS), len = 0;
+    buf[0] = 0;
+    for (int i = 0; i < n; i++) len += snprintf(buf + len, sizeof buf - len, "%s\n", names[i]);
+    save_text("favorites.txt", buf);
+}
+
+static void save_settings(const UI *ui)
+{
+    char buf[512];
+    ui_settings_format(&ui->set, buf, sizeof buf);
+    save_text("home.conf", buf);
 }
 
 int main(int argc, char **argv)
@@ -238,39 +427,67 @@ int main(int argc, char **argv)
         fprintf(stderr, "usage: %s apps.txt plugins-dir regular.ttf bold.ttf [state]\n", argv[0]);
         return 2;
     }
-    plugin_dir = argv[2];
     const char *state = argc > 5 ? argv[5] : NULL;
     const char *lp = getenv("KT_HOME_LOG");
     if (lp) logf = fopen(lp, "a");
     const char *tt = getenv("KT_TOUCH");
     if (tt && strlen(tt) == 3) { t_swap = tt[0] == '1'; t_mirx = tt[1] == '1'; t_miry = tt[2] == '1'; }
     int debug_touch = getenv("KT_TOUCH_DEBUG") != NULL;
+    snprintf(base_dir, sizeof base_dir, "%s", argv[1]);
+    char *slash = strrchr(base_dir, '/');
+    if (slash) *slash = 0; else snprintf(base_dir, sizeof base_dir, ".");
 
+    long long t_start = now_ms();
     static UI ui;
     if (ui_fonts(argv[3], argv[4])) { lg("font load failed: %s %s", argv[3], argv[4]); return 3; }
+    scan_plugins(argv[2]);
     if (ui_load(&ui, argv[1], keep) < 0) { lg("can't read %s", argv[1]); return 3; }
-    load_recent(argv[1]);
+    {
+        char p[640], text[2048] = "";
+        sibling(p, sizeof p, "home.conf");
+        FILE *f = fopen(p, "r");
+        if (f) { size_t n = fread(text, 1, sizeof text - 1, f); text[n] = 0; fclose(f); }
+        ui_settings_parse(&ui.set, text);
+    }
+    nrecent_names = load_names("recent.txt", recent_names, MAX_RECENT);
     ui_mark_saved(&ui, getenv("KT_DATA") ? getenv("KT_DATA") : "/mnt/onboard/.kobotools");
     ui_set_recent(&ui, recent_names, nrecent_names);
-    load_opened(argv[1]);
+    {
+        static char favs[MAX_APPS][48];
+        ui_set_favs(&ui, favs, load_names("favorites.txt", favs, MAX_APPS));
+    }
+    {
+        static char text[MAX_APPS * 56];
+        char p[640];
+        sibling(p, sizeof p, "usage.txt");
+        FILE *f = fopen(p, "r");
+        if (f) { size_t n = fread(text, 1, sizeof text - 1, f); text[n] = 0; fclose(f); ui_set_uses(&ui, text); }
+    }
+    opened_names = calloc(MAX_APPS, sizeof *opened_names);
+    if (opened_names) nopened = load_names("opened.txt", opened_names, MAX_APPS);
+    find_paths();
+    read_status(&ui.st);
     {
         char today[16] = "";
-        time_t now = time(NULL);
-        struct tm tmv;
-        if (localtime_r(&now, &tmv)) strftime(today, sizeof today, "%Y-%m-%d", &tmv);
+        if (ui.st.have_time) strftime(today, sizeof today, "%Y-%m-%d", &ui.st.now);
         if (getenv("KT_TODAY")) snprintf(today, sizeof today, "%.15s", getenv("KT_TODAY"));
         ui_mark_new(&ui, today, was_opened);
     }
-    load_state(state, &ui);
+    if (ui.set.start == START_LAST) load_state(state, &ui);
+    else if (ui.set.start == START_ALL) { ui_set_cat(&ui, 0); ui.mode = MODE_APPS; }
+    else ui.mode = MODE_HOME;
 
-    /* KT_SELFTEST=1: draw the home screen into memory and exit 0, without touching the screen or
+    /* KT_SELFTEST=1: draw every screen into memory and exit 0, without touching the screen or
      * the touch panel. The session script runs a newly downloaded kt-home this way before it
      * replaces the old one (wrong CPU / libc / broken build = keep the old launcher). */
     if (getenv("KT_SELFTEST")) {
         Canvas t = { 1072, 1448, malloc((size_t)1072 * 1448 * CANVAS_BPP) };
         if (!t.px) return 3;
+        int mode0 = ui.mode;
+        for (int m = MODE_HOME; m <= MODE_SETTINGS; m++) { ui_set_mode(&ui, m); ui_render(&ui, &t); }
+        ui.mode = mode0;
         ui_render(&ui, &t);
-        printf("selftest ok: %d apps, tab %s page %d\n", ui.napps, ui.cats[ui.cat], ui.page + 1);
+        printf("selftest ok: %d apps, tab %s page %d, %lld ms\n", ui.napps, ui.cats[ui.cat], ui.page + 1, now_ms() - t_start);
         return 0;
     }
 
@@ -288,15 +505,52 @@ int main(int argc, char **argv)
     open_inputs();
     ui_render(&ui, &c);
     blit(&c, 0, 0, W, H, 1);
+    lg("home up in %lld ms", now_ms() - t_start);
 
     struct pollfd pfd[MAX_DEV];
     for (int i = 0; i < ndevs; i++) pfd[i] = (struct pollfd){ devs[i].fd, POLLIN, 0 };
 
-    int down = 0, pending = 0, lift = 0, rx = 0, ry = 0, sx0 = 0, sy0 = 0, ret = 1;
+    int down = 0, pending = 0, lift = 0, rx = 0, ry = 0, sx0 = 0, sy0 = 0, cx = 0, cy = 0, ret = 1;
+    int long_fired = 0, redraws = 0, down_dev = 0;
+    long long down_at = 0, last_input = now_ms();
+    long long next_tick = now_ms() + 3000; // first status refresh soon (CPU % needs two samples)
     for (;;) {
-        int n = poll(pfd, ndevs, IDLE_MS);
-        if (n == 0) { lg("idle timeout"); break; }
+        long long now = now_ms();
+        long long idle_left = (long long)ui.set.idle_min * 60000 - (now - last_input);
+        if (idle_left <= 0) { lg("idle timeout"); break; }
+        long long wait = next_tick - now;
+        if (wait > idle_left) wait = idle_left;
+        if (down && !long_fired) {
+            long long lp_left = down_at + LONGPRESS_MS - now;
+            if (lp_left < wait) wait = lp_left;
+        }
+        if (wait < 0) wait = 0;
+        int n = poll(pfd, ndevs, (int)wait);
         if (n < 0) { if (errno == EINTR) continue; break; }
+        now = now_ms();
+
+        // long press: fires while the finger is still down
+        if (down && !long_fired && now - down_at >= LONGPRESS_MS && abs(cx - sx0) < SWIPE_PX / 3 && abs(cy - sy0) < SWIPE_PX / 3) {
+            long_fired = 1;
+            const Hit *h = ui_hit(&ui, sx0, sy0);
+            if (ui_longpress(&ui, h) == UI_REDRAW) {
+                lg("long press %d,%d", sx0, sy0);
+                ui_render(&ui, &c);
+                blit(&c, 0, 0, W, H, 0);
+                if (ui.dirty_favs) { save_favs(&ui); ui.dirty_favs = 0; }
+            }
+        }
+        // minute tick: refresh the status bar (and Home's clock card)
+        if (now >= next_tick) {
+            read_status(&ui.st);
+            ui_render(&ui, &c);
+            blit(&c, 0, 0, W, ui.status_h, 0);
+            if (ui.clock_y1 > ui.clock_y0) blit(&c, 0, ui.clock_y0, W, ui.clock_y1 - ui.clock_y0 + 2 * ui.status_h, 0); // + gauges
+            time_t t = time(NULL);
+            next_tick = now + (60 - t % 60) * 1000LL + 150;
+        }
+        if (n == 0) continue;
+
         int action = -1, ax = 0, ay = 0, quit = 0;
         for (int i = 0; i < ndevs; i++) {
             if (!(pfd[i].revents & POLLIN)) continue;
@@ -319,11 +573,15 @@ int main(int argc, char **argv)
                     if (ev.value && !down) pending = 1;
                     else if (!ev.value && down) lift = 1;
                 } else if (ev.type == EV_SYN && ev.code == SYN_REPORT) {
-                    if (pending) { // first frame of a contact: remember where it started (for swipes)
+                    if (pending) { // first frame of a contact: remember where and when it started
                         pending = 0;
                         down = 1;
+                        long_fired = 0;
+                        down_at = now_ms();
+                        down_dev = i;
                         map_touch(&devs[i], rx, ry, W, H, &sx0, &sy0);
-                    }
+                        cx = sx0; cy = sy0;
+                    } else if (down) map_touch(&devs[i], rx, ry, W, H, &cx, &cy);
                     if (lift) {
                         lift = 0;
                         down = 0;
@@ -334,8 +592,11 @@ int main(int argc, char **argv)
                 }
             }
         }
+        (void)down_dev;
         if (quit) { lg("power button"); break; }
         if (action < 0) continue;
+        last_input = now_ms();
+        if (long_fired) { long_fired = 0; continue; } // the long press already acted
 
         lg("tap %d,%d (from %d,%d)", ax, ay, sx0, sy0);
         int dx = ax - sx0, dy = ay - sy0;
@@ -347,24 +608,44 @@ int main(int argc, char **argv)
         else h = ui_hit(&ui, ax, ay);
         if (!h) continue;
 
-        if (h->kind == HIT_APP || h->kind == HIT_EXIT) {
-            ui_press(&ui, &c, h); // flash the tile so the tap feels registered
+        if (h->kind == HIT_APP || h->kind == HIT_EXIT || h->kind == HIT_KEY || h->kind == HIT_MONITOR) {
+            ui_press(&ui, &c, h); // flash the target so the tap feels registered
             blit(&c, h->x, h->y, h->w, h->h, 0);
         }
+        int prev_mode = ui.mode, prev_theme = ui.set.theme;
         int r = ui_apply(&ui, h);
-        if (r == UI_REDRAW) {
+        if (ui.light_req) { set_light(ui.light_req - 1); ui.light_req = 0; }
+        if (ui.dirty_settings) { save_settings(&ui); ui.dirty_settings = 0; }
+        if (r == UI_KEY) { // search typing: redraw only the query and results
+            int y0, y1;
             ui_render(&ui, &c);
-            blit(&c, 0, 0, W, H, 0);
+            ui_search_rect(&ui, &c, &y0, &y1);
+            blit(&c, 0, y0, W, y1 - y0, 0);
+            blit(&c, h->x, h->y, h->w, h->h, 0); // un-press the key
+        } else if (r == UI_REDRAW) {
+            ui_render(&ui, &c);
+            int flash = ++redraws % FLASH_EVERY == 0 || ui.set.theme != prev_theme || (ui.mode != prev_mode && ui.set.theme == THEME_NIGHT);
+            blit(&c, 0, 0, W, H, flash);
             save_state(state, &ui);
         } else if (r == UI_EXIT) {
             break;
         } else if (r == UI_LAUNCH) {
+            int ai = ui_launch_index(&ui, h);
             save_state(state, &ui);
-            save_recent(ui.apps[h->arg].name);
-            if (ui.apps[h->arg].isnew) note_opened(ui.apps[h->arg].name);
-            printf("%s\n", ui.apps[h->arg].name);
+            save_recent(ui.apps[ai].name);
+            if (ui.apps[ai].isnew) note_opened(ui.apps[ai].name);
+            {
+                static char text[MAX_APPS * 56];
+                ui.apps[ai].uses++;
+                ui_uses_format(&ui, text, sizeof text);
+                save_text("usage.txt", text);
+            }
+            printf("%s\n", ui.apps[ai].name);
             ret = 0;
             break;
+        } else if (h->kind == HIT_APP || h->kind == HIT_EXIT || h->kind == HIT_KEY || h->kind == HIT_MONITOR) {
+            ui_render(&ui, &c); // ignored: undo the press highlight
+            blit(&c, h->x, h->y, h->w, h->h, 0);
         }
     }
     for (int i = 0; i < ndevs; i++) { ioctl(devs[i].fd, EVIOCGRAB, 0); close(devs[i].fd); }

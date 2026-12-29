@@ -4,7 +4,7 @@ return function(on_close)
     local st = K.settings("gearing")
     local s = st:readSetting("s") or { rings = "50,34", cogs = "11,12,13,14,15,17,19,21,23,25,28", wheel = 700, cad = 90 }
     local G
-    local function nums(str) local t = {} for n in str:gmatch("%d+") do t[#t + 1] = tonumber(n) end return t end
+    local function nums(str) local t = {} for n in tostring(str or ""):gmatch("%d+") do t[#t + 1] = tonumber(n) end return t end
     local function save() st:saveSetting("s", s); st:flush() end
     local function paint(bb, x, y, w, h)
         local rings, cogs = nums(s.rings), nums(s.cogs)

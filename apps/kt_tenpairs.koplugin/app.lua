@@ -90,6 +90,9 @@ return function(on_close)
         { { text = "Add numbers", bg = K.C.lteal, callback = U.wrap(function()
             local rest = {}
             for k = 1, #cells do if cells[k] ~= 0 then rest[#rest + 1] = cells[k] end end
+            -- each press doubles the numbers left: without a cap a few presses make a board of
+            -- thousands of cells that the Kobo can no longer draw or undo in reasonable time
+            if #cells + #rest > 63 * COLS then G.set("The board is full: cross out some pairs first"); return end
             for _, v in ipairs(rest) do cells[#cells + 1] = v end
             adds = adds + 1; sel = nil
             status(); G.redraw() end) },

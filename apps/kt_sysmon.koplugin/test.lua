@@ -1,0 +1,75 @@
+-- Unit tests for ktsysmon.lua (plain LuaJIT): luajit apps/kt_sysmon.koplugin/test.lua
+local dir = arg and arg[0]:match("^(.*)/[^/]*$") or "."
+package.path = dir .. "/?.lua;" .. package.path
+local M = require("ktsysmon")
+local fails, checks = 0, 0
+local function check(c, msg) checks = checks + 1; if not c then fails = fails + 1; print("FAIL: " .. msg) end end
+
+local stat1 = "cpu  100 0 100 800 0 0 0 0 0 0\ncpu0 50 0 50 400 0 0 0 0\ncpu1 50 0 50 400 0 0 0 0\nintr 1 2 3\n"
+local stat2 = "cpu  150 0 150 900 0 0 0 0 0 0\ncpu0 100 0 100 400 0 0 0 0\ncpu1 50 0 50 500 0 0 0 0\n"
+local a, b = M.parseStat(stat1), M.parseStat(stat2)
+check(a.all and a.all.total == 1000 and a.all.busy == 200, "parseStat totals")
+check(#a.cores == 2, "two cores")
+check(math.abs(M.pct(a.all, b.all) - 50) < 0.01, "cpu 50% (got " .. tostring(M.pct(a.all, b.all)) .. ")")
+check(M.pct(a.cores[1], b.cores[1]) == 100 and M.pct(a.cores[2], b.cores[2]) == 0, "per-core %")
+check(M.pct(b.all, a.all) == nil and M.pct(nil, a.all) == nil, "pct guards")
+
+local mi = M.parseMeminfo("MemTotal:  515000 kB\nMemFree:  100000 kB\nMemAvailable:  300000 kB\nBuffers: 10000 kB\nCached: 150000 kB\nSReclaimable: 5000 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n")
+check(mi.total == 515000 and mi.avail == 300000 and mi.used == 215000 and mi.cached == 155000, "meminfo")
+local mi2 = M.parseMeminfo("MemTotal: 1000 kB\nMemFree: 100 kB\nBuffers: 50 kB\nCached: 250 kB\n")
+check(mi2.avail == 400 and mi2.used == 600, "meminfo without MemAvailable (old kernels)")
+
+local nd = M.parseNetdev([[Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo:    1234      10    0    0    0     0          0         0     1234      10    0    0    0     0       0          0
+ wlan0: 9876543    7000    0    0    0     0          0         0   123456     900    0    0    0     0       0          0
+]])
+check(nd.wlan0 and nd.wlan0.rx == 9876543 and nd.wlan0.tx == 123456, "netdev wlan0")
+check(nd.lo and nd.lo.rx == 1234, "netdev lo")
+
+local df = M.parseDf([[Filesystem           1K-blocks      Used Available Use% Mounted on
+/dev/root               253920    190000     50000  79% /
+/dev/mmcblk0p3
+                       6987776   2900000   4087776  42% /mnt/onboard
+tmpfs                    16384        12     16372   0% /tmp
+]])
+check(#df == 3, "df rows: " .. #df)
+check(df[2] and df[2].mount == "/mnt/onboard" and df[2].size == 6987776 and df[2].avail == 4087776, "df wrapped line")
+
+local name, ticks, rss = M.parsePidStat("1234 (KOReader (main)) S 1 1234 1234 0 -1 4194560 100 0 0 0 250 50 0 0 20 0 3 0 400 123456789 20480 4294967295")
+check(name == "KOReader (main)" and ticks == 300 and rss == 20480, "pid stat with parentheses: " .. tostring(name) .. " " .. tostring(ticks) .. " " .. tostring(rss))
+check(M.parsePidStat("garbage") == nil and M.parsePidStat(nil) == nil, "pid stat guards")
+
+check(M.parseWireless("Inter-| sta-|   Quality        |\n face | tus | link level noise |\n wlan0: 0000   56.  -54.  -256        0      0      0      0      0        0\n") == 80, "wireless quality")
+check(M.parseWireless("") == nil, "no wireless")
+
+check(M.fmtBytes(0) == "0 B" and M.fmtBytes(1536) == "1.50 KB" and M.fmtBytes(5 * 1024 ^ 3) == "5.00 GB" and M.fmtBytes(200 * 1024 ^ 2) == "200 MB", "fmtBytes: " .. M.fmtBytes(200 * 1024 ^ 2))
+check(M.fmtDuration(59) == "0m" and M.fmtDuration(3700) == "1h 01m" and M.fmtDuration(90000) == "1d 1h", "fmtDuration")
+
+local h = M.history(3)
+for i = 1, 5 do h:push(i) end
+check(#h == 3 and h[1] == 3 and h[3] == 5, "history ring")
+
+check(M.batteryEta({ { t = 0, p = 80 }, { t = 3600, p = 70 } }, false) and math.abs(M.batteryEta({ { t = 0, p = 80 }, { t = 3600, p = 70 } }, false) - 420) < 0.01, "eta discharging 10%/h from 70% = 7h")
+check(math.abs(M.batteryEta({ { t = 0, p = 50 }, { t = 1800, p = 60 } }, true) - 120) < 0.01, "eta charging 20%/h to full = 2h")
+check(M.batteryEta({ { t = 0, p = 50 }, { t = 60, p = 49 } }, false) == nil, "eta needs 5 minutes")
+check(M.batteryEta({ { t = 0, p = 50 } }, false) == nil, "eta needs 2 samples")
+
+local procs = { { pid = 1, name = "a", ticks = 100, rss = 10 }, { pid = 2, name = "b", ticks = 500, rss = 5 }, { pid = 3, name = "c", ticks = 50, rss = 99 } }
+local top = M.topProcs(procs, { [1] = 90, [2] = 300, [3] = 50 }, 1000, 2)
+check(#top == 2 and top[1].name == "b" and math.abs(top[1].cpu - 20) < 0.01 and top[2].name == "a", "topProcs by cpu")
+local top2 = M.topProcs({ { pid = 1, name = "a", ticks = 1, rss = 10 }, { pid = 2, name = "b", ticks = 1, rss = 50 } }, nil, nil, 5)
+check(top2[1].name == "b", "topProcs falls back to memory")
+
+-- live reads on this machine (Linux): must not crash, and give sane values
+local lfs_ok, lfs = pcall(require, "lfs")
+if lfs_ok then
+    local procs2 = M.readProcs(lfs)
+    check(#procs2 > 0, "readProcs found processes")
+    M.readThermal(lfs)
+    M.readBattery(M.batteryDir(lfs))
+end
+check(M.parseMeminfo(M.slurp("/proc/meminfo")).total > 0, "live meminfo")
+check(M.parseStat(M.slurp("/proc/stat")).all ~= nil, "live stat")
+print(string.format("%d checks, %d failed", checks, fails))
+os.exit(fails == 0 and 0 or 1)

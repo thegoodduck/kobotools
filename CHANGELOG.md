@@ -1,0 +1,178 @@
+# Changelog
+
+Work on branch `claude/ultimate-os` ("kobotools OS" push, Dec 29–30 2026). Each round says what
+was tested here (PC: x86 build + unit tests, ARM build under qemu) and what still needs a real Kobo.
+
+## Round 1 — kt-home 2: a real home screen (Dec 29)
+- **Home dashboard**: big clock with date and greeting, battery / memory / storage / CPU gauges
+  (CPU % and temperature), front-light − / + slider, Pinned apps, Continue playing, Recent and
+  New apps rows. Tapping a gauge opens the System Monitor app when installed.
+- **Status bar** on every screen: clock, date, RAM %, SoC temperature, Wi-Fi signal, battery %
+  with a charging bolt. Refreshes itself every minute (partial refresh of the bar and the clock card).
+- **Pin apps**: press and hold any tile (about 0.65 s) to pin or unpin it; pins live in
+  `favorites.txt` next to apps.txt.
+- **Search**: magnifier button opens an on-screen keyboard; results update as you type
+  (ranked: name starts with it > a word starts with it > anywhere in name > description), with
+  only the results area redrawn per key.
+- **Settings** (gear button), saved in `home.conf`: 5 themes (Claude, Ocean, Forest, Ink = pure
+  black and white, Night = dark), 3 app layouts (Cards 2×6, Grid 4×5 icons, List 11 rows), start on
+  Home / All apps / last place, 24- or 12-hour clock, show / hide descriptions, back-to-Kobo idle
+  time (5 / 10 / 30 / 60 min).
+- **App icons**: every app gets a monogram tile in its category colour, with a star when pinned
+  and a green dot when a game is in progress. All icons (search, gear, power, battery, Wi-Fi,
+  star, bolt) are drawn, since NotoSans has no symbol glyphs.
+- **Faster**: glyph + kerning cache (measured on the PC: a full app page renders in ~3 ms once the cache is warm, vs ~12 ms for the old launcher, which drew less),
+  one directory listing for installed plugins and saved games instead of ~2400 stat/open calls,
+  favourites / settings / recent written atomically (tmp + rename).
+- **E-ink care**: a flashing full refresh every 8 redraws and on theme changes, partial refreshes
+  for taps, keys and the minute clock.
+- **Tests**: `launcher/native/test.sh` — 11,000 checks under AddressSanitizer + UBSan (every
+  screen × theme × layout × two screen sizes: hit targets on screen and reachable; search ranking
+  and keyboard; pins; settings round trip; light steps; paging and A–Z in every layout).
+  ARM build passes `KT_SELFTEST` under qemu (draws every screen).
+- **Not tested on a Kobo yet**: touch long-press timing, sysfs paths for battery / front light /
+  temperature on the Clara Colour (front-light writes go to the first `/sys/class/backlight/*`
+  with a `max_brightness`), real refresh speed.
+
+## Round 2 — System Monitor and an app test runner (Dec 29)
+- **New app: System Monitor** (Tools): live CPU % with per-core bars and a history graph, memory
+  (used / cache / free bar + graph), battery (%, charging state, voltage, current, temperature,
+  health, time-left estimate from the last hour, kept between runs), storage for the books
+  partition and the system, Wi-Fi (state, signal, IP, up/down speed), uptime, load and SoC
+  temperatures. Second page: top processes by CPU since the last update, then memory. Update
+  every 2 / 5 / 10 s, pause, swipe between pages. Read-only: it never changes anything on the
+  device. The launcher's Home gauges open it.
+- **Headless app runner `tools/ktmock`**: KOReader's desktop emulator can't be downloaded in the
+  build sandbox, so this runs apps under plain LuaJIT with a stand-in for KOReader's widgets,
+  dialogs, settings and (offline) network. It opens each app, taps buttons / the board / swipes at
+  random 40 times, fires timers, and fails on Lua errors or hangs. **All 797 launcher apps pass**
+  (YouTube and Fractal are skipped: they draw through native code).
+- **Fixed — Ten Pairs freeze**: "Add numbers" doubled the board each press with no limit; about
+  ten presses built a board of thousands of cells that took minutes to draw. Capped at 63 rows,
+  with a message to cross out pairs first.
+- **Hardened — Bike Gearing**: a damaged saved setting no longer breaks drawing.
+- `ktsysmon.lua` parsers have their own tests (`luajit apps/kt_sysmon.koplugin/test.lua`, 26 checks:
+  /proc/stat, meminfo, net/dev, df incl. wrapped lines, process names with parentheses, Wi-Fi
+  quality, battery time estimate).
+- **Not tested on a Kobo yet**: the exact sysfs names for battery voltage/current on the Clara
+  Colour, `ip` and `df` output from its busybox (both parsed defensively), drawing speed.
+
+## Round 3 — Bastion, a tower defense game, and scripted UI tests (Dec 29)
+- **New game: Bastion** (Games): turn-based tower defense made for e-ink. A new winding road
+  every game; build Archer, Frost (slows), Cannon (splash) and Storm (chain lightning) towers on
+  the grass, upgrade them to level 3 or sell them. Grunts, fast Runners, armoured Brutes and a
+  Warlord every 5th wave. Play turn by turn (Step) or a whole wave at once (Finish wave, one
+  screen refresh). Interest on gold, a best-wave record, game saved when you leave. 20 waves to
+  win, then endless.
+- Rules engine `ktbastion.lua` with 31,779 checks (300 random roads all valid, building /
+  upgrading / selling, waves, slowing, splash, armour, and a full simulated game: a simple
+  strategy reaches about wave 15 of 20, so it can be won but needs planning).
+- **ktmock scripted UI tests**: `KT_MOCK_SCRIPT=uitest.lua` drives an app through its real
+  dialogs (Bastion's test builds towers, plays waves and upgrades through the screens).
+- **`tools/test-all.sh`** runs everything: launcher unit tests, app logic tests, scripted UI
+  tests and all 798 apps under ktmock. Current result: all pass.
+
+## Round 4 — Delve, a card-battle dungeon run (Dec 29)
+- **New game: Delve** (Games): an original deck-building dungeon run made for e-ink (nothing
+  moves until you tap). 12 floors; after each one you choose between two rooms: Fight, Elite,
+  Camp (heal or +max HP) or Shrine (remove a card, buy one for gold, or take gold). Floor 12 is
+  the Ash Hydra. 17 cards (attacks, block, poison, hex, strength, chain draws, burn-up cards),
+  7 enemies that always show what they will do next turn. Tap an enemy to target it, tap a card
+  to play it. Run saved when you leave; record of deepest floor and wins.
+- Rules engine `ktdelve.lua` with 39,473 checks: damage / block / strength / hex / poison maths,
+  enemy turns, card conservation every step of 300 simulated runs. Balance: a simple bot beats
+  the boss in about 8% of runs, so it is winnable but needs real choices.
+- Scripted UI test plays whole runs through the screens (rooms, fights, rewards, camps, shrines).
+
+## Round 5 — every app opens faster (Dec 29)
+- KOReader reads **every** plugin's main.lua each time any app opens. 75 apps (many of the big
+  classic games: Chess, Klondike, FreeCell, Sudoku, Hex, 2048, Mines, …) kept all their code
+  in main.lua because the old splitter refused files with helper code above the app.
+- New `tools/stubify-deep.py` splits those too, but only when the file's top level is free of
+  load-time side effects (no globals, KOReader calls, files, timers; loops that only fill local
+  tables are allowed). **70 apps converted: 1.25 MB less Lua parsed at each app start** (2.64 → 1.40 MB).
+  Measured on the PC: parsing all plugins went from 69 ms to 36 ms; the Kobo's CPU is much
+  slower, so the saving there should be several times larger (not measured on the device).
+- Each converted file differs from the original in exactly two lines (checked for all 70); all
+  of them pass ktmock again. Left alone: 24 apps that register several things or do work when
+  loaded (YouTube, Chromium, Weather, …) and 7 with unusual layouts.
+
+## Round 6 — see the speed-up on the Kobo (Dec 29)
+- **System Monitor → Launches page**: the last 20 app openings (tap in the launcher until the app
+  is on screen), as bars split into "KOReader starting and loading apps" and the rest, with the
+  average. kobotools already recorded these times; now they are easy to compare before and after
+  an update. Swipe left / right cycles Overview → Processes → Launches.
+
+## Stopped (Dec 29, 02:45 UTC)
+Rounds stopped early because this week's credit couldn't be checked (Viktor asked to stop if it
+might be running low). Everything above is pushed to `claude/ultimate-os`; nothing is on master.
+Still to do on a real Kobo: touch long-press timing, battery / front-light / temperature sysfs
+paths, and how fast it feels. Merging to master waits for Viktor's yes.
+
+## Restarted (Dec 29, 9:37 AM Toronto)
+The credit check was a false alarm (Viktor asked to restart), so rounds go on until Wed Dec 30, 4 PM.
+
+## Round 7 — choose what Home shows, low-battery warning (Dec 29)
+- **Settings → "Home shows"**: six on/off buttons (Gauges, Light, Pinned, Playing, Recent, New).
+  Saved in `home.conf` as `home=gauges,light,pinned,continue,recent,new` (or `home=none`). Hidden
+  sections free room, so more rows of apps fit.
+- **Low battery**: at 15% or less and not charging, Home shows a red "Battery low" banner under the
+  clock (the status-bar battery was already red).
+- Tests: launcher checks 11,000 → 11,738 (every one of the 64 Home combinations, with and without
+  the banner: right sections shown, every button on screen; settings parse / save round trip).
+  ARM build passes its qemu self-test; all 799 apps still pass under ktmock.
+
+## Round 8 — 13 more apps split for faster starts (Dec 29)
+- `tools/stubify-deep.py` now also understands the shared-helper registration
+  (`H.register("<name>", function(on_close) ... end)`), which converted 13 more apps: arXiv,
+  Dictionary, Gemini, GitHub, Hacker News, ISS Tracker, Lobsters, Mastodon, On This Day, Quakes,
+  System Info, Weather, Wikipedia. Each `app.lua` differs from the old `main.lua` in exactly 3 lines.
+- All main.lua files KOReader parses at each start: 1.40 MB → 1.11 MB; parsing them on the PC
+  went from 31 ms to 21 ms (the Kobo's CPU is several times slower, so expect a bigger gap there).
+- Tests: the 13 apps open and get tapped under ktmock with 0 errors; all 799 apps still pass.
+
+## Round 9 — Outpost, a colony survival game (Dec 29)
+- **Outpost** (Games): keep a colony on a dusty planet alive for 40 sols, and end with 12 or more
+  colonists for a thriving colony. Every colonist breathes, drinks and eats each sol; build on a
+  4 × 4 grid of lots with metal: solar arrays, habitats, oxygenators, ice drills, greenhouses, mines,
+  labs and lounges. Buildings need power and a free worker; life support is served first.
+- The top shows each stock and how much it will change at the end of the sol, so you can plan
+  before tapping **Next sol**. Every building says whether it is working or why not (no worker,
+  not enough power, broken, switched off).
+- Dust storms (solar drops for 3 sols), meteors (repair for 2 metal), meteorites, births, and a
+  supply ship every 10 sols that brings newcomers if you have room and good morale. Five research
+  upgrades bought with science from labs. The colony is saved when you leave; best score kept.
+- Tests: `apps/kt_outpost.koplugin/test.lua` (22,731 checks: power, workers, priority, storms,
+  repairs, research, shortages, saves are plain data, same seed = same game; over 300 games a simple
+  planner thrives in about 3 of 10 while building at random never does) and a scripted UI test
+  (build through the lot dialog, switch a building off, play 45 sols, open research, log, rules).
+
+## Round 10 — a longer crash hunt across all apps (Dec 29)
+- ktmock takes `KT_MOCK_SEED` for a different sequence of random taps. Five soaks over all 800
+  apps (150–250 taps each, about 750,000 taps in all) found two crashes, now fixed:
+  - **Hex, Checkers, Mancala**: crashed on the first move (Hex), on a capture (Checkers) or on
+    undo history (Mancala) wherever LuaJIT lacks `table.unpack` (it is a Lua 5.2 name; plain LuaJIT
+    only has `unpack`). They now use whichever exists. KOReader's LuaJIT may well have it, so this
+    may only have mattered off the Kobo, but it can't hurt there.
+  - **Times Tables**: answering a quiz after switching back to Explore while the answer box was
+    open crashed. It now ignores that answer.
+- After the fixes: those four apps pass 5 more seeds × 200–250 taps; all 800 apps pass.
+
+## Round 11 — sort apps by how often you open them (Dec 29)
+- **Settings → Sort apps**: "A to Z" (as before) or "Most used first", for All and every category
+  tab (apps you never opened follow, A to Z). The launcher counts each opening in `usage.txt`
+  next to apps.txt (one "name count" line per app, written atomically).
+- Tests: launcher checks 11,738 → 11,926 (usage file parsing and saving, never overflowing its
+  buffer, sort order in All and in a category, back to A to Z); the Settings screen checked at both
+  screen sizes. ARM build passes its qemu self-test.
+
+## Round 12 — 7 more big apps split (Dec 29)
+- `tools/stubify-deep.py` now follows long strings of any level (`[==[ ... ]==]`, also when opened
+  inside a function), tables written over many lines, bare `require(...)` lines, calls to local
+  helpers that only fill local tables, and registrations with extra arguments
+  (`function(on_close, start_url)`). That converted Lite Web, Reddit (Snoo), Word of the Day,
+  Periodic Table, Anagram, Recipe Scaler and Sokoban.
+- All main.lua files KOReader parses at each start: 1.11 MB → 0.88 MB (2.64 MB before round 5);
+  parsing them on the PC: 21 ms → 20 ms (31 ms → 20 ms over rounds 8 and 12, measured the same way; most of what's
+  left is the per-file cost of 800 small stubs).
+- Tests: the 7 apps pass 3 seeds × 150 random taps under ktmock; all 800 apps pass.
