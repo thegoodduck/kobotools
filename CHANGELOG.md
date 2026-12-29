@@ -190,3 +190,22 @@ Viktor said merge: rounds 1–12 went to master (merge commit 423e5fb). Work goe
 - All main.lua files: 0.88 MB → 0.83 MB; parsing them on the PC: about 14.3 ms → 12.9 ms
   (three runs each, on a quieter machine than the earlier rounds' figures).
 - Tests: RSS and Random pass 3 seeds × 150 random taps under ktmock.
+
+## Round 14 — Vanguard, a turn-based tactics campaign (Dec 29)
+- **Vanguard** (Games): lead a Knight, Archer, Mage and Cleric through 8 battles on 8 × 10 maps
+  with forest (+1 defence, slow), water and rock, against goblins, wolves, slingers, brutes,
+  shamans and finally the Warlord. Tap a hero, a light blue square to move, then a red-framed foe:
+  a badge on every foe in reach shows the exact damage (or KO), since there are no dice. The
+  archer can't shoot adjacent foes, the mage's blast splashes half onto neighbours, the cleric
+  heals. Heroes level up every few kills; foes get tougher each battle. Undo move, Next hero,
+  battle log; the campaign is saved when you leave.
+- Foes plan their moves: heal a hurt ally (shamans), take a kill, prefer forest, focus the mage
+  and cleric; with nothing in reach they walk around water and rock toward the nearest hero.
+- Tests: `test.lua` (9,267 checks: movement and costs, passing allies, ranges, forest defence,
+  splash, heals, levels, walking around obstacles, no two units on a square, nothing off the map,
+  same seed = same battle, saves are plain data; a simple bot wins about 1 campaign in 11 and
+  reaches battle 6 on average) and a scripted UI test (40 turns of moves, taps, Wait, Undo,
+  End turn, the between-battle panel, log and rules), plus 3 seeds × 300 random taps.
+- Outpost and Vanguard now take their random numbers from the high bits of their generator (the
+  low bits repeat every few draws, which made Vanguard's maps patchy). Outpost's simple planner
+  now thrives in about 4 games of 10.
