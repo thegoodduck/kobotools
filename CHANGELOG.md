@@ -337,3 +337,14 @@ Viktor said merge: rounds 1–12 went to master (merge commit 423e5fb). Work goe
 - New `docs/launcher.md`: every screen, touch gesture and setting, the files the launcher keeps
   (and how to reset each), how e-ink refreshes are chosen, and how to build, test and preview it.
   The README points to it and to this changelog.
+
+## Round 27 — fuzzing the launcher's files finds a real bug (Dec 29)
+- **Fixed: Home lost its Recent and New rows after a restart.** The settings reader kept at most
+  31 characters of each value, and with every Home section on, the saved line
+  `home=gauges,light,pinned,continue,recent,new` is 39, so the last two sections were cut off
+  when the launcher next started (after any change in Settings). It now reads up to 127. This bug
+  came with round 7 and is on master too.
+- New test: 3,000 home.conf and usage.txt files full of junk (random bytes, half lines, huge
+  numbers, repeated keys) are read: settings always stay in range, save and load back unchanged,
+  and usage counts never go negative. Plus a check that every Home section survives a save and load.
+- Launcher checks: 19,769; ARM build passes its qemu self-test.

@@ -54,6 +54,15 @@ int main(int argc, char **argv)
     ui_settings_parse(&t, "theme=Bogus\nidle=7\nlayout=grid\nnonsense\n=\n");
     CHECK(t.theme == THEME_CLAUDE && t.idle_min == 10 && t.layout == LAYOUT_GRID, "bad settings are ignored");
     CHECK(t.home == HOME_ALL, "Home shows every section by default");
+    { // every section on, saved and read back: the longest home= line
+        Settings all, rd;
+        ui_defaults(&all);
+        char tx[512];
+        ui_settings_format(&all, tx, sizeof tx);
+        ui_defaults(&rd); rd.home = 0;
+        ui_settings_parse(&rd, tx);
+        CHECK(rd.home == HOME_ALL, "all Home sections survive a save and load (%d)", rd.home);
+    }
     ui_defaults(&t);
     ui_settings_parse(&t, "home=none\n");
     CHECK(t.home == 0, "home=none hides every section");
@@ -397,6 +406,46 @@ int main(int argc, char **argv)
                 }
         free(cz.px);
     }
+    // fuzz the file readers: home.conf and usage.txt full of junk must never crash or leave
+    // settings out of range (a half-written file after a power cut, a hand edit gone wrong)
+    {
+        unsigned r = 88172645u;
+        static char junk[4096];
+        int bad = 0;
+        static const char *frags[] = { "theme=", "layout=", "home=", "sort=", "idle=", "start=", "clock24=", "night_auto=",
+                                       "try=", "descs=", "Night", "grid", "list", "used", "none", "recent,new", "99999999999", "-5",
+                                       "\n", "=", " ", "\t", "gauges", ",,,", "chess 12\n", "sudoku -3\n", "x 9999999999\n" };
+        for (int t = 0; t < 3000; t++) {
+            int n = 0;
+            while (n < (int)sizeof junk - 64) {
+                r ^= r << 13; r ^= r >> 17; r ^= r << 5;
+                if (r % 3 == 0) { junk[n++] = (char)(1 + r % 255); continue; } // any byte but 0
+                const char *f = frags[(r >> 4) % (sizeof frags / sizeof frags[0])];
+                size_t l = strlen(f);
+                memcpy(junk + n, f, l); n += (int)l;
+                if ((r >> 12) % 40 == 0) break;
+            }
+            junk[n] = 0;
+            Settings sj;
+            ui_defaults(&sj);
+            ui_settings_parse(&sj, junk);
+            bad += sj.theme < 0 || sj.theme >= NTHEMES || sj.layout < 0 || sj.layout >= NLAYOUTS || sj.start < 0 || sj.start >= NSTARTS ||
+                   sj.sort < 0 || sj.sort >= NSORTS || sj.home < 0 || sj.home > HOME_ALL ||
+                   (sj.idle_min != 5 && sj.idle_min != 10 && sj.idle_min != 30 && sj.idle_min != 60);
+            char out[512];
+            ui_settings_format(&sj, out, sizeof out);
+            Settings back;
+            ui_defaults(&back);
+            ui_settings_parse(&back, out);
+            bad += memcmp(&sj, &back, sizeof sj) != 0;
+            ui_set_uses(&ui, junk);
+            for (int i = 0; i < ui.napps; i++) bad += ui.apps[i].uses < 0;
+        }
+        CHECK(!bad, "junk settings and usage files: %d problems", bad);
+        ui_set_uses(&ui, "");
+        checks += 3000;
+    }
+
     // fuzz: long random sessions of taps, long presses and swipes at random points, on both screen
     // sizes, every theme and layout; after each step the state must be sane and the next render clean
     // (AddressSanitizer catches any overrun). KT_FUZZ=n sets the number of steps (default 4,000;

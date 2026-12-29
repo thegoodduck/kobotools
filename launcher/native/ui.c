@@ -571,8 +571,8 @@ static const int idle_choices[] = { 5, 10, 30, 60 };
 void ui_settings_parse(Settings *s, const char *t)
 {
     while (t && *t) {
-        char k[32], v[32];
-        if (sscanf(t, " %31[a-z0-9_] = %31[^\n]", k, v) == 2) {
+        char k[32], v[128]; // v: "home=" with every section is 39 characters
+        if (sscanf(t, " %31[a-z0-9_] = %127[^\n]", k, v) == 2) {
             int n = atoi(v);
             if (!strcmp(k, "theme")) for (int i = 0; i < NTHEMES; i++) { if (!strcasecmp(v, themes[i].name)) s->theme = i; }
             if (!strcmp(k, "layout")) for (int i = 0; i < NLAYOUTS; i++) { if (!strcasecmp(v, ui_layout_name(i))) s->layout = i; }
