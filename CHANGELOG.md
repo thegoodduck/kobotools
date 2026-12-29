@@ -96,3 +96,9 @@ was tested here (PC: x86 build + unit tests, ARM build under qemu) and what stil
 - Each converted file differs from the original in exactly two lines (checked for all 70); all
   of them pass ktmock again. Left alone: 24 apps that register several things or do work when
   loaded (YouTube, Chromium, Weather, …) and 7 with unusual layouts.
+
+## Round 6 — see the speed-up on the Kobo (Dec 29)
+- **System Monitor → Launches page**: the last 20 app openings (tap in the launcher until the app
+  is on screen), as bars split into "KOReader starting and loading apps" and the rest, with the
+  average. kobotools already recorded these times; now they are easy to compare before and after
+  an update. Swipe left / right cycles Overview → Processes → Launches.

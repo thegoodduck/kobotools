@@ -261,6 +261,38 @@ return function(on_close)
         if #top == 0 then K.drawText(bb, "collecting…", 28, x, y, w, h, K.GRAY) end
     end
 
+    -- how long apps take to open from the launcher (kt_kit records the last 20 launches)
+    local function paintLaunches(bb, x, y, w, h)
+        card(bb, x, y, w, h, "APP OPENING TIMES  (from tap in the launcher to the app on screen)", C.teal)
+        local log = K.settings("startup"):readSetting("log")
+        if type(log) ~= "table" or #log == 0 then
+            K.drawWrapped(bb, "No launches recorded yet. Open a few apps from the launcher, then come back.", 28, x + 30, y + 80, w - 60, K.GRAY, false)
+            return
+        end
+        local n, tot, ini, sh, mx = 0, 0, 0, 0, 1
+        for _, r in ipairs(log) do
+            if type(r) == "table" and r.total then n = n + 1; tot = tot + r.total; ini = ini + (r.init or 0); sh = sh + (r.shell or 0); mx = math.max(mx, r.total) end
+        end
+        if n == 0 then return end
+        K.drawTextL(bb, string.format("%.1f s", tot / n), 64, x + 30, y + 52, C.teal, true)
+        K.drawTextL(bb, string.format("average of the last %d · KOReader start %.1f s · launcher to KOReader %.1f s", n, ini / n, sh / n), 22, x + 30, y + 132, K.DARK)
+        local rh = math.min(52, math.floor((h - 200) / math.max(1, #log)))
+        local Y = y + 180
+        local lw = math.floor(w * 0.3)
+        for _, r in ipairs(log) do
+            if type(r) == "table" and r.total and Y + rh <= y + h - 10 then
+                K.drawTextL(bb, tostring(r.app), 22, x + 30, Y + math.floor((rh - 30) / 2), K.BLACK, true)
+                local bw = math.floor((w - lw - 160) * r.total / mx)
+                local iw = math.floor((w - lw - 160) * math.min(r.total, r.init or 0) / mx)
+                K.fill(bb, x + lw, Y + 8, bw, rh - 16, C.lteal)
+                K.fill(bb, x + lw, Y + 8, iw, rh - 16, C.teal)
+                K.drawTextL(bb, string.format("%.1f s", r.total), 22, x + lw + bw + 10, Y + math.floor((rh - 30) / 2), K.BLACK)
+                Y = Y + rh
+            end
+        end
+        K.drawTextL(bb, "dark part: KOReader starting and loading the apps", 18, x + 30, y + h - 34, K.DARK)
+    end
+
     local function statusText()
         if paused then return "Paused" end
         return "Live · every " .. interval .. " s · " .. os.date("%H:%M:%S")
@@ -270,9 +302,10 @@ return function(on_close)
         return { {
             { text = "Overview", callback = function() page = "overview"; st:saveSetting("page", page); G.redraw(true) end },
             { text = "Processes", callback = function() page = "procs"; st:saveSetting("page", page); G.redraw(true) end },
+            { text = "Launches", callback = function() page = "launch"; st:saveSetting("page", page); G.redraw(true) end },
             { text = "Pause", callback = function()
                 paused = not paused
-                K.setBtn(G.buttons[1][3], paused and "Resume" or "Pause")
+                K.setBtn(G.buttons[1][4], paused and "Resume" or "Pause")
                 G.set(statusText()); G.redraw(false)
             end },
             { text = interval .. " s", callback = function()
@@ -280,7 +313,7 @@ return function(on_close)
                 for i, v in ipairs(INTERVALS) do if v == interval then k = i end end
                 interval = INTERVALS[k % #INTERVALS + 1]
                 st:saveSetting("interval", interval)
-                K.setBtn(G.buttons[1][4], interval .. " s")
+                K.setBtn(G.buttons[1][5], interval .. " s")
                 G.set(statusText()); G.redraw(false)
             end },
         } }
@@ -289,13 +322,19 @@ return function(on_close)
     G = K.game{ title = "System Monitor", color = C.navy,
         paint = function(bb, x, y, w, h)
             K.fill(bb, x, y, w, h, K.WHITE)
-            if page == "procs" then paintProcs(bb, x, y, w, h) else paintOverview(bb, x, y, w, h) end
+            if page == "procs" then paintProcs(bb, x, y, w, h)
+            elseif page == "launch" then paintLaunches(bb, x, y, w, h)
+            else paintOverview(bb, x, y, w, h) end
         end,
         on_close = on_close,
         on_exit = function() alive = false; saveBattery(); pcall(st.flush, st) end,
         rows = rowsSpec(),
         on_swipe = function(dir)
-            if dir == "west" or dir == "east" then page = page == "procs" and "overview" or "procs"; st:saveSetting("page", page); G.redraw(true) end
+            local order = { "overview", "procs", "launch" }
+            local k = 1
+            for i, p in ipairs(order) do if p == page then k = i end end
+            if dir == "west" then k = k % #order + 1 elseif dir == "east" then k = (k - 2) % #order + 1 else return end
+            page = order[k]; st:saveSetting("page", page); G.redraw(true)
         end }
     sample()
     G.set(statusText())
