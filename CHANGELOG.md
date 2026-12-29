@@ -102,3 +102,9 @@ was tested here (PC: x86 build + unit tests, ARM build under qemu) and what stil
   is on screen), as bars split into "KOReader starting and loading apps" and the rest, with the
   average. kobotools already recorded these times; now they are easy to compare before and after
   an update. Swipe left / right cycles Overview → Processes → Launches.
+
+## Stopped (Dec 29, 02:45 UTC)
+Rounds stopped early because this week's credit couldn't be checked (Viktor asked to stop if it
+might be running low). Everything above is pushed to `claude/ultimate-os`; nothing is on master.
+Still to do on a real Kobo: touch long-press timing, battery / front-light / temperature sysfs
+paths, and how fast it feels. Merging to master waits for Viktor's yes.
