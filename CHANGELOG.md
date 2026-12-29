@@ -71,3 +71,15 @@ was tested here (PC: x86 build + unit tests, ARM build under qemu) and what stil
   dialogs (Bastion's test builds towers, plays waves and upgrades through the screens).
 - **`tools/test-all.sh`** runs everything: launcher unit tests, app logic tests, scripted UI
   tests and all 798 apps under ktmock. Current result: all pass.
+
+## Round 4 — Delve, a card-battle dungeon run (Dec 29)
+- **New game: Delve** (Games): an original deck-building dungeon run made for e-ink (nothing
+  moves until you tap). 12 floors; after each one you choose between two rooms: Fight, Elite,
+  Camp (heal or +max HP) or Shrine (remove a card, buy one for gold, or take gold). Floor 12 is
+  the Ash Hydra. 17 cards (attacks, block, poison, hex, strength, chain draws, burn-up cards),
+  7 enemies that always show what they will do next turn. Tap an enemy to target it, tap a card
+  to play it. Run saved when you leave; record of deepest floor and wins.
+- Rules engine `ktdelve.lua` with 39,473 checks: damage / block / strength / hex / poison maths,
+  enemy turns, card conservation every step of 300 simulated runs. Balance: a simple bot beats
+  the boss in about 8% of runs, so it is winnable but needs real choices.
+- Scripted UI test plays whole runs through the screens (rooms, fights, rewards, camps, shrines).
