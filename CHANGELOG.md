@@ -130,3 +130,19 @@ The credit check was a false alarm (Viktor asked to restart), so rounds go on un
 - All main.lua files KOReader parses at each start: 1.40 MB → 1.11 MB; parsing them on the PC
   went from 31 ms to 21 ms (the Kobo's CPU is several times slower, so expect a bigger gap there).
 - Tests: the 13 apps open and get tapped under ktmock with 0 errors; all 799 apps still pass.
+
+## Round 9 — Outpost, a colony survival game (Dec 29)
+- **Outpost** (Games): keep a colony on a dusty planet alive for 40 sols, and end with 12 or more
+  colonists for a thriving colony. Every colonist breathes, drinks and eats each sol; build on a
+  4 × 4 grid of lots with metal: solar arrays, habitats, oxygenators, ice drills, greenhouses, mines,
+  labs and lounges. Buildings need power and a free worker; life support is served first.
+- The top shows each stock and how much it will change at the end of the sol, so you can plan
+  before tapping **Next sol**. Every building says whether it is working or why not (no worker,
+  not enough power, broken, switched off).
+- Dust storms (solar drops for 3 sols), meteors (repair for 2 metal), meteorites, births, and a
+  supply ship every 10 sols that brings newcomers if you have room and good morale. Five research
+  upgrades bought with science from labs. The colony is saved when you leave; best score kept.
+- Tests: `apps/kt_outpost.koplugin/test.lua` (22,731 checks: power, workers, priority, storms,
+  repairs, research, shortages, saves are plain data, same seed = same game; over 300 games a simple
+  planner thrives in about 3 of 10 while building at random never does) and a scripted UI test
+  (build through the lot dialog, switch a building off, play 45 sols, open research, log, rules).

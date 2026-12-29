@@ -157,6 +157,7 @@ return {
     { name = "dungeon", label = "Dungeon Crawl", desc = "Turn-based roguelike: explore 10 colour dungeon levels, fight, loot", cat = "Games" },
     { name = "bastion", label = "Bastion", desc = "Turn-based tower defense: build archers, frost, cannons and storm towers along a winding road, hold 20 waves", cat = "Games" },
     { name = "delve", label = "Delve", desc = "Card-battle dungeon run: build a deck, read enemy intents, pick your path down 12 floors to the Ash Hydra", cat = "Games" },
+    { name = "outpost", label = "Outpost", desc = "Turn-based colony on a dusty planet: balance oxygen, water, food and power, survive storms and meteors for 40 sols", cat = "Games" },
     { name = "morris", label = "Nine Men's Morris", desc = "Mills strategy board game vs computer or a friend", cat = "Games" },
     { name = "pig", label = "Pig Dice", desc = "Roll as long as you dare — a 1 loses your turn total. First to 100 vs CPU", cat = "Games" },
     { name = "futoshiki", label = "Futoshiki", desc = "Latin-square logic puzzle with greater-than signs, 4x4 to 7x7", cat = "Games" },

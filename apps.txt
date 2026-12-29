@@ -157,6 +157,7 @@ lemonade|Lemonade Stand|Run a lemonade stand for 30 days: weather, prices, stock
 dungeon|Dungeon Crawl|Turn-based roguelike: explore 10 colour dungeon levels, fight, loot|Games
 bastion|Bastion|Turn-based tower defense: build archers, frost, cannons and storm towers along a winding road, hold 20 waves|Games|2026-12-29
 delve|Delve|Card-battle dungeon run: build a deck, read enemy intents, pick your path down 12 floors to the Ash Hydra|Games|2026-12-29
+outpost|Outpost|Turn-based colony on a dusty planet: balance oxygen, water, food and power, survive storms and meteors for 40 sols|Games|2026-12-29
 morris|Nine Men's Morris|Mills strategy board game vs computer or a friend|Games
 pig|Pig Dice|Roll as long as you dare — a 1 loses your turn total. First to 100 vs CPU|Games
 futoshiki|Futoshiki|Latin-square logic puzzle with greater-than signs, 4x4 to 7x7|Games
