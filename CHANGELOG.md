@@ -239,5 +239,5 @@ Viktor said merge: rounds 1–12 went to master (merge commit 423e5fb). Work goe
   first run are read back. All 801 apps pass (80 taps per run); 89 of them had a game in progress
   saved and restored it, and 447 settings files were written and read again.
 - Broken saves: the 89 saved games were then replaced with a save of the wrong shape and each app
-  opened again: none crashed (each set the bad save aside and started fresh).
+  opened again: none crashed.
 - No app needed a fix this round; the test is in the tools for future changes.
