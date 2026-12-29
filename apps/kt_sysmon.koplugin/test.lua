@@ -71,5 +71,11 @@ if lfs_ok then
 end
 check(M.parseMeminfo(M.slurp("/proc/meminfo")).total > 0, "live meminfo")
 check(M.parseStat(M.slurp("/proc/stat")).all ~= nil, "live stat")
+-- du
+local du = M.parseDu("12\tbooks\n345678\t.kobotools/\n9\tnotes\nnot a line\n345678\t.adds\n")
+check(#du == 4 and du[1].kb == 345678 and du[1].name == ".adds" and du[2].name == ".kobotools" and du[4].name == "notes", "parseDu: biggest first, then by name")
+check(M.duCommand("/mnt/on'board"):find("'/mnt/on'\\''board'", 1, true) ~= nil, "du command quotes the path")
+check(#M.parseDu("") == 0 and #M.parseDu(nil) == 0, "empty du")
+
 print(string.format("%d checks, %d failed", checks, fails))
 os.exit(fails == 0 and 0 or 1)

@@ -221,3 +221,14 @@ Viktor said merge: rounds 1–12 went to master (merge commit 423e5fb). Work goe
 - Tests: launcher checks 11,926 → 12,209 (Auto theme at 6 AM, 7 AM, 9 PM and without a clock;
   light zones; pin order after pinning, unpinning and pinning again). ARM build passes its qemu
   self-test.
+
+## Round 16 — System Monitor: Storage page (Dec 29)
+- **Storage** page in System Monitor: free space on the books partition and the system, the
+  biggest folders on the Kobo (hidden ones too, like .adds and .kobotools) and, separately, which
+  kobotools apps keep the most data (caches, saves, downloads), as bars with sizes. It measures
+  when you open the page (du can take a few seconds on a big library), never in the background;
+  tap Storage again to measure again. Swipe sideways cycles all four pages.
+- The buttons are now two rows: the four pages, then Pause / Resume and "Every 2 s" (interval).
+- Tests: du parsing and path quoting (29 checks in `test.lua`), a new scripted UI test (every
+  page, the measurement, pause, interval), and 3 seeds × 150 random taps under ktmock;
+  `KT_ONBOARD=<folder>` points the page at another folder for testing.
