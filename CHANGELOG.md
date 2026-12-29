@@ -121,3 +121,12 @@ The credit check was a false alarm (Viktor asked to restart), so rounds go on un
 - Tests: launcher checks 11,000 → 11,738 (every one of the 64 Home combinations, with and without
   the banner: right sections shown, every button on screen; settings parse / save round trip).
   ARM build passes its qemu self-test; all 799 apps still pass under ktmock.
+
+## Round 8 — 13 more apps split for faster starts (Dec 29)
+- `tools/stubify-deep.py` now also understands the shared-helper registration
+  (`H.register("<name>", function(on_close) ... end)`), which converted 13 more apps: arXiv,
+  Dictionary, Gemini, GitHub, Hacker News, ISS Tracker, Lobsters, Mastodon, On This Day, Quakes,
+  System Info, Weather, Wikipedia. Each `app.lua` differs from the old `main.lua` in exactly 3 lines.
+- All main.lua files KOReader parses at each start: 1.40 MB → 1.11 MB; parsing them on the PC
+  went from 31 ms to 21 ms (the Kobo's CPU is several times slower, so expect a bigger gap there).
+- Tests: the 13 apps open and get tapped under ktmock with 0 errors; all 799 apps still pass.

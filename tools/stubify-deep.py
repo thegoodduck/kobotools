@@ -9,7 +9,8 @@ Only files whose top level (lines at column 0) is side-effect free are converted
   comments, blank lines, `local x = <anything that doesn't touch KOReader, files or globals>`,
   `local function f(...)`, `function T.f(...)` / `function T:f(...)` for a local table T,
   `T.field = ...` for a local T, closing `end` / `}` lines, the one `_G.KT_APPS.<name> = function(on_close)`
-  registration, and the standard `return WidgetContainer:extend{ name = "kt_<name>", is_doc_only = false }`.
+  registration (or the shared-helper form `H.register("<name>", function(on_close) ... end)` when
+  H.register only stores the function in _G.KT_APPS), and the standard `return WidgetContainer:extend{ name = "kt_<name>", is_doc_only = false }`.
 Anything else at the top level (other globals, calls, if/for/do blocks, `local x = f()` other than
 require) means the plugin does work when KOReader loads it, so it is left as it is.
 
@@ -34,7 +35,24 @@ SIDE = re.compile(r'UIManager|os\.execute|io\.(open|popen|write)|os\.remove|os\.
 def analyse(text, name):
     lines = text.split("\n")
     reg = [i for i, l in enumerate(lines) if l.startswith("_G.KT_APPS.")]
-    if len(reg) != 1 or not re.match(r'^_G\.KT_APPS\.%s = function\(on_close\)\s*$' % re.escape(name), lines[reg[0]]):
+    close = None  # line of the registration's closing "end)" (H.register form only)
+    hreg = [i for i, l in enumerate(lines) if re.match(r'^\w+\.register\(', l)]
+    if not reg and len(hreg) == 1:
+        # shared-helper form: H.register("<name>", function(on_close) ... end), with H.register only
+        # storing fn in _G.KT_APPS
+        m = re.match(r'^(\w+)\.register\("%s", function\(on_close\)\s*$' % re.escape(name), lines[hreg[0]])
+        if not m:
+            return None, "registration is not the single plain one"
+        h = m.group(1)
+        body = re.search(r'\nfunction %s\.register\(name, fn\)\n((?:    .*\n)*?)end\n' % h, text)
+        if not body or [x.strip() for x in body.group(1).strip().split("\n")] != \
+                ['_G.KT_APPS = rawget(_G, "KT_APPS") or {}', '_G.KT_APPS[name] = fn']:
+            return None, "register helper does more than store the app"
+        ends = [j for j in range(hreg[0] + 1, len(lines)) if lines[j].rstrip() == "end)"]
+        if not ends:
+            return None, "registration not closed"
+        reg, close = hreg, ends[0]
+    elif len(reg) != 1 or not re.match(r'^_G\.KT_APPS\.%s = function\(on_close\)\s*$' % re.escape(name), lines[reg[0]]):
         return None, "registration is not the single plain one"
     locals_ = set()
     tail = None
@@ -56,7 +74,7 @@ def analyse(text, name):
             continue
         if re.match(r'^(end|\}|\})[\s,);]*(--.*)?$', s) or re.match(r'^end\)?\s*(--.*)?$', s) or re.match(r'^[\]\)}]+[,;]?\s*$', s):
             continue
-        if i == reg[0] or s == '_G.KT_APPS = rawget(_G, "KT_APPS") or {}':
+        if i == reg[0] or i == close or s == '_G.KT_APPS = rawget(_G, "KT_APPS") or {}':
             continue
         if s == 'return WidgetContainer:extend{ name = "kt_%s", is_doc_only = false }' % name or \
            s == 'return require("ui/widget/container/widgetcontainer"):extend{ name = "kt_%s", is_doc_only = false }' % name:
@@ -111,15 +129,19 @@ def analyse(text, name):
         return None, "no standard return"
     if tail < reg[0]:
         return None, "return before the app"
-    return (lines, reg[0], tail), "ok"
+    if close is not None and close > tail:
+        return None, "return before the app ends"
+    return (lines, reg[0], tail, close), "ok"
 
 
 def rewrite(path, name, res):
-    lines, reg, tail = res
+    lines, reg, tail, close = res
     app = list(lines)
     app[reg] = "local __kt_app = function(on_close)"
+    if close is not None:
+        app[close] = "end"
     app[tail] = "return __kt_app"
-    first = lines[0] if lines[0].startswith("--") else "-- kobotools app"
+    first = lines[0] if lines[0].startswith("--") and "shared helper" not in lines[0] else '-- kobotools app "%s"' % name
     stub = [first,
             "-- The app itself is in app.lua, read the first time it is opened, so KOReader doesn't parse",
             "-- every app at each start (see tools/stubify-deep.py).",
