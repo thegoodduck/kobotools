@@ -332,3 +332,8 @@ Viktor said merge: rounds 1–12 went to master (merge commit 423e5fb). Work goe
   right number of mines, a safe first tap and safe neighbours, all 120 no-guess and confirmed
   by the solver, each built in under 0.45 s (about 1 ms each on the PC), opening every safe square
   wins; the solver refuses a board that needs a guess. Random taps and the reopen test pass.
+
+## Round 26 — a guide to the launcher (Dec 29)
+- New `docs/launcher.md`: every screen, touch gesture and setting, the files the launcher keeps
+  (and how to reset each), how e-ink refreshes are chosen, and how to build, test and preview it.
+  The README points to it and to this changelog.
