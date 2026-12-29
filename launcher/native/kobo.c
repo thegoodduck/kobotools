@@ -472,6 +472,7 @@ int main(int argc, char **argv)
         if (ui.st.have_time) strftime(today, sizeof today, "%Y-%m-%d", &ui.st.now);
         if (getenv("KT_TODAY")) snprintf(today, sizeof today, "%.15s", getenv("KT_TODAY"));
         ui_mark_new(&ui, today, was_opened);
+        ui_pick_tries(&ui, ui.st.have_time ? ui.st.now.tm_year * 366 + ui.st.now.tm_yday : 0);
     }
     if (ui.set.start == START_LAST) load_state(state, &ui);
     else if (ui.set.start == START_ALL) { ui_set_cat(&ui, 0); ui.mode = MODE_APPS; }

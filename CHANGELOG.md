@@ -255,3 +255,13 @@ Viktor said merge: rounds 1–12 went to master (merge commit 423e5fb). Work goe
   change, 36 placements always fill the board, same date = same village; a greedy player averages
   87 points against 45 placing at random), a scripted UI test that fills the board through taps,
   3 seeds × 250 random taps, and the reopen test.
+
+## Round 19 — "Try something new today" on Home (Dec 29)
+- With 800+ apps, most never get opened. Home now ends with **Try something new today**: five
+  apps you have never opened (not launched, not recent, not pinned, no saved game), a fresh set
+  each day and the same set all day. It shows whenever there's room below the other sections.
+- Settings → Home shows has a seventh button, **Try**, to turn it off (saved as `try=0`, so
+  layouts saved before this round keep it on).
+- Tests: launcher checks 12,209 → 12,757 (picks distinct and never opened, same day = same picks,
+  next day = others, shown when there's room, all five when other sections are hidden, off
+  switch); ARM build passes its qemu self-test.

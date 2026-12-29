@@ -43,7 +43,7 @@ int main(int argc, char **argv)
     Settings s, t;
     ui_defaults(&s);
     s.theme = THEME_NIGHT; s.layout = LAYOUT_LIST; s.start = START_LAST; s.clock24 = 0; s.descs = 0; s.idle_min = 30;
-    s.home = HOME_GAUGES | HOME_RECENT | HOME_NEW; s.sort = SORT_USED; s.night_auto = 1;
+    s.home = HOME_GAUGES | HOME_RECENT | HOME_NEW; s.sort = SORT_USED; s.night_auto = 1; s.try_today = 0;
     char buf[512];
     ui_settings_format(&s, buf, sizeof buf);
     ui_defaults(&t);
@@ -159,7 +159,7 @@ int main(int argc, char **argv)
     ui_render(&ui, &c);
     int nopt = 0;
     for (int i = 0; i < ui.nhits; i++) if (ui.hits[i].kind == HIT_OPT) nopt++;
-    CHECK(nopt == 6 + 3 + 2 + 3 + 2 + 2 + 4 + 6, "settings buttons: %d", nopt);
+    CHECK(nopt == 6 + 3 + 2 + 3 + 2 + 2 + 4 + 7, "settings buttons: %d", nopt);
     const Hit *night = find_hit(&ui, HIT_OPT, 0 * 16 + THEME_NIGHT);
     CHECK(night && ui_apply(&ui, night) == UI_REDRAW && ui.set.theme == THEME_NIGHT && ui.dirty_settings, "theme -> Night");
     CHECK(night && ui_apply(&ui, night) == UI_IGNORED, "same theme again is ignored");
@@ -226,6 +226,49 @@ int main(int argc, char **argv)
     ui_set_uses(&ui, "");
     ui_set_mode(&ui, MODE_SETTINGS);
     ui_render(&ui, &c);
+
+    // "Try something new": never-opened apps, the same set all day, another set the next day
+    {
+        ui_set_mode(&ui, MODE_HOME);
+        ui_pick_tries(&ui, 1000);
+        int a1[5], n1 = ui.ntries;
+        memcpy(a1, ui.tries, sizeof a1);
+        CHECK(n1 == 5, "five picks (%d)", n1);
+        int dup = 0, bad = 0;
+        for (int i = 0; i < n1; i++) {
+            const App *ap = &ui.apps[a1[i]];
+            bad += ap->uses || ap->fav || ap->saved;
+            for (int k = 0; k < ui.nrecent; k++) bad += ui.recent[k] == a1[i];
+            for (int j = 0; j < i; j++) dup += a1[i] == a1[j];
+        }
+        CHECK(!dup && !bad, "picks are distinct and never opened");
+        ui_pick_tries(&ui, 1000);
+        CHECK(!memcmp(a1, ui.tries, sizeof a1), "same day, same picks");
+        ui_pick_tries(&ui, 1001);
+        CHECK(memcmp(a1, ui.tries, sizeof a1) != 0, "next day, other picks");
+        ui.set.try_today = 1; ui.set.home = HOME_ALL;
+        ui_render(&ui, &c);
+        int shown = 0;
+        for (int i = 0; i < ui.nhits; i++) for (int k = 0; k < ui.ntries; k++) shown += ui.hits[i].kind == HIT_APP && ui.hits[i].arg == ui.tries[k];
+        CHECK(shown >= 1 || ui.nrecent > 0, "Home shows today's picks when there is room (%d)", shown);
+        ui.set.home = 0;
+        ui_render(&ui, &c);
+        shown = 0;
+        for (int i = 0; i < ui.nhits; i++) for (int k = 0; k < ui.ntries; k++) shown += ui.hits[i].kind == HIT_APP && ui.hits[i].arg == ui.tries[k];
+        CHECK(shown == ui.ntries, "with other sections hidden, all picks show (%d)", shown);
+        ui.set.try_today = 0;
+        ui_render(&ui, &c);
+        shown = 0;
+        for (int i = 0; i < ui.nhits; i++) for (int k = 0; k < ui.ntries; k++) shown += ui.hits[i].kind == HIT_APP && ui.hits[i].arg == ui.tries[k];
+        CHECK(shown == 0, "Try turned off");
+        ui.set.try_today = 1; ui.set.home = HOME_ALL;
+        ui_set_mode(&ui, MODE_SETTINGS);
+        ui_render(&ui, &c);
+        const Hit *tb = find_hit(&ui, HIT_OPT, 7 * 16 + NHOMESECS);
+        CHECK(tb && ui_apply(&ui, tb) == UI_REDRAW && !ui.set.try_today, "Settings: Try button turns it off");
+        ui.set.try_today = 1;
+        ui_render(&ui, &c);
+    }
 
     // Home sections follow the setting; low battery banner never breaks the layout
     ui_set_mode(&ui, MODE_HOME);

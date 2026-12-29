@@ -561,6 +561,7 @@ void ui_defaults(Settings *s)
     s->descs = 1;
     s->idle_min = 10;
     s->home = HOME_ALL;
+    s->try_today = 1;
 }
 
 static const char *home_keys[NHOMESECS] = { "gauges", "light", "pinned", "continue", "recent", "new" };
@@ -581,6 +582,7 @@ void ui_settings_parse(Settings *s, const char *t)
             if (!strcmp(k, "idle")) for (int i = 0; i < 4; i++) { if (n == idle_choices[i]) s->idle_min = n; }
             if (!strcmp(k, "sort")) s->sort = !strcasecmp(v, "used") ? SORT_USED : SORT_AZ;
             if (!strcmp(k, "night_auto")) s->night_auto = n != 0;
+            if (!strcmp(k, "try")) s->try_today = n != 0;
             if (!strcmp(k, "home")) { // comma-separated section names, or "none"
                 int m = 0;
                 for (int i = 0; i < NHOMESECS; i++) {
@@ -603,9 +605,9 @@ int ui_settings_format(const Settings *s, char *out, int n)
     char hs[64] = "";
     for (int i = 0; i < NHOMESECS; i++)
         if (s->home & (1 << i)) { if (hs[0]) strcat(hs, ","); strcat(hs, home_keys[i]); }
-    return snprintf(out, n, "theme=%s\nlayout=%s\nstart=%s\nclock24=%d\ndescs=%d\nidle=%d\nhome=%s\nsort=%s\nnight_auto=%d\n", ui_theme_name(s->theme),
+    return snprintf(out, n, "theme=%s\nlayout=%s\nstart=%s\nclock24=%d\ndescs=%d\nidle=%d\nhome=%s\nsort=%s\nnight_auto=%d\ntry=%d\n", ui_theme_name(s->theme),
                     ui_layout_name(s->layout), st[start], s->clock24, s->descs, s->idle_min, hs[0] ? hs : "none",
-                    s->sort == SORT_USED ? "used" : "az", s->night_auto);
+                    s->sort == SORT_USED ? "used" : "az", s->night_auto, s->try_today);
 }
 
 int ui_load(UI *ui, const char *apps_txt, int (*keep)(const char *name))
@@ -1392,7 +1394,11 @@ static void render_home(UI *ui, Canvas *c, int y0, int y1)
         y += section_title(ui, c, y, secs[k].title, secs[k].n, 5, secs[k].view);
         y += app_row(ui, c, y, secs[k].list, secs[k].n, 5) + gap;
     }
-    if (!(hs & (HOME_PINNED | HOME_CONT | HOME_RECENT | HOME_NEW)) && y + P(80) <= y1)
+    if (ui->set.try_today && ui->ntries && y + row_h - gap <= y1) {
+        y += section_title(ui, c, y, "Try something new today", ui->ntries, 5, NULL);
+        y += app_row(ui, c, y, ui->tries, ui->ntries, 5) + gap;
+    }
+    if (!(hs & (HOME_PINNED | HOME_CONT | HOME_RECENT | HOME_NEW)) && !(ui->set.try_today && ui->ntries) && y + P(80) <= y1)
         text(c, M, y + P(50), "Choose what Home shows in Settings (the gear above).", P(26), 0, T->sub);
     else if (!ui->nrecent && !nfav && y + P(80) <= y1)
         text(c, M, y + P(50), "Tip: tap a category above, or the magnifier to search every app.", P(26), 0, T->sub);
@@ -1502,7 +1508,7 @@ static void render_settings(UI *ui, Canvas *c, int y0, int y1)
     static const char *clk[] = { "24-hour", "12-hour" };
     static const char *dsc[] = { "Show", "Hide" };
     static const char *idl[] = { "5 min", "10 min", "30 min", "1 hour" };
-    static const char *hms[] = { "Gauges", "Light", "Pinned", "Playing", "Recent", "New" };
+    static const char *hms[] = { "Gauges", "Light", "Pinned", "Playing", "Recent", "New", "Try" };
     static const char *srt[] = { "A to Z", "Most used first" };
     struct { const char *title, **choices; int n, cur; } opts[NOPTS] = {
         { ui->set.night_auto ? "Theme (Auto: Night from 8 PM to 7 AM)" : "Theme", th, 6, ui->set.night_auto ? 5 : ui->set.theme },
@@ -1512,7 +1518,7 @@ static void render_settings(UI *ui, Canvas *c, int y0, int y1)
         { "Clock", clk, 2, ui->set.clock24 ? 0 : 1 },
         { "App descriptions", dsc, 2, ui->set.descs ? 0 : 1 },
         { "Back to the Kobo home after", idl, 4, ui->set.idle_min == 5 ? 0 : ui->set.idle_min == 30 ? 2 : ui->set.idle_min == 60 ? 3 : 1 },
-        { "Home shows (tap to turn on or off)", hms, NHOMESECS, -1 },
+        { "Home shows (tap to turn on or off)", hms, NHOMESECS + 1, -1 },
     };
     int rh = (y1 - y0 - P(110)) / NOPTS;
     if (rh > P(170)) rh = P(170);
@@ -1524,7 +1530,7 @@ static void render_settings(UI *ui, Canvas *c, int y0, int y1)
             int x = M + i * (bw + gap);
             Col bc = head_accent();
             if (o == OPT_THEME) bc = i >= NTHEMES ? GREY(T->night ? 200 : 40) : themes[i].night ? GREY(T->night ? 200 : 40) : themes[i].head;
-            int on = o == OPT_HOME ? (ui->set.home >> i) & 1 : i == opts[o].cur;
+            int on = o == OPT_HOME ? (i < NHOMESECS ? (ui->set.home >> i) & 1 : ui->set.try_today) : i == opts[o].cur;
             button(c, x, y + P(56), bw, bh, opts[o].choices[i], n > 5 ? P(27) : P(30), on, 1, bc);
             add_hit(ui, x, y + P(50), bw + gap, bh + P(12), HIT_OPT, o * 16 + i);
         }
@@ -1534,6 +1540,27 @@ static void render_settings(UI *ui, Canvas *c, int y0, int y1)
     snprintf(buf, sizeof buf, "kt-home 2 · %d apps · built %s", ui->napps, __DATE__);
     text(c, M, y + P(40), buf, P(24), 0, T->sub);
     text(c, M, y + P(76), "Press and hold an app to pin it to Home. Swipe sideways to turn pages.", P(22), 0, T->sub);
+}
+
+void ui_pick_tries(UI *ui, int daynum)
+{
+    static int cand[MAX_APPS];
+    int n = 0;
+    for (int i = 0; i < ui->napps; i++) {
+        const App *a = &ui->apps[i];
+        if (a->uses || a->fav || a->saved) continue;
+        int rec = 0;
+        for (int k = 0; k < ui->nrecent; k++) rec |= ui->recent[k] == i;
+        if (!rec) cand[n++] = i;
+    }
+    ui->ntries = 0;
+    unsigned s = (unsigned)daynum * 2654435761u + 12345u;
+    for (int k = 0; k < 5 && n > 0; k++) { // a partial shuffle seeded by the day
+        s = s * 1103515245u + 12345u;
+        int j = (int)((s >> 8) % (unsigned)n);
+        ui->tries[ui->ntries++] = cand[j];
+        cand[j] = cand[--n];
+    }
 }
 
 int ui_theme_now(const UI *ui)
@@ -1697,6 +1724,7 @@ int ui_apply(UI *ui, const Hit *h)
         if (o == OPT_IDLE) s->idle_min = idle_choices[v & 3];
         if (o == OPT_SORT && v < NSORTS) s->sort = v;
         if (o == OPT_HOME && v < NHOMESECS) s->home ^= 1 << v;
+        if (o == OPT_HOME && v == NHOMESECS) s->try_today = !s->try_today;
         if (!memcmp(&old, s, sizeof old)) return UI_IGNORED;
         ui->dirty_settings = 1;
         return UI_REDRAW;

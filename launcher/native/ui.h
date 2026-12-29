@@ -48,6 +48,7 @@ typedef struct {
     int home;     // HOME_* bits: which sections the Home screen shows
     int sort;     // SORT_*: order of apps in All and the category tabs
     int night_auto; // 1 = the Night theme from 8 PM to 7 AM, `theme` the rest of the day
+    int try_today;  // 1 = Home shows "Try something new": apps you never opened, a new set each day
 } Settings;
 
 // Home screen sections (Settings.home bits), in the order Settings lists them
@@ -95,6 +96,7 @@ typedef struct {
     char toast[96]; // one-line message drawn at the bottom of the next render, then cleared
     Hit hits[MAX_HITS];
     int nhits;
+    int tries[5], ntries; // today's "Try something new" picks (filled by ui_pick_tries)
     int status_h;   // height of the status bar drawn by the last render (for minute refreshes)
     int clock_y0, clock_y1; // Home clock card rows drawn by the last render (0,0 = none)
 } UI;
@@ -142,4 +144,6 @@ int ui_longpress(UI *ui, const Hit *h);
 void ui_search_rect(const UI *ui, const Canvas *c, int *y0, int *y1);
 const char *ui_theme_name(int t);
 int ui_theme_now(const UI *ui); // the theme drawn now (night_auto and the clock decide)
+// pick up to 5 apps never opened (no launches, not recent, not pinned, no saved game) for the day
+void ui_pick_tries(UI *ui, int daynum);
 const char *ui_layout_name(int l);
