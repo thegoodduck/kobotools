@@ -83,3 +83,16 @@ was tested here (PC: x86 build + unit tests, ARM build under qemu) and what stil
   enemy turns, card conservation every step of 300 simulated runs. Balance: a simple bot beats
   the boss in about 8% of runs, so it is winnable but needs real choices.
 - Scripted UI test plays whole runs through the screens (rooms, fights, rewards, camps, shrines).
+
+## Round 5 — every app opens faster (Dec 29)
+- KOReader reads **every** plugin's main.lua each time any app opens. 75 apps (many of the big
+  classic games: Chess, Klondike, FreeCell, Sudoku, Hex, 2048, Mines, …) kept all their code
+  in main.lua because the old splitter refused files with helper code above the app.
+- New `tools/stubify-deep.py` splits those too, but only when the file's top level is free of
+  load-time side effects (no globals, KOReader calls, files, timers; loops that only fill local
+  tables are allowed). **70 apps converted: 1.25 MB less Lua parsed at each app start** (2.64 → 1.40 MB).
+  Measured on the PC: parsing all plugins went from 69 ms to 36 ms; the Kobo's CPU is much
+  slower, so the saving there should be several times larger (not measured on the device).
+- Each converted file differs from the original in exactly two lines (checked for all 70); all
+  of them pass ktmock again. Left alone: 24 apps that register several things or do work when
+  loaded (YouTube, Chromium, Weather, …) and 7 with unusual layouts.
