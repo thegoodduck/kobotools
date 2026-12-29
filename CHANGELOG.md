@@ -173,6 +173,6 @@ The credit check was a false alarm (Viktor asked to restart), so rounds go on un
   (`function(on_close, start_url)`). That converted Lite Web, Reddit (Snoo), Word of the Day,
   Periodic Table, Anagram, Recipe Scaler and Sokoban.
 - All main.lua files KOReader parses at each start: 1.11 MB → 0.88 MB (2.64 MB before round 5);
-  parsing them on the PC: 21 ms → 20 ms here (36 ms → 20 ms over rounds 8 and 12; most of what's
+  parsing them on the PC: 21 ms → 20 ms (31 ms → 20 ms over rounds 8 and 12, measured the same way; most of what's
   left is the per-file cost of 800 small stubs).
 - Tests: the 7 apps pass 3 seeds × 150 random taps under ktmock; all 800 apps pass.
