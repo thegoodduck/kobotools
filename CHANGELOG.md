@@ -301,3 +301,15 @@ Viktor said merge: rounds 1–12 went to master (merge commit 423e5fb). Work goe
   games the computer never shoots a square twice and always sinks the fleet, in 50.5 shots on
   average (worst 66 of 100).
 - No bugs found in these engines; the checks now run in tools/test-all.sh.
+
+## Round 23 — search forgives typos and takes several words (Dec 29)
+- **Typos**: when you type 4 letters or more, an app whose name has a word within one typo of
+  what you typed (two typos from 7 letters) is found too, listed after the exact matches:
+  "minesweper" finds Minesweeper, "sudoko" Sudoku, "wether" Weather, "battelship" Battleship. A
+  swap of two letters counts as one typo, and a word you're still typing counts too.
+- **Several words**: "card patience" finds the apps that mention both words anywhere in the name,
+  description or category, not only the exact phrase.
+- Fixed a test that kept a pointer to a button from before a redraw (the test, not the launcher).
+- Tests: launcher checks 16,760 → 16,767 (typos found in the top 5, nonsense finds nothing,
+  exact name still first, every two-word result has both words) plus the fuzz run; ARM build passes
+  its qemu self-test.

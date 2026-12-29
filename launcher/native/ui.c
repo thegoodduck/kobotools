@@ -874,6 +874,51 @@ static const char *stristr(const char *h, const char *n)
     return NULL;
 }
 
+// edit distance between a and b (lower case, at most 31 chars each), counting a swap of two
+// neighbouring letters as one edit; stops early once it is sure to exceed max
+static int typo_dist(const char *a, int la, const char *b, int lb, int max)
+{
+    int d[33][33];
+    if (la > 31 || lb > 31 || abs(la - lb) > max) return max + 1;
+    for (int i = 0; i <= la; i++) d[i][0] = i;
+    for (int j = 0; j <= lb; j++) d[0][j] = j;
+    for (int i = 1; i <= la; i++) {
+        int rowmin = 1 << 20;
+        for (int j = 1; j <= lb; j++) {
+            int cost = a[i - 1] != b[j - 1];
+            int v = d[i - 1][j] + 1;
+            if (d[i][j - 1] + 1 < v) v = d[i][j - 1] + 1;
+            if (d[i - 1][j - 1] + cost < v) v = d[i - 1][j - 1] + cost;
+            if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] && d[i - 2][j - 2] + 1 < v) v = d[i - 2][j - 2] + 1;
+            d[i][j] = v;
+            if (v < rowmin) rowmin = v;
+        }
+        if (rowmin > max) return max + 1;
+    }
+    return d[la][lb];
+}
+
+// 1 if a word of text (or its start, as long as the query) is within a typo or two of q
+static int typo_match(const char *text, const char *q)
+{
+    char lq[32];
+    int lqn = 0;
+    for (const char *p = q; *p && lqn < 31; p++) lq[lqn++] = (char)tolower((unsigned char)*p);
+    if (lqn < 4) return 0; // too short to guess what was meant
+    int max = lqn >= 7 ? 2 : 1;
+    const char *t = text;
+    while (*t) {
+        while (*t && !isalnum((unsigned char)*t)) t++;
+        char w[32];
+        int wn = 0;
+        while (*t && isalnum((unsigned char)*t)) { if (wn < 31) w[wn++] = (char)tolower((unsigned char)*t); t++; }
+        if (!wn) continue;
+        if (typo_dist(lq, lqn, w, wn, max) <= max) return 1;
+        if (wn > lqn && typo_dist(lq, lqn, w, lqn, max) <= max) return 1; // still typing the word
+    }
+    return 0;
+}
+
 static int search_rank(const App *a, const char *q)
 {
     const char *p = stristr(a->label, q);
@@ -881,6 +926,18 @@ static int search_rank(const App *a, const char *q)
     if (p && !isalnum((unsigned char)p[-1])) return 1; // a word of the label starts with it
     if (p) return 2;
     if (stristr(a->name, q) || stristr(a->desc, q) || stristr(a->cat, q)) return 3;
+    // several words: each one somewhere in the label, name, description or category
+    if (strchr(q, ' ')) {
+        char buf[MAX_QUERY];
+        snprintf(buf, sizeof buf, "%s", q);
+        int words = 0, found = 0;
+        for (char *w = strtok(buf, " "); w; w = strtok(NULL, " ")) {
+            words++;
+            if (stristr(a->label, w) || stristr(a->name, w) || stristr(a->desc, w) || stristr(a->cat, w)) found++;
+        }
+        if (words > 1 && found == words) return 3;
+    }
+    if (!strchr(q, ' ') && typo_match(a->label, q)) return 4; // a typo in the name
     return -1;
 }
 

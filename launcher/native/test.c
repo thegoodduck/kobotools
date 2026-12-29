@@ -1,3 +1,4 @@
+#define _GNU_SOURCE // strcasestr
 // Unit tests for the launcher UI (no screen needed). Build and run:
 //   launcher/native/test.sh   (gcc with AddressSanitizer + UBSan, renders every screen)
 #include "ui.h"
@@ -106,6 +107,39 @@ int main(int argc, char **argv)
     CHECK(ui_longpress(&ui, &notapp) == UI_IGNORED, "long press on a button is ignored");
     CHECK(ui_longpress(&ui, NULL) == UI_IGNORED, "long press on nothing is ignored");
 
+    // search: typos and several words
+    {
+        const char *typo[][2] = { { "sudoko", "sudoku" }, { "chsss", NULL }, { "wether", "weather" }, { "minesweper", "minesweeper" },
+                                  { "battelship", "battleship" }, { "solitiare", NULL } };
+        for (int t = 0; t < 6; t++) {
+            snprintf(ui.query, sizeof ui.query, "%s", typo[t][0]);
+            ui_search(&ui);
+            if (typo[t][1]) {
+                int at = -1, want = ui_find_app(&ui, typo[t][1]);
+                for (int i = 0; i < ui.nview && i < 5; i++) if (ui.view[i] == want) at = i;
+                CHECK(want < 0 || at >= 0, "typo '%s' finds %s in the top 5", typo[t][0], typo[t][1]);
+            }
+        }
+        snprintf(ui.query, sizeof ui.query, "%s", "zzqx");
+        ui_search(&ui);
+        CHECK(ui.nview == 0, "nonsense finds nothing (%d)", ui.nview);
+        snprintf(ui.query, sizeof ui.query, "%s", "sudoku");
+        ui_search(&ui);
+        int exact = ui.nview ? ui.view[0] : -1;
+        CHECK(exact >= 0 && !strcasecmp(ui.apps[exact].label, "Sudoku"), "exact name comes first");
+        snprintf(ui.query, sizeof ui.query, "%s", "card patience");
+        ui_search(&ui);
+        int both = 1;
+        for (int i = 0; i < ui.nview; i++) {
+            const App *ap = &ui.apps[ui.view[i]];
+            int c1 = strcasestr(ap->label, "card") || strcasestr(ap->desc, "card") || strcasestr(ap->name, "card") || strcasestr(ap->cat, "card");
+            int c2 = strcasestr(ap->label, "patience") || strcasestr(ap->desc, "patience") || strcasestr(ap->name, "patience") || strcasestr(ap->cat, "patience");
+            both &= c1 && c2;
+        }
+        CHECK(ui.nview > 0 && both, "two words: every result has both (%d results)", ui.nview);
+        ui.query[0] = 0;
+    }
+
     // search ranking
     snprintf(ui.query, sizeof ui.query, "chess");
     ui_search(&ui);
@@ -134,8 +168,8 @@ int main(int argc, char **argv)
     CHECK(ui.nview > 0, "sudo matches (%d)", ui.nview);
     const Hit *bk = find_hit(&ui, HIT_KEY, KEY_BKSP);
     CHECK(bk && ui_apply(&ui, bk) == UI_KEY && !strcmp(ui.query, "sud"), "backspace");
-    const Hit *sp = find_hit(&ui, HIT_KEY, KEY_SPACE);
     ui_render(&ui, &c);
+    const Hit *sp = find_hit(&ui, HIT_KEY, KEY_SPACE); // look hits up after the render that made them
     CHECK(sp && ui_apply(&ui, sp) == UI_KEY, "space");
     ui_render(&ui, &c);
     sp = find_hit(&ui, HIT_KEY, KEY_SPACE);
