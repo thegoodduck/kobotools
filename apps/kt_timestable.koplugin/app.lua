@@ -45,6 +45,7 @@ return function(on_close)
     G = K.game{ title = "Times Tables", color = K.C.navy, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "Quiz me", callback = function() streak = 0; ask() end },
           { text = "Answer…", callback = function() if not quiz then return end K.input(quiz[1] .. " × " .. quiz[2] .. " =", "", function(t)
+              if not quiz then return end -- back to Explore while the dialog was open
               if tonumber(t) == quiz[1] * quiz[2] then streak = streak + 1; if streak > best then best = streak; st:saveSetting("best", best); st:flush() end G.set("✓ Correct! " .. quiz[1] .. " × " .. quiz[2] .. " = " .. quiz[1] * quiz[2]); ask()
               else G.set("✗ " .. quiz[1] .. " × " .. quiz[2] .. " = " .. quiz[1] * quiz[2] .. " — streak reset"); streak = 0; ask() end
           end, "", true) end },

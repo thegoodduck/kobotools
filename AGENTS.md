@@ -75,7 +75,8 @@ not in the repo.
 Everything at once: `tools/test-all.sh`. Without the KOReader emulator (e.g. in a cloud sandbox): `tools/ktmock/run-all.sh [app ...]` runs every
 app (or the named ones) under plain LuaJIT with a stand-in for KOReader's widgets: it opens the app,
 paints it, taps buttons and the board at random, runs timers, and fails on any Lua error. It is a smoke
-test (layout and real networking are not checked). Pure logic can have its own `test.lua` run by LuaJIT
+test (layout and real networking are not checked). For a longer soak, try other tap sequences:
+`KT_MOCK_SEED=2 KT_TAPS=250 tools/ktmock/run-all.sh`. Use `table.unpack or unpack`: plain LuaJIT has no `table.unpack`. Pure logic can have its own `test.lua` run by LuaJIT
 (see `apps/kt_sysmon.koplugin/test.lua`), and a scripted UI test `uitest.lua` driven by ktmock (`KT_MOCK_SCRIPT`, see `apps/kt_bastion.koplugin/uitest.lua`). The native launcher has `launcher/native/test.sh`.
 
 ## Don'ts

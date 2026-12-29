@@ -1,4 +1,5 @@
 -- ===== shared mini UI kit (copied into each game; keep in sync) =====
+local unpack52 = table.unpack or unpack -- LuaJIT without 5.2 compatibility has only the global unpack
 local Blitbuffer = require("ffi/blitbuffer")
 local Button = require("ui/widget/button")
 local CenterContainer = require("ui/widget/container/centercontainer")
@@ -257,7 +258,7 @@ local function genMoves(b, side)
                             caps[#caps + 1] = mid
                             path[#path + 1] = sq(r2, c2)
                             if (not k) and r2 == promo then
-                                caps_out[#caps_out + 1] = { from = i, to = sq(r2, c2), caps = { table.unpack(caps) }, path = { table.unpack(path) }, cap = true }
+                                caps_out[#caps_out + 1] = { from = i, to = sq(r2, c2), caps = { unpack52(caps) }, path = { unpack52(path) }, cap = true }
                             else
                                 jump(r2, c2, k)
                             end
@@ -268,7 +269,7 @@ local function genMoves(b, side)
                     end
                 end
                 if not any and #caps > 0 then
-                    caps_out[#caps_out + 1] = { from = i, to = sq(r, c), caps = { table.unpack(caps) }, path = { table.unpack(path) }, cap = true }
+                    caps_out[#caps_out + 1] = { from = i, to = sq(r, c), caps = { unpack52(caps) }, path = { unpack52(path) }, cap = true }
                 end
             end
             jump(ROW[i], COL[i], king)

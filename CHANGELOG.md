@@ -146,3 +146,14 @@ The credit check was a false alarm (Viktor asked to restart), so rounds go on un
   repairs, research, shortages, saves are plain data, same seed = same game; over 300 games a simple
   planner thrives in about 3 of 10 while building at random never does) and a scripted UI test
   (build through the lot dialog, switch a building off, play 45 sols, open research, log, rules).
+
+## Round 10 — a longer crash hunt across all apps (Dec 29)
+- ktmock takes `KT_MOCK_SEED` for a different sequence of random taps. Five soaks over all 800
+  apps (150–250 taps each, about 1 million taps in all) found two crashes, now fixed:
+  - **Hex, Checkers, Mancala**: crashed on the first move (Hex), on a capture (Checkers) or on
+    undo history (Mancala) wherever LuaJIT lacks `table.unpack` (it is a Lua 5.2 name; plain LuaJIT
+    only has `unpack`). They now use whichever exists. KOReader's LuaJIT may well have it, so this
+    may only have mattered off the Kobo, but it can't hurt there.
+  - **Times Tables**: answering a quiz after switching back to Explore while the answer box was
+    open crashed. It now ignores that answer.
+- After the fixes: those four apps pass 5 more seeds × 200–250 taps; all 800 apps pass.

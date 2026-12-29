@@ -935,7 +935,7 @@ if os.getenv("KT_MOCK_SCRIPT") then
     end
     TAPS = 0
 end
-local rnd = 12345
+local rnd = tonumber(os.getenv("KT_MOCK_SEED") or "") or 12345 -- KT_MOCK_SEED: another sequence of random taps
 local function rand(n) rnd = (rnd * 1103515245 + 12345) % 2147483648 return rnd % n end
 local tapped, dialogs = 0, 0
 for i = 1, TAPS do

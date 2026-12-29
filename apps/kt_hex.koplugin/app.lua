@@ -1,4 +1,5 @@
 -- ===== shared mini UI kit (copied into each game; keep in sync) =====
+local unpack52 = table.unpack or unpack -- LuaJIT without 5.2 compatibility has only the global unpack
 local Blitbuffer = require("ffi/blitbuffer")
 local Button = require("ui/widget/button")
 local CenterContainer = require("ui/widget/container/centercontainer")
@@ -478,7 +479,7 @@ local __kt_app = function(on_close)
         UIManager:scheduleIn(0.3, function()
             if not busy then return end
             busy = false
-            hist[#hist + 1] = { b = { table.unpack(b) }, turn = 2, last = last, n = nmoves }
+            hist[#hist + 1] = { b = { unpack52(b) }, turn = 2, last = last, n = nmoves }
             if swapRule and nmoves == 1 and wantSwap(last) then
                 -- swap: transpose the opening stone and give it to White
                 local r, c = math.floor((last - 1) / N), (last - 1) % N
@@ -504,7 +505,7 @@ local __kt_app = function(on_close)
     local function play(i)
         if busy or over or b[i] ~= 0 then return end
         if mode == "ai" and turn ~= 1 then return end
-        hist[#hist + 1] = { b = { table.unpack(b) }, turn = turn, last = last, n = nmoves }
+        hist[#hist + 1] = { b = { unpack52(b) }, turn = turn, last = last, n = nmoves }
         if #hist > 200 then table.remove(hist, 1) end
         local who = turn
         b[i] = who
@@ -522,7 +523,7 @@ local __kt_app = function(on_close)
             msg = (mode == "ai") and "Swap is decided by the computer" or "Swap only after Red's first move"
             refresh(false) return
         end
-        hist[#hist + 1] = { b = { table.unpack(b) }, turn = turn, last = last, n = nmoves }
+        hist[#hist + 1] = { b = { unpack52(b) }, turn = turn, last = last, n = nmoves }
         local r, c = math.floor((last - 1) / N), (last - 1) % N
         b[last] = 0
         local ni = c * N + r + 1

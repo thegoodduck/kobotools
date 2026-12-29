@@ -1,4 +1,5 @@
 -- ===== shared mini UI kit (copied into each game; keep in sync) =====
+local unpack52 = table.unpack or unpack -- LuaJIT without 5.2 compatibility has only the global unpack
 local Blitbuffer = require("ffi/blitbuffer")
 local Button = require("ui/widget/button")
 local CenterContainer = require("ui/widget/container/centercontainer")
@@ -402,8 +403,8 @@ local __kt_app = function(on_close)
             local pit = chooseMove(p, 2, level)
             busy = false
             if pit then
-                hist[#hist + 1] = { p = { table.unpack(p) }, turn = 2, last = last }
-                local q = { table.unpack(p) }
+                hist[#hist + 1] = { p = { unpack52(p) }, turn = 2, last = last }
+                local q = { unpack52(p) }
                 local nxt, lp, cap = sow(q, pit, 2)
                 p, turn, last = q, nxt, lp
                 moves_done = moves_done + 1
@@ -424,9 +425,9 @@ local __kt_app = function(on_close)
         local lo = (turn == 1) and 0 or 7
         if pit <= lo or pit > lo + 6 or p[pit] == 0 then return end
         local who = turn
-        hist[#hist + 1] = { p = { table.unpack(p) }, turn = turn, last = last }
+        hist[#hist + 1] = { p = { unpack52(p) }, turn = turn, last = last }
         if #hist > 300 then table.remove(hist, 1) end
-        local q = { table.unpack(p) }
+        local q = { unpack52(p) }
         local nxt, lp, cap = sow(q, pit, who)
         p, turn, last = q, nxt, lp
         moves_done = moves_done + 1
