@@ -143,6 +143,7 @@ local function ktSettings(app)
 end
 -- ===== end kit =====
 -- ===== Reversi =====
+-- ENGINE START (rules and AI; tested by test.lua)
 local N = 8
 local DIRS = { {-1,-1},{0,-1},{1,-1},{-1,0},{1,0},{-1,1},{0,1},{1,1} }
 local RAYS = {}   -- RAYS[idx] = list of rays (each a list of idx)
@@ -208,7 +209,8 @@ end
 local function newBoard()
     local b = {}
     for i = 1, 64 do b[i] = 0 end
-    b[27] = 2; b[36] = 2; b[28] = 1; b[35] = 1
+    -- the four centre squares d4, e4, d5, e5 (index = (row - 1) * 8 + column)
+    b[28] = 2; b[37] = 2; b[29] = 1; b[36] = 1
     return b
 end
 
@@ -253,6 +255,7 @@ local function search(b, me, depth, alpha, beta, passed)
     return alpha
 end
 
+-- ENGINE END
 local LEVELS = { { "Easy", 1 }, { "Normal", 3 }, { "Hard", 5 } }
 
 local function chooseAI(b, me, level)

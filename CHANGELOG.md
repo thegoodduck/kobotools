@@ -362,3 +362,11 @@ Viktor said merge: rounds 1–12 went to master (merge commit 423e5fb). Work goe
   other KOReader plugins, spaces, shell characters, newlines, absolute paths, look-alike names),
   20,000 random junk paths, every one of the repo's app files, and the rule that main.lua files
   install last. All pass; no code behaviour changed (the rules just moved into a testable block).
+
+## Round 30 — Reversi started off-centre; fixed and tested (Dec 29)
+- **Bug fix, Reversi**: the four starting discs sat one column left of the centre (c4–d5 instead of
+  d4–e5), so every game began lopsided, with more room on the right. They now start on the true centre.
+- New rules test (apps/kt_reversi.koplugin/test.lua): start position, the 4 standard opening moves,
+  and perft counts against the published Othello numbers (4, 12, 56, 244, 1,396, 8,200, 55,092,
+  and 390,216 at depth 8 with KT_PERFT_DEEP=1), all matching. The old start fails 8 of these checks.
+  The AI search also leaves the board unchanged. 3 seeds × 400 random taps: no errors.
