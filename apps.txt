@@ -155,6 +155,7 @@ ultimate|Ultimate Tic-Tac-Toe|Nine boards in one: your move picks the opponent's
 make24|Make 24|Combine four numbers with + - x / to make 24, with hints|Games
 lemonade|Lemonade Stand|Run a lemonade stand for 30 days: weather, prices, stock and profit|Games
 dungeon|Dungeon Crawl|Turn-based roguelike: explore 10 colour dungeon levels, fight, loot|Games
+bastion|Bastion|Turn-based tower defense: build archers, frost, cannons and storm towers along a winding road, hold 20 waves|Games|2026-12-29
 morris|Nine Men's Morris|Mills strategy board game vs computer or a friend|Games
 pig|Pig Dice|Roll as long as you dare — a 1 loses your turn total. First to 100 vs CPU|Games
 futoshiki|Futoshiki|Latin-square logic puzzle with greater-than signs, 4x4 to 7x7|Games

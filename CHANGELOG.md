@@ -56,3 +56,18 @@ was tested here (PC: x86 build + unit tests, ARM build under qemu) and what stil
   quality, battery time estimate).
 - **Not tested on a Kobo yet**: the exact sysfs names for battery voltage/current on the Clara
   Colour, `ip` and `df` output from its busybox (both parsed defensively), drawing speed.
+
+## Round 3 — Bastion, a tower defense game, and scripted UI tests (Dec 29)
+- **New game: Bastion** (Games): turn-based tower defense made for e-ink. A new winding road
+  every game; build Archer, Frost (slows), Cannon (splash) and Storm (chain lightning) towers on
+  the grass, upgrade them to level 3 or sell them. Grunts, fast Runners, armoured Brutes and a
+  Warlord every 5th wave. Play turn by turn (Step) or a whole wave at once (Finish wave, one
+  screen refresh). Interest on gold, a best-wave record, game saved when you leave. 20 waves to
+  win, then endless.
+- Rules engine `ktbastion.lua` with 31,779 checks (300 random roads all valid, building /
+  upgrading / selling, waves, slowing, splash, armour, and a full simulated game: a simple
+  strategy reaches about wave 15 of 20, so it can be won but needs planning).
+- **ktmock scripted UI tests**: `KT_MOCK_SCRIPT=uitest.lua` drives an app through its real
+  dialogs (Bastion's test builds towers, plays waves and upgrades through the screens).
+- **`tools/test-all.sh`** runs everything: launcher unit tests, app logic tests, scripted UI
+  tests and all 798 apps under ktmock. Current result: all pass.

@@ -155,6 +155,7 @@ return {
     { name = "make24", label = "Make 24", desc = "Combine four numbers with + - x / to make 24, with hints", cat = "Games" },
     { name = "lemonade", label = "Lemonade Stand", desc = "Run a lemonade stand for 30 days: weather, prices, stock and profit", cat = "Games" },
     { name = "dungeon", label = "Dungeon Crawl", desc = "Turn-based roguelike: explore 10 colour dungeon levels, fight, loot", cat = "Games" },
+    { name = "bastion", label = "Bastion", desc = "Turn-based tower defense: build archers, frost, cannons and storm towers along a winding road, hold 20 waves", cat = "Games" },
     { name = "morris", label = "Nine Men's Morris", desc = "Mills strategy board game vs computer or a friend", cat = "Games" },
     { name = "pig", label = "Pig Dice", desc = "Roll as long as you dare — a 1 loses your turn total. First to 100 vs CPU", cat = "Games" },
     { name = "futoshiki", label = "Futoshiki", desc = "Latin-square logic puzzle with greater-than signs, 4x4 to 7x7", cat = "Games" },

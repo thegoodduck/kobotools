@@ -896,7 +896,45 @@ end
 paint()
 runTimers(3)
 paint()
-if OUT then frame:writePPM(OUT) end
+-- Scripted UI test: KT_MOCK_SCRIPT=<file.lua> runs that file instead of random taps. It gets a table
+-- `ui` with paint(), press(pattern) (a button / menu item / dialog button whose label matches),
+-- tapBoard(fx, fy) (a tap at a fraction of the biggest board widget), timers(n), shown, check(cond, msg).
+if os.getenv("KT_MOCK_SCRIPT") then
+    local ui = { shown = shown }
+    function ui.paint() paint() end
+    function ui.labels() paint() local t = {} for _, x in ipairs(tappables) do t[#t + 1] = x.label end return t end
+    function ui.press(pat)
+        paint()
+        for k = #tappables, 1, -1 do
+            local t = tappables[k]
+            if t.label and t.label:find(pat) then
+                local okp, ep = xpcall(t.fn, debug.traceback)
+                if not okp then err("press " .. t.label .. ": " .. tostring(ep)) end
+                runTimers(2)
+                return true
+            end
+        end
+        err("no button matching '" .. pat .. "' (have: " .. table.concat(ui.labels(), " | ") .. ")")
+        return false
+    end
+    function ui.tapBoard(fx, fy, kind)
+        paint()
+        local b -- the biggest board (the header band is a board too)
+        for _, x in ipairs(boards()) do if not b or x.dimen.w * x.dimen.h > b.dimen.w * b.dimen.h then b = x end end
+        if not b then err("no board") return end
+        local d = b.dimen
+        fireGesture(b, kind or "tap", d.x + math.floor(d.w * fx), d.y + math.floor(d.h * fy))
+        runTimers(2)
+    end
+    function ui.timers(n) runTimers(n or 1) end
+    function ui.check(c, msg) if not c then err("check: " .. msg) end end
+    local fn, e = loadfile(os.getenv("KT_MOCK_SCRIPT"))
+    if not fn then err("script: " .. tostring(e)) else
+        local oks, es = xpcall(function() fn(ui) end, debug.traceback)
+        if not oks then err("script: " .. tostring(es)) end
+    end
+    TAPS = 0
+end
 local rnd = 12345
 local function rand(n) rnd = (rnd * 1103515245 + 12345) % 2147483648 return rnd % n end
 local tapped, dialogs = 0, 0
@@ -934,7 +972,10 @@ for i = 1, TAPS do
     end
     runTimers(2)
 end
+-- the picture: the app as left, without dialogs still open on top
+while #shown > 1 do UIManager:close(shown[#shown]) end
 paint()
+if OUT then frame:writePPM(OUT) end
 
 -- ------------------------------------------------------------------ report
 local unk = {}
