@@ -159,6 +159,7 @@ bastion|Bastion|Turn-based tower defense: build archers, frost, cannons and stor
 delve|Delve|Card-battle dungeon run: build a deck, read enemy intents, pick your path down 12 floors to the Ash Hydra|Games|2026-12-29
 outpost|Outpost|Turn-based colony on a dusty planet: balance oxygen, water, food and power, survive storms and meteors for 40 sols|Games|2026-12-29
 vanguard|Vanguard|Turn-based tactics campaign: lead a knight, archer, mage and cleric through 8 battles on forest and river maps|Games|2026-12-29
+hamlet|Hamlet|Village-building puzzle: place 36 houses, parks, shops, mills, wells and towers where their neighbours score best; a new daily village every day|Games|2026-12-29
 morris|Nine Men's Morris|Mills strategy board game vs computer or a friend|Games
 pig|Pig Dice|Roll as long as you dare — a 1 loses your turn total. First to 100 vs CPU|Games
 futoshiki|Futoshiki|Latin-square logic puzzle with greater-than signs, 4x4 to 7x7|Games

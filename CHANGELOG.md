@@ -241,3 +241,17 @@ Viktor said merge: rounds 1–12 went to master (merge commit 423e5fb). Work goe
 - Broken saves: the 89 saved games were then replaced with a save of the wrong shape and each app
   opened again: none crashed.
 - No app needed a fix this round; the test is in the tools for future changes.
+
+## Round 18 — Hamlet, a village-building puzzle with a daily challenge (Dec 29)
+- **Hamlet** (Games): fill a 6 × 6 village with 36 buildings, choosing one of two offered each
+  turn (the other stays on offer). Houses like parks and wells and hate mills, shops want houses
+  but not other shops, parks score double in groups of three, mills belong on the edge, wells
+  want space, towers count the kinds of building in their row and column.
+- While a building is chosen, every empty square shows what placing it there would add or cost,
+  so each move is a small puzzle. Tap a placed building to see its points and why.
+- **Daily village**: the same tiles for everyone on the same date, with today's best kept for
+  30 days; or New for a random village. Undo takes back the last building. Saved when you leave.
+- Tests: `test.lua` (144 checks: every scoring rule, park groups, the offer, gain = actual score
+  change, 36 placements always fill the board, same date = same village; a greedy player averages
+  87 points against 45 placing at random), a scripted UI test that fills the board through taps,
+  3 seeds × 250 random taps, and the reopen test.
