@@ -355,3 +355,10 @@ Viktor said merge: rounds 1–12 went to master (merge commit 423e5fb). Work goe
 - **Hamlet**: the final score is broken down by building, for example "12 houses +19 · 6 parks +10".
 - Tests: Hamlet's breakdown always adds up to the score and counts all 36 buildings (20 villages);
   both apps' scripted UI tests reach their end screens; 2 seeds × 300 random taps each.
+
+## Round 29 — tests for the Updates app's safety rules (Dec 29)
+- **Updates** decides which files the PC may write on the Kobo. Its path rules now have their own test
+  (apps/kt_update.koplugin/test.lua, 1,694 checks): 8 allowed shapes, 26 refused ones (`..` escapes,
+  other KOReader plugins, spaces, shell characters, newlines, absolute paths, look-alike names),
+  20,000 random junk paths, every one of the repo's app files, and the rule that main.lua files
+  install last. All pass; no code behaviour changed (the rules just moved into a testable block).

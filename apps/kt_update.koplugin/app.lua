@@ -31,22 +31,12 @@ local __kt_app = function(on_close)
         if not cc or (cc.host or "") == "" or (cc.token or "") == "" then return nil end
         return cc
     end
+    -- ENGINE START (path rules; tested by test.lua)
     -- the launcher's shell scripts and the YouTube engine's start script (repo path -> device path name);
     -- only replaced if already installed, and by rename, so a running script keeps its old copy
     local SCRIPTS = { ["kobotools/kt-launch.sh"] = true, ["kobotools/claude-apps-kbmenu.sh"] = true, ["chromium/chromium.sh"] = true }
     local SCRIPT_SRC = { ["kobotools/kt-launch.sh"] = "launcher/kt-launch.sh",
         ["kobotools/claude-apps-kbmenu.sh"] = "launcher/claude-apps-kbmenu.sh", ["chromium/chromium.sh"] = "chromium/chromium.sh" }
-    local chromium_dir = "/mnt/onboard/.adds/chromium"
-    if lfs.attributes(chromium_dir, "mode") ~= "directory" then chromium_dir = nil end
-    local function local_path(dev)
-        local rest = dev:match("^plugins/(.+)$")
-        if rest then return plugins_dir .. "/" .. rest end
-        if dev == "kobotools/apps.txt" and launcher_dir then return launcher_dir .. "/apps.txt" end
-        if SCRIPTS[dev] then
-            local dir = dev:match("^chromium/") and chromium_dir or launcher_dir
-            if dir then return dir .. "/" .. dev:match("[^/]+$") end
-        end
-    end
     -- only ever write inside our own plugin folders or the launcher's list
     local function safe(dev)
         if dev:find("%.%.") then return false end
@@ -57,6 +47,18 @@ local __kt_app = function(on_close)
         local am, bm = a.dev:match("/main%.lua$") and 1 or 0, b.dev:match("/main%.lua$") and 1 or 0
         if am ~= bm then return am < bm end
         return a.dev < b.dev
+    end
+    -- ENGINE END
+    local chromium_dir = "/mnt/onboard/.adds/chromium"
+    if lfs.attributes(chromium_dir, "mode") ~= "directory" then chromium_dir = nil end
+    local function local_path(dev)
+        local rest = dev:match("^plugins/(.+)$")
+        if rest then return plugins_dir .. "/" .. rest end
+        if dev == "kobotools/apps.txt" and launcher_dir then return launcher_dir .. "/apps.txt" end
+        if SCRIPTS[dev] then
+            local dir = dev:match("^chromium/") and chromium_dir or launcher_dir
+            if dir then return dir .. "/" .. dev:match("[^/]+$") end
+        end
     end
     local function localSha(path)
         local a = lfs.attributes(path)
