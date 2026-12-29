@@ -12,6 +12,7 @@ typedef struct {
     char added[11]; // optional 5th field of apps.txt: the day the app was added, YYYY-MM-DD
     int isnew;      // 1 = added in the last NEW_DAYS days and not opened yet: the tile says "New"
     int fav;        // 1 = pinned to Home (long-press a tile)
+    int uses;       // times opened from the launcher (usage.txt), for "Sort apps: Most used"
 } App;
 
 typedef struct {
@@ -37,6 +38,7 @@ typedef struct {
 enum { THEME_CLAUDE, THEME_OCEAN, THEME_FOREST, THEME_INK, THEME_NIGHT, NTHEMES };
 enum { LAYOUT_CARDS, LAYOUT_GRID, LAYOUT_LIST, NLAYOUTS };
 enum { START_HOME, START_ALL, START_LAST, NSTARTS };
+enum { SORT_AZ, SORT_USED, NSORTS };
 
 typedef struct {
     int theme, layout, start;
@@ -44,6 +46,7 @@ typedef struct {
     int descs;    // 1 = show app descriptions on cards / list rows
     int idle_min; // back to Nickel (which handles sleep) after this many idle minutes
     int home;     // HOME_* bits: which sections the Home screen shows
+    int sort;     // SORT_*: order of apps in All and the category tabs
 } Settings;
 
 // Home screen sections (Settings.home bits), in the order Settings lists them
@@ -108,6 +111,9 @@ void ui_set_mode(UI *ui, int mode);
 void ui_set_recent(UI *ui, char names[][48], int n);
 // Pinned app names; ui_fav_names writes the pinned ones back (returns the count).
 void ui_set_favs(UI *ui, char names[][48], int n);
+// usage.txt: one "name count" per line. ui_uses_format writes the apps opened at least once.
+void ui_set_uses(UI *ui, const char *text);
+int ui_uses_format(const UI *ui, char *out, int n);
 int ui_fav_names(const UI *ui, char names[][48], int max);
 // Mark apps that have <datadir>/<name>/game.lua (a saved game in progress).
 void ui_mark_saved(UI *ui, const char *datadir);

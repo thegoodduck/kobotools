@@ -536,6 +536,7 @@ static int is_pseudo(const char *cat)
 }
 
 static const UI *sort_ui;
+static int cmp_used(const void *a, const void *b);
 static int cmp_label(const void *a, const void *b)
 {
     return strcasecmp(sort_ui->apps[*(const int *)a].label, sort_ui->apps[*(const int *)b].label);
@@ -576,6 +577,7 @@ void ui_settings_parse(Settings *s, const char *t)
             if (!strcmp(k, "clock24")) s->clock24 = n != 0;
             if (!strcmp(k, "descs")) s->descs = n != 0;
             if (!strcmp(k, "idle")) for (int i = 0; i < 4; i++) { if (n == idle_choices[i]) s->idle_min = n; }
+            if (!strcmp(k, "sort")) s->sort = !strcasecmp(v, "used") ? SORT_USED : SORT_AZ;
             if (!strcmp(k, "home")) { // comma-separated section names, or "none"
                 int m = 0;
                 for (int i = 0; i < NHOMESECS; i++) {
@@ -598,8 +600,9 @@ int ui_settings_format(const Settings *s, char *out, int n)
     char hs[64] = "";
     for (int i = 0; i < NHOMESECS; i++)
         if (s->home & (1 << i)) { if (hs[0]) strcat(hs, ","); strcat(hs, home_keys[i]); }
-    return snprintf(out, n, "theme=%s\nlayout=%s\nstart=%s\nclock24=%d\ndescs=%d\nidle=%d\nhome=%s\n", ui_theme_name(s->theme),
-                    ui_layout_name(s->layout), st[start], s->clock24, s->descs, s->idle_min, hs[0] ? hs : "none");
+    return snprintf(out, n, "theme=%s\nlayout=%s\nstart=%s\nclock24=%d\ndescs=%d\nidle=%d\nhome=%s\nsort=%s\n", ui_theme_name(s->theme),
+                    ui_layout_name(s->layout), st[start], s->clock24, s->descs, s->idle_min, hs[0] ? hs : "none",
+                    s->sort == SORT_USED ? "used" : "az");
 }
 
 int ui_load(UI *ui, const char *apps_txt, int (*keep)(const char *name))
@@ -705,10 +708,45 @@ void ui_set_cat(UI *ui, int cat)
         const App *a = &ui->apps[i];
         if (want_new ? a->isnew : want_fav ? a->fav : (cat == 0 || !strcmp(a->cat, cn))) ui->view[ui->nview++] = i;
     }
-    if (cat == 0 || want_new || want_fav) { // alphabetical so the A-Z index works across categories
-        sort_ui = ui;
+    sort_ui = ui;
+    if (ui->set.sort == SORT_USED && !want_new && !want_fav) // most opened first, then A-Z
+        qsort(ui->view, ui->nview, sizeof ui->view[0], cmp_used);
+    else if (cat == 0 || want_new || want_fav) // alphabetical so the A-Z index works across categories
         qsort(ui->view, ui->nview, sizeof ui->view[0], cmp_label);
+}
+
+static int cmp_used(const void *a, const void *b)
+{
+    int d = sort_ui->apps[*(const int *)b].uses - sort_ui->apps[*(const int *)a].uses;
+    return d ? d : cmp_label(a, b);
+}
+
+void ui_set_uses(UI *ui, const char *t)
+{
+    for (int i = 0; i < ui->napps; i++) ui->apps[i].uses = 0;
+    while (t && *t) {
+        char name[48];
+        int n;
+        if (sscanf(t, " %47s %d", name, &n) == 2 && n > 0) {
+            int i = ui_find_app(ui, name);
+            if (i >= 0) ui->apps[i].uses = n;
+        }
+        t = strchr(t, '\n');
+        if (t) t++;
     }
+}
+
+int ui_uses_format(const UI *ui, char *out, int n)
+{
+    int len = 0;
+    if (n > 0) out[0] = 0;
+    for (int i = 0; i < ui->napps; i++) {
+        if (ui->apps[i].uses <= 0) continue;
+        int w = snprintf(out + len, n - len, "%s %d\n", ui->apps[i].name, ui->apps[i].uses);
+        if (w < 0 || w >= n - len) break; // full: keep what fits
+        len += w;
+    }
+    return len;
 }
 
 void ui_set_mode(UI *ui, int mode)
@@ -1428,7 +1466,7 @@ void ui_search_rect(const UI *ui, const Canvas *c, int *y0, int *y1)
 }
 
 // Settings: one row per option, each a row of choice buttons.
-enum { OPT_THEME, OPT_LAYOUT, OPT_START, OPT_CLOCK, OPT_DESCS, OPT_IDLE, OPT_HOME, NOPTS };
+enum { OPT_THEME, OPT_LAYOUT, OPT_SORT, OPT_START, OPT_CLOCK, OPT_DESCS, OPT_IDLE, OPT_HOME, NOPTS };
 
 static void render_settings(UI *ui, Canvas *c, int y0, int y1)
 {
@@ -1440,9 +1478,11 @@ static void render_settings(UI *ui, Canvas *c, int y0, int y1)
     static const char *dsc[] = { "Show", "Hide" };
     static const char *idl[] = { "5 min", "10 min", "30 min", "1 hour" };
     static const char *hms[] = { "Gauges", "Light", "Pinned", "Playing", "Recent", "New" };
+    static const char *srt[] = { "A to Z", "Most used first" };
     struct { const char *title, **choices; int n, cur; } opts[NOPTS] = {
         { "Theme", th, 5, ui->set.theme },
         { "App layout", ly, 3, ui->set.layout },
+        { "Sort apps", srt, 2, ui->set.sort == SORT_USED },
         { "Start on", stt, 3, ui->set.start },
         { "Clock", clk, 2, ui->set.clock24 ? 0 : 1 },
         { "App descriptions", dsc, 2, ui->set.descs ? 0 : 1 },
@@ -1617,6 +1657,7 @@ int ui_apply(UI *ui, const Hit *h)
         if (o == OPT_CLOCK) s->clock24 = v == 0;
         if (o == OPT_DESCS) s->descs = v == 0;
         if (o == OPT_IDLE) s->idle_min = idle_choices[v & 3];
+        if (o == OPT_SORT && v < NSORTS) s->sort = v;
         if (o == OPT_HOME && v < NHOMESECS) s->home ^= 1 << v;
         if (!memcmp(&old, s, sizeof old)) return UI_IGNORED;
         ui->dirty_settings = 1;

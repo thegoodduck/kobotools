@@ -149,7 +149,7 @@ The credit check was a false alarm (Viktor asked to restart), so rounds go on un
 
 ## Round 10 — a longer crash hunt across all apps (Dec 29)
 - ktmock takes `KT_MOCK_SEED` for a different sequence of random taps. Five soaks over all 800
-  apps (150–250 taps each, about 1 million taps in all) found two crashes, now fixed:
+  apps (150–250 taps each, about 750,000 taps in all) found two crashes, now fixed:
   - **Hex, Checkers, Mancala**: crashed on the first move (Hex), on a capture (Checkers) or on
     undo history (Mancala) wherever LuaJIT lacks `table.unpack` (it is a Lua 5.2 name; plain LuaJIT
     only has `unpack`). They now use whichever exists. KOReader's LuaJIT may well have it, so this
@@ -157,3 +157,11 @@ The credit check was a false alarm (Viktor asked to restart), so rounds go on un
   - **Times Tables**: answering a quiz after switching back to Explore while the answer box was
     open crashed. It now ignores that answer.
 - After the fixes: those four apps pass 5 more seeds × 200–250 taps; all 800 apps pass.
+
+## Round 11 — sort apps by how often you open them (Dec 29)
+- **Settings → Sort apps**: "A to Z" (as before) or "Most used first", for All and every category
+  tab (apps you never opened follow, A to Z). The launcher counts each opening in `usage.txt`
+  next to apps.txt (one "name count" line per app, written atomically).
+- Tests: launcher checks 11,738 → 11,926 (usage file parsing and saving, never overflowing its
+  buffer, sort order in All and in a category, back to A to Z); the Settings screen checked at both
+  screen sizes. ARM build passes its qemu self-test.

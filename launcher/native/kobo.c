@@ -2,7 +2,8 @@
 // Usage: kt-home <apps.txt> <koreader plugins dir> <regular.ttf> <bold.ttf> [state file]
 // Prints the chosen app's name and exits 0; exits 1 on Exit, the power button or idle timeout.
 // Expects Nickel to be stopped already (claude-apps-kbmenu.sh does that).
-// Files next to apps.txt: recent.txt, opened.txt, favorites.txt (pinned apps), home.conf (settings).
+// Files next to apps.txt: recent.txt, opened.txt, favorites.txt (pinned apps), home.conf (settings),
+// usage.txt (how often each app was opened).
 #include "fbink.h"
 #include "ui.h"
 #include <dirent.h>
@@ -455,6 +456,13 @@ int main(int argc, char **argv)
         static char favs[MAX_APPS][48];
         ui_set_favs(&ui, favs, load_names("favorites.txt", favs, MAX_APPS));
     }
+    {
+        static char text[MAX_APPS * 56];
+        char p[640];
+        sibling(p, sizeof p, "usage.txt");
+        FILE *f = fopen(p, "r");
+        if (f) { size_t n = fread(text, 1, sizeof text - 1, f); text[n] = 0; fclose(f); ui_set_uses(&ui, text); }
+    }
     opened_names = calloc(MAX_APPS, sizeof *opened_names);
     if (opened_names) nopened = load_names("opened.txt", opened_names, MAX_APPS);
     find_paths();
@@ -626,6 +634,12 @@ int main(int argc, char **argv)
             save_state(state, &ui);
             save_recent(ui.apps[ai].name);
             if (ui.apps[ai].isnew) note_opened(ui.apps[ai].name);
+            {
+                static char text[MAX_APPS * 56];
+                ui.apps[ai].uses++;
+                ui_uses_format(&ui, text, sizeof text);
+                save_text("usage.txt", text);
+            }
             printf("%s\n", ui.apps[ai].name);
             ret = 0;
             break;

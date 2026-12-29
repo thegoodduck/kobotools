@@ -1,6 +1,7 @@
 // Unit tests for the launcher UI (no screen needed). Build and run:
 //   launcher/native/test.sh   (gcc with AddressSanitizer + UBSan, renders every screen)
 #include "ui.h"
+#define OPT_SORT_TEST 2 // row of "Sort apps" on the Settings screen
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,7 +43,7 @@ int main(int argc, char **argv)
     Settings s, t;
     ui_defaults(&s);
     s.theme = THEME_NIGHT; s.layout = LAYOUT_LIST; s.start = START_LAST; s.clock24 = 0; s.descs = 0; s.idle_min = 30;
-    s.home = HOME_GAUGES | HOME_RECENT | HOME_NEW;
+    s.home = HOME_GAUGES | HOME_RECENT | HOME_NEW; s.sort = SORT_USED;
     char buf[512];
     ui_settings_format(&s, buf, sizeof buf);
     ui_defaults(&t);
@@ -140,19 +141,48 @@ int main(int argc, char **argv)
     ui_render(&ui, &c);
     int nopt = 0;
     for (int i = 0; i < ui.nhits; i++) if (ui.hits[i].kind == HIT_OPT) nopt++;
-    CHECK(nopt == 5 + 3 + 3 + 2 + 2 + 4 + 6, "settings buttons: %d", nopt);
+    CHECK(nopt == 5 + 3 + 2 + 3 + 2 + 2 + 4 + 6, "settings buttons: %d", nopt);
     const Hit *night = find_hit(&ui, HIT_OPT, 0 * 16 + THEME_NIGHT);
     CHECK(night && ui_apply(&ui, night) == UI_REDRAW && ui.set.theme == THEME_NIGHT && ui.dirty_settings, "theme -> Night");
     CHECK(night && ui_apply(&ui, night) == UI_IGNORED, "same theme again is ignored");
     ui.dirty_settings = 0;
-    const Hit *idle = find_hit(&ui, HIT_OPT, 5 * 16 + 3);
+    const Hit *idle = find_hit(&ui, HIT_OPT, 6 * 16 + 3);
     CHECK(idle && ui_apply(&ui, idle) == UI_REDRAW && ui.set.idle_min == 60, "idle -> 1 hour");
-    const Hit *hg = find_hit(&ui, HIT_OPT, 6 * 16 + 0);
+    const Hit *hg = find_hit(&ui, HIT_OPT, 7 * 16 + 0);
     CHECK(hg && ui_apply(&ui, hg) == UI_REDRAW && !(ui.set.home & HOME_GAUGES), "Home gauges off");
     ui_render(&ui, &c);
-    hg = find_hit(&ui, HIT_OPT, 6 * 16 + 0);
+    hg = find_hit(&ui, HIT_OPT, 7 * 16 + 0);
     CHECK(hg && ui_apply(&ui, hg) == UI_REDRAW && (ui.set.home & HOME_GAUGES), "Home gauges back on");
     ui.set.theme = THEME_CLAUDE;
+
+    // usage counts and "Most used first"
+    ui_set_uses(&ui, "sudoku 7\nchess 3\nnope 9\nweather 0\n  chess 4\ngarbage\n");
+    int isu = ui_find_app(&ui, "sudoku"), ich = ui_find_app(&ui, "chess");
+    CHECK(isu >= 0 && ui.apps[isu].uses == 7 && ich >= 0 && ui.apps[ich].uses == 4, "usage.txt parsed (last line wins)");
+    char ubuf[MAX_APPS * 56];
+    ui_uses_format(&ui, ubuf, sizeof ubuf);
+    CHECK(strstr(ubuf, "sudoku 7\n") && strstr(ubuf, "chess 4\n") && !strstr(ubuf, "weather") && !strstr(ubuf, "nope"), "usage saved: %s", ubuf);
+    char tiny[12];
+    ui_uses_format(&ui, tiny, sizeof tiny);
+    CHECK(strlen(tiny) < sizeof tiny, "usage format never overflows");
+    const Hit *su = find_hit(&ui, HIT_OPT, OPT_SORT_TEST * 16 + 1);
+    CHECK(su && ui_apply(&ui, su) == UI_REDRAW && ui.set.sort == SORT_USED, "sort -> most used");
+    ui_set_mode(&ui, MODE_APPS);
+    ui_set_cat(&ui, 0);
+    CHECK(ui.nview > 2 && ui.view[0] == isu && ui.view[1] == ich, "All: most used first");
+    int ordered = 1;
+    for (int i = 3; i < ui.nview; i++) if (ui.apps[ui.view[i]].uses == 0 && ui.apps[ui.view[i - 1]].uses == 0 &&
+        strcasecmp(ui.apps[ui.view[i - 1]].label, ui.apps[ui.view[i]].label) > 0) ordered = 0;
+    CHECK(ordered, "then A-Z");
+    int gc = ui_find_cat(&ui, "Games");
+    ui_set_cat(&ui, gc);
+    CHECK(gc > 0 && ui.view[0] == isu, "category tabs too");
+    ui.set.sort = SORT_AZ;
+    ui_set_cat(&ui, 0);
+    CHECK(ui.view[0] != isu || strcasecmp(ui.apps[isu].label, "B") < 0, "A-Z again");
+    ui_set_uses(&ui, "");
+    ui_set_mode(&ui, MODE_SETTINGS);
+    ui_render(&ui, &c);
 
     // Home sections follow the setting; low battery banner never breaks the layout
     ui_set_mode(&ui, MODE_HOME);
