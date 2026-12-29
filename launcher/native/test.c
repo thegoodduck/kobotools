@@ -43,7 +43,7 @@ int main(int argc, char **argv)
     Settings s, t;
     ui_defaults(&s);
     s.theme = THEME_NIGHT; s.layout = LAYOUT_LIST; s.start = START_LAST; s.clock24 = 0; s.descs = 0; s.idle_min = 30;
-    s.home = HOME_GAUGES | HOME_RECENT | HOME_NEW; s.sort = SORT_USED;
+    s.home = HOME_GAUGES | HOME_RECENT | HOME_NEW; s.sort = SORT_USED; s.night_auto = 1;
     char buf[512];
     ui_settings_format(&s, buf, sizeof buf);
     ui_defaults(&t);
@@ -84,6 +84,24 @@ int main(int argc, char **argv)
     CHECK(ui_longpress(&ui, &lh) == UI_REDRAW && ui.apps[lh.arg].fav && ui.dirty_favs, "long press pins");
     CHECK(strstr(ui.toast, "Pinned") != NULL, "pin toast: %s", ui.toast);
     CHECK(ui_longpress(&ui, &lh) == UI_REDRAW && !ui.apps[lh.arg].fav, "second long press unpins");
+    // pins keep their order: favorites.txt order, new pins last
+    {
+        static char order[3][48] = { "sudoku", "chess", "calc" };
+        ui_set_favs(&ui, order, 3);
+        Hit wh = { 0, 0, 1, 1, HIT_APP, ui_find_app(&ui, "weather") };
+        ui_longpress(&ui, &wh);
+        char po[8][48];
+        int np = ui_fav_names(&ui, po, 8);
+        CHECK(np == 4 && !strcmp(po[0], "sudoku") && !strcmp(po[1], "chess") && !strcmp(po[2], "calc") && !strcmp(po[3], "weather"),
+              "pin order kept, new pin last (%s %s %s %s)", po[0], po[1], po[2], po[3]);
+        ui_set_cat(&ui, ui_find_cat(&ui, "Favorites"));
+        CHECK(ui.nview == 4 && ui.view[0] == ui_find_app(&ui, "sudoku") && ui.view[3] == ui_find_app(&ui, "weather"), "Favorites view in pin order");
+        Hit ch = { 0, 0, 1, 1, HIT_APP, ui_find_app(&ui, "chess") };
+        ui_longpress(&ui, &ch); ui_longpress(&ui, &ch); // unpin, pin again: now last
+        np = ui_fav_names(&ui, po, 8);
+        CHECK(np == 4 && !strcmp(po[3], "chess"), "re-pinned goes last (%s)", po[3]);
+        ui_set_favs(&ui, favs, 2);
+    }
     Hit notapp = { 0, 0, 1, 1, HIT_EXIT, 0 };
     CHECK(ui_longpress(&ui, &notapp) == UI_IGNORED, "long press on a button is ignored");
     CHECK(ui_longpress(&ui, NULL) == UI_IGNORED, "long press on nothing is ignored");
@@ -141,7 +159,7 @@ int main(int argc, char **argv)
     ui_render(&ui, &c);
     int nopt = 0;
     for (int i = 0; i < ui.nhits; i++) if (ui.hits[i].kind == HIT_OPT) nopt++;
-    CHECK(nopt == 5 + 3 + 2 + 3 + 2 + 2 + 4 + 6, "settings buttons: %d", nopt);
+    CHECK(nopt == 6 + 3 + 2 + 3 + 2 + 2 + 4 + 6, "settings buttons: %d", nopt);
     const Hit *night = find_hit(&ui, HIT_OPT, 0 * 16 + THEME_NIGHT);
     CHECK(night && ui_apply(&ui, night) == UI_REDRAW && ui.set.theme == THEME_NIGHT && ui.dirty_settings, "theme -> Night");
     CHECK(night && ui_apply(&ui, night) == UI_IGNORED, "same theme again is ignored");
@@ -154,6 +172,31 @@ int main(int argc, char **argv)
     hg = find_hit(&ui, HIT_OPT, 7 * 16 + 0);
     CHECK(hg && ui_apply(&ui, hg) == UI_REDRAW && (ui.set.home & HOME_GAUGES), "Home gauges back on");
     ui.set.theme = THEME_CLAUDE;
+
+    // Auto theme: Night from 8 PM to 7 AM, the chosen theme otherwise
+    {
+        const Hit *au = find_hit(&ui, HIT_OPT, 0 * 16 + NTHEMES);
+        CHECK(au && ui_apply(&ui, au) == UI_REDRAW && ui.set.night_auto && ui.set.theme != THEME_NIGHT, "theme -> Auto");
+        struct tm keep = ui.st.now;
+        int have = ui.st.have_time;
+        ui.st.have_time = 1;
+        ui.st.now.tm_hour = 21;
+        CHECK(ui_theme_now(&ui) == THEME_NIGHT, "Auto at 9 PM: Night");
+        ui.st.now.tm_hour = 6;
+        CHECK(ui_theme_now(&ui) == THEME_NIGHT, "Auto at 6 AM: Night");
+        ui.st.now.tm_hour = 7;
+        CHECK(ui_theme_now(&ui) == ui.set.theme, "Auto at 7 AM: day theme");
+        ui.st.have_time = 0;
+        CHECK(ui_theme_now(&ui) == ui.set.theme, "Auto without a clock: day theme");
+        ui.st.now.tm_hour = 22; ui.st.have_time = 1;
+        ui_render(&ui, &c);
+        ui_render(&ui, &c);
+        const Hit *oc = find_hit(&ui, HIT_OPT, 0 * 16 + THEME_OCEAN);
+        CHECK(oc && ui_apply(&ui, oc) == UI_REDRAW && !ui.set.night_auto && ui_theme_now(&ui) == THEME_OCEAN, "a theme turns Auto off");
+        ui.st.now = keep; ui.st.have_time = have;
+        ui.set.theme = THEME_CLAUDE;
+        ui_render(&ui, &c);
+    }
 
     // usage counts and "Most used first"
     ui_set_uses(&ui, "sudoku 7\nchess 3\nnope 9\nweather 0\n  chess 4\ngarbage\n");
@@ -210,6 +253,13 @@ int main(int argc, char **argv)
     if (up) { CHECK(ui_apply(&ui, up) == UI_REDRAW && ui.st.light == 15 && ui.light_req == 16, "light up one step (%d)", ui.st.light); }
     for (int i = 0; dn && i < 20; i++) ui_apply(&ui, dn);
     CHECK(ui.st.light == 0, "light down to off (%d)", ui.st.light);
+    ui_render(&ui, &c);
+    const Hit *l75 = find_hit(&ui, HIT_LIGHTSET, 75), *l0 = find_hit(&ui, HIT_LIGHTSET, 0);
+    CHECK(l75 && l0 && find_hit(&ui, HIT_LIGHTSET, 100), "light bar: tap zones");
+    if (l75) { CHECK(ui_apply(&ui, l75) == UI_REDRAW && ui.st.light == 75 && ui.light_req == 76, "tap 3/4 along: 75%% (%d)", ui.st.light); }
+    if (l0) { CHECK(ui_apply(&ui, l0) == UI_REDRAW && ui.st.light == 0, "tap the left end: off"); }
+    if (l0) { CHECK(ui_apply(&ui, l0) == UI_IGNORED, "already off"); }
+    ui.light_req = 0;
     CHECK(dn && ui_apply(&ui, dn) == UI_IGNORED, "no lower than off");
     CHECK(find_hit(&ui, HIT_MONITOR, -999) != NULL, "gauges are tappable");
     CHECK(find_hit(&ui, HIT_APP, ui_find_app(&ui, "chess")) != NULL, "pinned chess is on Home");

@@ -209,3 +209,15 @@ Viktor said merge: rounds 1–12 went to master (merge commit 423e5fb). Work goe
 - Outpost and Vanguard now take their random numbers from the high bits of their generator (the
   low bits repeat every few draws, which made Vanguard's maps patchy). Outpost's simple planner
   now thrives in about 4 games of 10.
+
+## Round 15 — launcher polish: Auto theme, light presets, pins keep their order (Dec 29)
+- **Theme → Auto**: your chosen theme by day and the Night theme from 8 PM to 7 AM. At the
+  switch the launcher does one full flashing refresh; tapping any other theme turns Auto off.
+  Saved as `night_auto=1` in home.conf.
+- **Front light**: tap along the light bar on Home to jump straight to off, 25, 50, 75 or 100%
+  (small ticks mark the spots); − and + still step by 10%.
+- **Pinned apps keep their order**: Home's Pinned row and the Pinned view follow the order in
+  favorites.txt, and a new pin goes last (before, they were sorted A to Z).
+- Tests: launcher checks 11,926 → 12,209 (Auto theme at 6 AM, 7 AM, 9 PM and without a clock;
+  light zones; pin order after pinning, unpinning and pinning again). ARM build passes its qemu
+  self-test.

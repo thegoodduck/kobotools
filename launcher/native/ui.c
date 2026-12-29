@@ -537,6 +537,8 @@ static int is_pseudo(const char *cat)
 
 static const UI *sort_ui;
 static int cmp_used(const void *a, const void *b);
+static int cmp_fav(const void *a, const void *b);
+static const UI *fav_ui;
 static int cmp_label(const void *a, const void *b)
 {
     return strcasecmp(sort_ui->apps[*(const int *)a].label, sort_ui->apps[*(const int *)b].label);
@@ -578,6 +580,7 @@ void ui_settings_parse(Settings *s, const char *t)
             if (!strcmp(k, "descs")) s->descs = n != 0;
             if (!strcmp(k, "idle")) for (int i = 0; i < 4; i++) { if (n == idle_choices[i]) s->idle_min = n; }
             if (!strcmp(k, "sort")) s->sort = !strcasecmp(v, "used") ? SORT_USED : SORT_AZ;
+            if (!strcmp(k, "night_auto")) s->night_auto = n != 0;
             if (!strcmp(k, "home")) { // comma-separated section names, or "none"
                 int m = 0;
                 for (int i = 0; i < NHOMESECS; i++) {
@@ -600,9 +603,9 @@ int ui_settings_format(const Settings *s, char *out, int n)
     char hs[64] = "";
     for (int i = 0; i < NHOMESECS; i++)
         if (s->home & (1 << i)) { if (hs[0]) strcat(hs, ","); strcat(hs, home_keys[i]); }
-    return snprintf(out, n, "theme=%s\nlayout=%s\nstart=%s\nclock24=%d\ndescs=%d\nidle=%d\nhome=%s\nsort=%s\n", ui_theme_name(s->theme),
+    return snprintf(out, n, "theme=%s\nlayout=%s\nstart=%s\nclock24=%d\ndescs=%d\nidle=%d\nhome=%s\nsort=%s\nnight_auto=%d\n", ui_theme_name(s->theme),
                     ui_layout_name(s->layout), st[start], s->clock24, s->descs, s->idle_min, hs[0] ? hs : "none",
-                    s->sort == SORT_USED ? "used" : "az");
+                    s->sort == SORT_USED ? "used" : "az", s->night_auto);
 }
 
 int ui_load(UI *ui, const char *apps_txt, int (*keep)(const char *name))
@@ -709,9 +712,12 @@ void ui_set_cat(UI *ui, int cat)
         if (want_new ? a->isnew : want_fav ? a->fav : (cat == 0 || !strcmp(a->cat, cn))) ui->view[ui->nview++] = i;
     }
     sort_ui = ui;
-    if (ui->set.sort == SORT_USED && !want_new && !want_fav) // most opened first, then A-Z
+    if (want_fav) { // pin order, as on Home
+        fav_ui = ui;
+        qsort(ui->view, ui->nview, sizeof ui->view[0], cmp_fav);
+    } else if (ui->set.sort == SORT_USED && !want_new) // most opened first, then A-Z
         qsort(ui->view, ui->nview, sizeof ui->view[0], cmp_used);
-    else if (cat == 0 || want_new || want_fav) // alphabetical so the A-Z index works across categories
+    else if (cat == 0 || want_new) // alphabetical so the A-Z index works across categories
         qsort(ui->view, ui->nview, sizeof ui->view[0], cmp_label);
 }
 
@@ -827,16 +833,31 @@ void ui_set_favs(UI *ui, char names[][48], int n)
     for (int i = 0; i < ui->napps; i++) ui->apps[i].fav = 0;
     for (int k = 0; k < n; k++) {
         int i = ui_find_app(ui, names[k]);
-        if (i >= 0) ui->apps[i].fav = 1;
+        if (i >= 0 && !ui->apps[i].fav) ui->apps[i].fav = k + 1; // favorites.txt order = Home order
     }
     add_view(ui, "Favorites"); // always there: Home's "Pinned" row links to it
 }
 
-int ui_fav_names(const UI *ui, char names[][48], int max)
+static int cmp_fav(const void *a, const void *b)
+{
+    return fav_ui->apps[*(const int *)a].fav - fav_ui->apps[*(const int *)b].fav;
+}
+
+// pinned apps (indices into apps) in pin order; returns how many
+static int fav_list(const UI *ui, int *out, int max)
 {
     int n = 0;
-    for (int i = 0; i < ui->napps && n < max; i++)
-        if (ui->apps[i].fav) snprintf(names[n++], 48, "%s", ui->apps[i].name);
+    for (int i = 0; i < ui->napps && n < max; i++) if (ui->apps[i].fav) out[n++] = i;
+    fav_ui = ui;
+    qsort(out, n, sizeof out[0], cmp_fav);
+    return n;
+}
+
+int ui_fav_names(const UI *ui, char names[][48], int max)
+{
+    static int list[MAX_APPS];
+    int n = fav_list(ui, list, max < MAX_APPS ? max : MAX_APPS);
+    for (int k = 0; k < n; k++) snprintf(names[k], 48, "%s", ui->apps[list[k]].name);
     return n;
 }
 
@@ -1326,18 +1347,22 @@ static void render_home(UI *ui, Canvas *c, int y0, int y1)
         if (fw >= sh) rrect(c, sx, sy, fw, sh, sh / 2, 0, lc, lc);
         if (s->light) snprintf(buf, sizeof buf, "%d%%", s->light * 100 / s->light_max); else snprintf(buf, sizeof buf, "Off");
         text_c(c, sx + sw / 2, sy - P(12), buf, P(24), 1, T->sub);
+        // tap along the bar to jump there: five zones, Off / 25 / 50 / 75 / 100 %
+        for (int k = 0; k <= 4; k++) {
+            int tx = sx + sw * k / 4;
+            fill(c, tx - 1, sy + sh + P(4), 2, P(8), T->sub);
+            int zx = k == 0 ? sx - P(14) : sx + sw * (2 * k - 1) / 8, zx1 = k == 4 ? sx + sw + P(14) : sx + sw * (2 * k + 1) / 8;
+            add_hit(ui, zx, y, zx1 - zx, lh, HIT_LIGHTSET, k * 25);
+        }
         y += lh + gap;
     }
 
     // Sections: Pinned, Continue playing, Recent, New apps — as many as fit
     static int fav[MAX_APPS], cont[MAX_APPS], newl[MAX_APPS];
     int nfav = 0, ncont = 0, nnew = 0;
-    for (int i = 0; i < ui->napps; i++) {
-        if (ui->apps[i].fav) fav[nfav++] = i;
-        if (ui->apps[i].isnew) newl[nnew++] = i;
-    }
+    nfav = fav_list(ui, fav, MAX_APPS);
+    for (int i = 0; i < ui->napps; i++) if (ui->apps[i].isnew) newl[nnew++] = i;
     sort_ui = ui;
-    qsort(fav, nfav, sizeof fav[0], cmp_label);
     qsort(newl, nnew, sizeof newl[0], cmp_label);
     for (int i = 0; i < ui->nrecent; i++) if (ui->apps[ui->recent[i]].saved) cont[ncont++] = ui->recent[i];
     for (int i = 0; i < ui->napps; i++) {
@@ -1471,7 +1496,7 @@ enum { OPT_THEME, OPT_LAYOUT, OPT_SORT, OPT_START, OPT_CLOCK, OPT_DESCS, OPT_IDL
 static void render_settings(UI *ui, Canvas *c, int y0, int y1)
 {
     const int W = c->w, M = P(32), gap = P(14);
-    static const char *th[] = { "Claude", "Ocean", "Forest", "Ink", "Night" };
+    static const char *th[] = { "Claude", "Ocean", "Forest", "Ink", "Night", "Auto" };
     static const char *ly[] = { "Cards", "Grid", "List" };
     static const char *stt[] = { "Home", "All apps", "Last place" };
     static const char *clk[] = { "24-hour", "12-hour" };
@@ -1480,7 +1505,7 @@ static void render_settings(UI *ui, Canvas *c, int y0, int y1)
     static const char *hms[] = { "Gauges", "Light", "Pinned", "Playing", "Recent", "New" };
     static const char *srt[] = { "A to Z", "Most used first" };
     struct { const char *title, **choices; int n, cur; } opts[NOPTS] = {
-        { "Theme", th, 5, ui->set.theme },
+        { ui->set.night_auto ? "Theme (Auto: Night from 8 PM to 7 AM)" : "Theme", th, 6, ui->set.night_auto ? 5 : ui->set.theme },
         { "App layout", ly, 3, ui->set.layout },
         { "Sort apps", srt, 2, ui->set.sort == SORT_USED },
         { "Start on", stt, 3, ui->set.start },
@@ -1498,7 +1523,7 @@ static void render_settings(UI *ui, Canvas *c, int y0, int y1)
         for (int i = 0; i < n; i++) {
             int x = M + i * (bw + gap);
             Col bc = head_accent();
-            if (o == OPT_THEME) bc = themes[i].night ? GREY(T->night ? 200 : 40) : themes[i].head;
+            if (o == OPT_THEME) bc = i >= NTHEMES ? GREY(T->night ? 200 : 40) : themes[i].night ? GREY(T->night ? 200 : 40) : themes[i].head;
             int on = o == OPT_HOME ? (ui->set.home >> i) & 1 : i == opts[o].cur;
             button(c, x, y + P(56), bw, bh, opts[o].choices[i], n > 5 ? P(27) : P(30), on, 1, bc);
             add_hit(ui, x, y + P(50), bw + gap, bh + P(12), HIT_OPT, o * 16 + i);
@@ -1511,13 +1536,20 @@ static void render_settings(UI *ui, Canvas *c, int y0, int y1)
     text(c, M, y + P(76), "Press and hold an app to pin it to Home. Swipe sideways to turn pages.", P(22), 0, T->sub);
 }
 
+int ui_theme_now(const UI *ui)
+{
+    int t = ui->set.theme >= 0 && ui->set.theme < NTHEMES ? ui->set.theme : 0;
+    if (ui->set.night_auto && ui->st.have_time && (ui->st.now.tm_hour >= 20 || ui->st.now.tm_hour < 7)) t = THEME_NIGHT;
+    return t;
+}
+
 void ui_render(UI *ui, Canvas *c)
 {
     const int W = c->w, H = c->h;
     S = W / 1072.0f;
     if (ui->set.theme < 0 || ui->set.theme >= NTHEMES) ui->set.theme = 0;
     if (ui->set.layout < 0 || ui->set.layout >= NLAYOUTS) ui->set.layout = 0;
-    T = &themes[ui->set.theme];
+    T = &themes[ui_theme_now(ui)];
     const int M = P(32);
     char title[96], sub[128];
 
@@ -1601,7 +1633,12 @@ int ui_longpress(UI *ui, const Hit *h)
 {
     if (!h || h->kind != HIT_APP || h->arg < 0 || h->arg >= ui->napps) return UI_IGNORED;
     App *a = &ui->apps[h->arg];
-    a->fav = !a->fav;
+    if (a->fav) a->fav = 0;
+    else { // a new pin goes last
+        int mx = 0;
+        for (int i = 0; i < ui->napps; i++) if (ui->apps[i].fav > mx) mx = ui->apps[i].fav;
+        a->fav = mx + 1;
+    }
     ui->dirty_favs = 1;
     snprintf(ui->toast, sizeof ui->toast, a->fav ? "Pinned %s to Home" : "Unpinned %s", a->label);
     add_view(ui, "Favorites");
@@ -1651,7 +1688,8 @@ int ui_apply(UI *ui, const Hit *h)
         int o = h->arg / 16, v = h->arg % 16;
         Settings *s = &ui->set;
         Settings old = *s;
-        if (o == OPT_THEME && v < NTHEMES) s->theme = v;
+        if (o == OPT_THEME && v < NTHEMES) { s->theme = v; s->night_auto = 0; }
+        if (o == OPT_THEME && v == NTHEMES) { s->night_auto = 1; if (s->theme == THEME_NIGHT) s->theme = THEME_CLAUDE; }
         if (o == OPT_LAYOUT && v < NLAYOUTS) s->layout = v;
         if (o == OPT_START && v < NSTARTS) s->start = v;
         if (o == OPT_CLOCK) s->clock24 = v == 0;
@@ -1661,6 +1699,15 @@ int ui_apply(UI *ui, const Hit *h)
         if (o == OPT_HOME && v < NHOMESECS) s->home ^= 1 << v;
         if (!memcmp(&old, s, sizeof old)) return UI_IGNORED;
         ui->dirty_settings = 1;
+        return UI_REDRAW;
+    }
+    case HIT_LIGHTSET: {
+        Status *s = &ui->st;
+        if (s->light < 0 || s->light_max <= 0) return UI_IGNORED;
+        int v = (s->light_max * h->arg + 50) / 100;
+        if (v == s->light) return UI_IGNORED;
+        s->light = v;
+        ui->light_req = v + 1;
         return UI_REDRAW;
     }
     case HIT_LIGHT: {
