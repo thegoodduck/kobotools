@@ -348,3 +348,10 @@ Viktor said merge: rounds 1–12 went to master (merge commit 423e5fb). Work goe
   numbers, repeated keys) are read: settings always stay in range, save and load back unchanged,
   and usage counts never go negative. Plus a check that every Home section survives a save and load.
 - Launcher checks: 19,769; ARM build passes its qemu self-test.
+
+## Round 28 — end-of-game summaries in Outpost and Hamlet (Dec 29)
+- **Outpost**: the end screen now draws your colonists sol by sol as bars, with the
+  12-to-thrive line, so you can see where the colony grew or shrank.
+- **Hamlet**: the final score is broken down by building, for example "12 houses +19 · 6 parks +10".
+- Tests: Hamlet's breakdown always adds up to the score and counts all 36 buildings (20 villages);
+  both apps' scripted UI tests reach their end screens; 2 seeds × 300 random taps each.

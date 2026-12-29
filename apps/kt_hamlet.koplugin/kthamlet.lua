@@ -120,6 +120,23 @@ function H.points(s, x, y, groups)
     return 0, ""
 end
 
+-- points by kind of building: { {kind=, n=, points=} } in H.KINDS order, kinds placed only
+function H.breakdown(s)
+    local groups = parkGroups(s)
+    local by = {}
+    for y = 1, H.N do for x = 1, H.N do
+        local k = at(s, x, y)
+        if k then
+            by[k] = by[k] or { kind = k, n = 0, points = 0 }
+            by[k].n = by[k].n + 1
+            by[k].points = by[k].points + (H.points(s, x, y, groups))
+        end
+    end end
+    local out = {}
+    for _, k in ipairs(H.KINDS) do if by[k] then out[#out + 1] = by[k] end end
+    return out
+end
+
 function H.score(s)
     local groups = parkGroups(s)
     local t = 0

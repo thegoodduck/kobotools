@@ -98,6 +98,17 @@ for seed = 1, 60 do gs = gs + play(seed, true); rs = rs + play(seed, false) end
 print(string.format("greedy average %.1f, random average %.1f", gs / 60, rs / 60))
 check(gs > rs * 1.3, "planning beats random placement")
 
+-- the end-of-game breakdown adds up to the score
+for seed = 1, 20 do
+    local v = H.new(seed)
+    while v.state == "play" do
+        for i = 1, H.TURNS do if not v.grid[i] then H.place(v, 1, (i - 1) % H.N + 1, math.floor((i - 1) / H.N) + 1) break end end
+    end
+    local sum, n = 0, 0
+    for _, e in ipairs(H.breakdown(v)) do sum = sum + e.points; n = n + e.n end
+    check(sum == H.score(v) and n == H.TURNS, "breakdown adds up (seed " .. seed .. ")")
+end
+
 -- daily: same date, same village
 local d1, d2 = H.daily("2026-12-29"), H.daily("2026-12-29")
 check(d1.offer[1] == d2.offer[1] and d1.offer[2] == d2.offer[2] and d1.seed == d2.seed and d1.daily == "2026-12-29", "daily village")

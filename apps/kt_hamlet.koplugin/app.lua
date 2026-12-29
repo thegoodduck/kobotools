@@ -104,8 +104,11 @@ return function(on_close)
                 end
             end
         else
-            K.drawText(bb, "Final score " .. total, 44, x, oy + 20, w, 60, C.green, true)
-            K.drawText(bb, s.daily and "Come back tomorrow for a new daily village, or tap New." or "Tap New for another village.", 24, x, oy + 90, w, 40, K.DARK)
+            K.drawText(bb, "Final score " .. total, 44, x, oy + 4, w, 56, C.green, true)
+            local parts = {}
+            for _, e in ipairs(H.breakdown(s)) do parts[#parts + 1] = string.format("%d %s %+d", e.n, H.INFO[e.kind].name:lower() .. (e.n == 1 and "" or "s"), e.points) end
+            K.drawText(bb, table.concat(parts, " · "), 20, x, oy + 66, w, 34, K.BLACK, true)
+            K.drawText(bb, s.daily and "Come back tomorrow for a new daily village, or tap New." or "Tap New for another village.", 22, x, oy + 110, w, 36, K.DARK)
         end
     end
 
