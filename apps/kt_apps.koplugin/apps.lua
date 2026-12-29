@@ -17,6 +17,7 @@ return {
     { name = "calendar", label = "Calendar", desc = "Month calendar with notes per day", cat = "Productivity" },
     { name = "habits", label = "Habits", desc = "Habit tracker with 7-day grid and streaks", cat = "Productivity" },
     { name = "sysinfo", label = "System Info", desc = "Battery, storage, RAM, Wi-Fi and device dashboard", cat = "Tools" },
+    { name = "sysmon", label = "System Monitor", desc = "Live CPU, memory, battery, storage, Wi-Fi, temperatures and top processes, with history graphs", cat = "Tools" },
     { name = "random", label = "Random", desc = "Dice, coin, number, password and decide-for-me", cat = "Tools" },
     { name = "weather", label = "Weather", desc = "Open-Meteo forecast with saved places", cat = "Network" },
     { name = "hackernews", label = "Hacker News", desc = "Top/new/best/ask/show stories and comments", cat = "Network" },

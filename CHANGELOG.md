@@ -21,7 +21,7 @@ was tested here (PC: x86 build + unit tests, ARM build under qemu) and what stil
 - **App icons**: every app gets a monogram tile in its category colour, with a star when pinned
   and a green dot when a game is in progress. All icons (search, gear, power, battery, Wi-Fi,
   star, bolt) are drawn, since NotoSans has no symbol glyphs.
-- **Faster**: glyph + kerning cache (a full screen renders in ~4 ms warm on the PC vs ~20 ms),
+- **Faster**: glyph + kerning cache (measured on the PC: a full app page renders in ~3 ms once the cache is warm, vs ~12 ms for the old launcher, which drew less),
   one directory listing for installed plugins and saved games instead of ~2400 stat/open calls,
   favourites / settings / recent written atomically (tmp + rename).
 - **E-ink care**: a flashing full refresh every 8 redraws and on theme changes, partial refreshes
@@ -33,3 +33,26 @@ was tested here (PC: x86 build + unit tests, ARM build under qemu) and what stil
 - **Not tested on a Kobo yet**: touch long-press timing, sysfs paths for battery / front light /
   temperature on the Clara Colour (front-light writes go to the first `/sys/class/backlight/*`
   with a `max_brightness`), real refresh speed.
+
+## Round 2 — System Monitor and an app test runner (Dec 29)
+- **New app: System Monitor** (Tools): live CPU % with per-core bars and a history graph, memory
+  (used / cache / free bar + graph), battery (%, charging state, voltage, current, temperature,
+  health, time-left estimate from the last hour, kept between runs), storage for the books
+  partition and the system, Wi-Fi (state, signal, IP, up/down speed), uptime, load and SoC
+  temperatures. Second page: top processes by CPU since the last update, then memory. Update
+  every 2 / 5 / 10 s, pause, swipe between pages. Read-only: it never changes anything on the
+  device. The launcher's Home gauges open it.
+- **Headless app runner `tools/ktmock`**: KOReader's desktop emulator can't be downloaded in the
+  build sandbox, so this runs apps under plain LuaJIT with a stand-in for KOReader's widgets,
+  dialogs, settings and (offline) network. It opens each app, taps buttons / the board / swipes at
+  random 40 times, fires timers, and fails on Lua errors or hangs. **All 797 launcher apps pass**
+  (YouTube and Fractal are skipped: they draw through native code).
+- **Fixed — Ten Pairs freeze**: "Add numbers" doubled the board each press with no limit; about
+  ten presses built a board of thousands of cells that took minutes to draw. Capped at 63 rows,
+  with a message to cross out pairs first.
+- **Hardened — Bike Gearing**: a damaged saved setting no longer breaks drawing.
+- `ktsysmon.lua` parsers have their own tests (`luajit apps/kt_sysmon.koplugin/test.lua`, 26 checks:
+  /proc/stat, meminfo, net/dev, df incl. wrapped lines, process names with parentheses, Wi-Fi
+  quality, battery time estimate).
+- **Not tested on a Kobo yet**: the exact sysfs names for battery voltage/current on the Clara
+  Colour, `ip` and `df` output from its busybox (both parsed defensively), drawing speed.

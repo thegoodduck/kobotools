@@ -1,0 +1,314 @@
+-- System Monitor: live CPU, memory, battery, storage, network, temperatures and top processes,
+-- with history graphs. Reads /proc and /sys only (ktsysmon.lua); nothing is changed on the device.
+return function(on_close)
+    local K = require("ktkit")
+    local M = require("ktsysmon")
+    local UIManager = require("ui/uimanager")
+    local lfs = require("libs/libkoreader-lfs")
+    local st = K.settings("sysmon")
+
+    local INTERVALS = { 2, 5, 10 }
+    local interval = st:readSetting("interval", 2)
+    local page = st:readSetting("page", "overview") -- or "procs"
+    local paused, alive, ticks = false, true, 0
+    local G
+
+    -- state
+    local cpu_hist, mem_hist, net_hist = M.history(90), M.history(90), M.history(90)
+    local prev_stat, cur_stat, cpu_pct, core_pct = nil, nil, nil, {}
+    local mem = { total = 0, used = 0, avail = 0, cached = 0, buffers = 0, free = 0 }
+    local bat_dir = M.batteryDir(lfs)
+    local bat, bat_samples = nil, {}
+    local thermal, disks, ip = {}, {}, nil
+    local net_prev, net_prev_t, rx_rate, tx_rate, wifi_q, wifi_state = nil, nil, nil, nil, nil, nil
+    local procs_prev, top, nprocs = nil, {}, 0
+    local load, uptime = "", 0
+
+    -- battery samples survive between runs (for the time-left estimate)
+    do
+        local saved = st:readSetting("bat_samples") or {}
+        local now = os.time()
+        for _, s in ipairs(saved) do
+            if type(s) == "table" and s.t and s.p and now - s.t < 3 * 3600 then bat_samples[#bat_samples + 1] = s end
+        end
+    end
+    local function saveBattery()
+        local keep = {}
+        for i = math.max(1, #bat_samples - 200), #bat_samples do keep[#keep + 1] = bat_samples[i] end
+        st:saveSetting("bat_samples", keep)
+        pcall(st.flush, st)
+    end
+
+    local function sample()
+        ticks = ticks + 1
+        local now = os.time()
+        -- CPU
+        cur_stat = M.parseStat(M.slurp("/proc/stat"))
+        if prev_stat and cur_stat.all then
+            cpu_pct = M.pct(prev_stat.all, cur_stat.all)
+            for i, c in ipairs(cur_stat.cores) do core_pct[i] = M.pct(prev_stat.cores[i], c) end
+            if cpu_pct then cpu_hist:push(cpu_pct) end
+        end
+        -- processes (CPU share needs the same two samples)
+        local procs = M.readProcs(lfs)
+        nprocs = #procs
+        local dtotal = prev_stat and cur_stat.all and prev_stat.all and (cur_stat.all.total - prev_stat.all.total)
+        top = M.topProcs(procs, procs_prev, dtotal, 14)
+        procs_prev = {}
+        for _, p in ipairs(procs) do procs_prev[p.pid] = p.ticks end
+        prev_stat = cur_stat
+        -- memory
+        mem = M.parseMeminfo(M.slurp("/proc/meminfo"))
+        if mem.total > 0 then mem_hist:push(mem.used * 100 / mem.total) end
+        -- battery
+        bat = M.readBattery(bat_dir)
+        if bat and bat.pct then
+            local last = bat_samples[#bat_samples]
+            if last and (last.c and true or false) ~= bat.charging then bat_samples = {} last = nil end
+            if not last or now - last.t >= 60 then
+                bat_samples[#bat_samples + 1] = { t = now, p = bat.pct, c = bat.charging or nil }
+                while #bat_samples > 0 and now - bat_samples[1].t > 3600 do table.remove(bat_samples, 1) end
+                if ticks % 5 == 0 then saveBattery() end
+            end
+        end
+        -- network
+        local nd = M.parseNetdev(M.slurp("/proc/net/dev")).wlan0
+        wifi_state = M.line1("/sys/class/net/wlan0/operstate")
+        wifi_q = M.parseWireless(M.slurp("/proc/net/wireless"), "wlan0")
+        if nd and net_prev and net_prev_t and now > net_prev_t then
+            rx_rate = (nd.rx - net_prev.rx) / (now - net_prev_t)
+            tx_rate = (nd.tx - net_prev.tx) / (now - net_prev_t)
+            net_hist:push((rx_rate + tx_rate) / 1024)
+        end
+        if nd then net_prev, net_prev_t = nd, now end
+        -- slower things
+        if ticks % 10 == 1 then
+            thermal = M.readThermal(lfs)
+            local p = io.popen("ip -4 -o addr show wlan0 2>/dev/null")
+            if p then local s = p:read("*a") or ""; p:close(); ip = s:match("inet (%d+%.%d+%.%d+%.%d+)") end
+        end
+        if ticks % 15 == 1 then
+            local p = io.popen("df -k /mnt/onboard / 2>/dev/null")
+            if p then disks = M.parseDf(p:read("*a")); p:close() end
+        end
+        local la = M.line1("/proc/loadavg") or ""
+        load = la:match("^(%S+ %S+ %S+)") or ""
+        uptime = tonumber((M.line1("/proc/uptime") or ""):match("^(%S+)")) or 0
+    end
+
+    -- drawing helpers
+    local C = K.C
+    local function card(bb, x, y, w, h, title, color)
+        K.rbox(bb, x, y, w, h, K.WHITE, K.GRAY, 2, 18)
+        K.fill(bb, x + 2, y + 16, 8, h - 32, color)
+        K.drawTextL(bb, title, 24, x + 26, y + 12, K.DARK, true)
+    end
+    local function bar(bb, x, y, w, h, frac, color)
+        K.rrect(bb, x, y, w, h, K.GRAY_E, math.floor(h / 2))
+        local fw = math.floor(w * K.clamp(frac or 0, 0, 1))
+        if fw >= h then K.rrect(bb, x, y, fw, h, color, math.floor(h / 2)) end
+    end
+    local function spark(bb, x, y, w, h, hist, maxv, color, label)
+        K.border(bb, x, y, w, h, 1, K.LIGHT)
+        for k = 1, 3 do K.fill(bb, x, y + math.floor(h * k / 4), w, 1, K.GRAY_E) end
+        local n = #hist
+        if n >= 2 then
+            local mx = maxv
+            if not mx then mx = 1; for i = 1, n do mx = math.max(mx, hist[i]) end end
+            local step = w / (hist.max - 1)
+            local x0 = x + w - (n - 1) * step
+            for i = 1, n do
+                local v = K.clamp(hist[i] / mx, 0, 1)
+                local bh = math.floor((h - 4) * v)
+                local xi = math.floor(x0 + (i - 1) * step)
+                if bh > 0 then K.fill(bb, xi, y + h - 2 - bh, math.max(2, math.ceil(step)), bh, color) end
+            end
+            if label then K.drawTextL(bb, label, 18, x + 6, y + 4, K.DARK) end
+        else
+            K.drawText(bb, "collecting…", 20, x, y, w, h, K.GRAY)
+        end
+    end
+    local function pctColor(p)
+        if not p then return K.GRAY end
+        return p < 60 and C.green or p < 85 and C.orange or C.red
+    end
+    local function fmtPct(p) return p and string.format("%d%%", math.floor(p + 0.5)) or "–" end
+
+    local function paintOverview(bb, x, y, w, h)
+        local gap = 14
+        local hs = { 0.24, 0.18, 0.19, 0.24, 0.15 }
+        local avail = h - 4 * gap
+        local Y = y
+        local function ch(i) return math.floor(avail * hs[i]) end
+        -- CPU
+        local hh = ch(1)
+        card(bb, x, Y, w, hh, "CPU", C.blue)
+        K.drawTextL(bb, fmtPct(cpu_pct), 72, x + 26, Y + 44, pctColor(cpu_pct), true)
+        local cx, cw = x + 26, math.floor(w * 0.36)
+        local cy = Y + 140
+        for i, p in ipairs(core_pct) do
+            if cy + 26 > Y + hh - 8 then break end
+            K.drawTextL(bb, "core " .. (i - 1), 18, cx, cy - 2, K.DARK)
+            bar(bb, cx + 80, cy + 2, cw - 150, 16, (p or 0) / 100, pctColor(p))
+            K.drawTextL(bb, fmtPct(p), 18, cx + cw - 60, cy - 2, K.DARK)
+            cy = cy + 28
+        end
+        local sx = x + math.floor(w * 0.42)
+        spark(bb, sx, Y + 14, x + w - sx - 16, hh - 28, cpu_hist, 100, C.blue, "last " .. math.floor(cpu_hist.max * interval / 60) .. " min")
+        Y = Y + hh + gap
+        -- Memory
+        hh = ch(2)
+        card(bb, x, Y, w, hh, "MEMORY", C.purple)
+        local mp = mem.total > 0 and mem.used * 100 / mem.total or nil
+        K.drawTextL(bb, fmtPct(mp), 60, x + 26, Y + 40, pctColor(mp), true)
+        K.drawTextL(bb, M.fmtBytes(mem.used * 1024) .. " used of " .. M.fmtBytes(mem.total * 1024), 22, x + 160, Y + 52, K.BLACK, true)
+        K.drawTextL(bb, M.fmtBytes(mem.avail * 1024) .. " available · " .. M.fmtBytes(mem.cached * 1024) .. " cache", 20, x + 160, Y + 82, K.DARK)
+        if mem.total > 0 then
+            local bx, bw2, by, bh = x + 26, math.floor(w * 0.36) + 30, Y + hh - 40, 22
+            local fu = mem.used / mem.total
+            local fc = math.min(1 - fu, (mem.cached + mem.buffers) / mem.total)
+            K.fill(bb, bx, by, bw2, bh, K.GRAY_E)
+            K.fill(bb, bx, by, math.floor(bw2 * fu), bh, C.purple)
+            K.fill(bb, bx + math.floor(bw2 * fu), by, math.floor(bw2 * fc), bh, C.lpurple)
+            K.border(bb, bx, by, bw2, bh, 1, K.GRAY)
+        end
+        spark(bb, sx, Y + 14, x + w - sx - 16, hh - 28, mem_hist, 100, C.purple)
+        Y = Y + hh + gap
+        -- Battery
+        hh = ch(3)
+        card(bb, x, Y, w, hh, "BATTERY", C.green)
+        if bat and bat.pct then
+            local bc = bat.pct > 50 and C.green or bat.pct > 20 and C.orange or C.red
+            K.drawTextL(bb, bat.pct .. "%", 60, x + 26, Y + 40, bc, true)
+            local line = bat.status or ""
+            local eta = M.batteryEta(bat_samples, bat.charging)
+            if eta then line = line .. (bat.charging and " · full in " or " · about ") .. M.fmtDuration(eta * 60) .. (bat.charging and "" or " left") end
+            K.drawTextL(bb, line, 22, x + 160, Y + 52, K.BLACK, true)
+            local d = {}
+            if bat.volts then d[#d + 1] = string.format("%.2f V", bat.volts) end
+            if bat.ma then d[#d + 1] = string.format("%d mA", math.floor(bat.ma)) end
+            if bat.temp then d[#d + 1] = string.format("%.0f°C", bat.temp) end
+            if bat.health then d[#d + 1] = bat.health end
+            if bat.cycles then d[#d + 1] = bat.cycles .. " cycles" end
+            K.drawTextL(bb, table.concat(d, " · "), 20, x + 160, Y + 82, K.DARK)
+            bar(bb, x + 26, Y + hh - 40, math.floor(w * 0.36) + 30, 22, bat.pct / 100, bc)
+            local bh2 = M.history(60)
+            for _, s in ipairs(bat_samples) do bh2:push(s.p) end
+            spark(bb, sx, Y + 14, x + w - sx - 16, hh - 28, bh2, 100, C.green, "last hour")
+        else
+            K.drawTextL(bb, "No battery found", 30, x + 26, Y + 56, K.GRAY, true)
+        end
+        Y = Y + hh + gap
+        -- Storage | Network
+        hh = ch(4)
+        local half = math.floor((w - gap) / 2)
+        card(bb, x, Y, half, hh, "STORAGE", C.orange)
+        local dy = Y + 50
+        local shown = 0
+        for _, d in ipairs(disks) do
+            if shown < 2 and d.size and d.size > 0 then
+                local name = d.mount == "/mnt/onboard" and "Books & apps" or d.mount == "/" and "System" or d.mount
+                K.drawTextL(bb, name, 22, x + 26, dy, K.BLACK, true)
+                K.drawTextL(bb, M.fmtBytes(d.avail * 1024) .. " free of " .. M.fmtBytes(d.size * 1024), 19, x + 26, dy + 30, K.DARK)
+                local f = d.used / d.size
+                bar(bb, x + 26, dy + 60, half - 52, 18, f, f < 0.8 and C.orange or C.red)
+                dy = dy + 98
+                shown = shown + 1
+            end
+        end
+        if shown == 0 then K.drawTextL(bb, "df not available", 22, x + 26, dy, K.GRAY) end
+        local nx = x + half + gap
+        card(bb, nx, Y, half, hh, "WI-FI", C.teal)
+        local up = wifi_state == "up"
+        K.drawTextL(bb, up and "Connected" or (wifi_state and "Off" or "No Wi-Fi"), 30, nx + 26, Y + 46, up and C.teal or K.GRAY, true)
+        local ny = Y + 92
+        if up and wifi_q then K.drawTextL(bb, "Signal " .. wifi_q .. "%", 20, nx + 26, ny, K.BLACK); bar(bb, nx + 170, ny + 4, half - 200, 16, wifi_q / 100, C.teal) ny = ny + 32 end
+        if ip then K.drawTextL(bb, "IP " .. ip, 20, nx + 26, ny, K.BLACK); ny = ny + 30 end
+        if rx_rate then K.drawTextL(bb, "↓ " .. M.fmtBytes(rx_rate) .. "/s   ↑ " .. M.fmtBytes(tx_rate) .. "/s", 20, nx + 26, ny, K.DARK); ny = ny + 30 end
+        if net_prev then K.drawTextL(bb, "since boot ↓ " .. M.fmtBytes(net_prev.rx) .. " ↑ " .. M.fmtBytes(net_prev.tx), 18, nx + 26, ny, K.DARK) end
+        Y = Y + hh + gap
+        -- System line
+        hh = h - (Y - y)
+        card(bb, x, Y, w, hh, "SYSTEM", K.DARK)
+        local temps = {}
+        for i, t in ipairs(thermal) do if i <= 3 then temps[#temps + 1] = string.format("%s %.0f°C", t.name:gsub("[-_]thermal", ""):sub(1, 12), t.c) end end
+        K.drawTextL(bb, "Up " .. M.fmtDuration(uptime) .. "  ·  load " .. load .. "  ·  " .. nprocs .. " processes", 22, x + 26, Y + 46, K.BLACK, true)
+        K.drawTextL(bb, #temps > 0 and table.concat(temps, "  ·  ") or "No temperature sensors", 20, x + 26, Y + 80, K.DARK)
+    end
+
+    local function paintProcs(bb, x, y, w, h)
+        card(bb, x, y, w, h, "TOP PROCESSES  (by CPU since the last update, then memory)", C.blue)
+        local rh = 66
+        local Y = y + 52
+        K.drawTextL(bb, "NAME", 20, x + 26, Y, K.DARK, true)
+        K.drawTextL(bb, "CPU", 20, x + math.floor(w * 0.5), Y, K.DARK, true)
+        K.drawTextL(bb, "MEMORY", 20, x + math.floor(w * 0.8), Y, K.DARK, true)
+        Y = Y + 36
+        local page_kb = 4
+        for i, p in ipairs(top) do
+            if Y + rh > y + h - 8 then break end
+            if i % 2 == 0 then K.fill(bb, x + 12, Y - 6, w - 24, rh, K.GRAY_E) end
+            local name = p.name
+            if #name > 24 then name = name:sub(1, 23) .. "…" end
+            K.drawTextL(bb, name, 26, x + 26, Y + 8, K.BLACK, true)
+            K.drawTextL(bb, "pid " .. p.pid, 16, x + 26, Y + 38, K.DARK)
+            local bx = x + math.floor(w * 0.5)
+            bar(bb, bx, Y + 18, math.floor(w * 0.18), 18, p.cpu / 100, pctColor(p.cpu))
+            K.drawTextL(bb, string.format("%.1f%%", p.cpu), 22, bx + math.floor(w * 0.19), Y + 12, K.BLACK)
+            K.drawTextL(bb, M.fmtBytes(p.rss * page_kb * 1024), 24, x + math.floor(w * 0.8), Y + 12, K.BLACK, true)
+            Y = Y + rh
+        end
+        if #top == 0 then K.drawText(bb, "collecting…", 28, x, y, w, h, K.GRAY) end
+    end
+
+    local function statusText()
+        if paused then return "Paused" end
+        return "Live · every " .. interval .. " s · " .. os.date("%H:%M:%S")
+    end
+
+    local function rowsSpec()
+        return { {
+            { text = "Overview", callback = function() page = "overview"; st:saveSetting("page", page); G.redraw(true) end },
+            { text = "Processes", callback = function() page = "procs"; st:saveSetting("page", page); G.redraw(true) end },
+            { text = "Pause", callback = function()
+                paused = not paused
+                K.setBtn(G.buttons[1][3], paused and "Resume" or "Pause")
+                G.set(statusText()); G.redraw(false)
+            end },
+            { text = interval .. " s", callback = function()
+                local k = 1
+                for i, v in ipairs(INTERVALS) do if v == interval then k = i end end
+                interval = INTERVALS[k % #INTERVALS + 1]
+                st:saveSetting("interval", interval)
+                K.setBtn(G.buttons[1][4], interval .. " s")
+                G.set(statusText()); G.redraw(false)
+            end },
+        } }
+    end
+
+    G = K.game{ title = "System Monitor", color = C.navy,
+        paint = function(bb, x, y, w, h)
+            K.fill(bb, x, y, w, h, K.WHITE)
+            if page == "procs" then paintProcs(bb, x, y, w, h) else paintOverview(bb, x, y, w, h) end
+        end,
+        on_close = on_close,
+        on_exit = function() alive = false; saveBattery(); pcall(st.flush, st) end,
+        rows = rowsSpec(),
+        on_swipe = function(dir)
+            if dir == "west" or dir == "east" then page = page == "procs" and "overview" or "procs"; st:saveSetting("page", page); G.redraw(true) end
+        end }
+    sample()
+    G.set(statusText())
+    G.show()
+    local function tick()
+        if not alive then return end
+        if not paused then
+            local ok, err = pcall(sample)
+            if not ok then require("logger").err("sysmon:", err) end
+            G.set(statusText())
+            G.redraw(ticks % 30 == 0) -- a full refresh now and then clears e-ink ghosting
+        end
+        UIManager:scheduleIn(interval, tick)
+    end
+    UIManager:scheduleIn(math.min(interval, 2), tick)
+end

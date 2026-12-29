@@ -1,0 +1,20 @@
+#!/bin/sh
+# Smoke-test every app (or the ones named) under ktmock; prints failures and a summary.
+# Usage: tools/ktmock/run-all.sh [app ...]    (KT_JOBS=4 parallel jobs, KT_TAPS=40 taps per app)
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+OUTD="${KT_MOCK_OUT:-/tmp/ktmock-results}"
+rm -rf "$OUTD"; mkdir -p "$OUTD/data"
+if [ $# -gt 0 ]; then APPS="$*"; else
+    APPS="$(grep -v "^#" "$ROOT/apps.txt" | cut -d"|" -f1 | while read -r a; do [ -f "$ROOT/apps/kt_$a.koplugin/main.lua" ] && echo "$a"; done)"
+fi
+# Apps that draw straight into KOReader's native buffers or C libraries (FFI) can't run on the mock.
+NATIVE="youtube fractal"
+for n in $NATIVE; do APPS="$(printf '%s\n' $APPS | grep -v -x "$n")"; done
+printf '%s\n' $APPS | xargs -P "${KT_JOBS:-4}" -I{} sh -c \
+    'mkdir -p "'"$OUTD"'/data/{}"; HOME="'"$OUTD"'/data/{}" KT_MOCK_DATA="'"$OUTD"'/data/{}" timeout 60 luajit "'"$ROOT"'/tools/ktmock/ktmock.lua" {} "" '"${KT_TAPS:-40}"' > "'"$OUTD"'/{}.txt" 2>&1; echo $? > "'"$OUTD"'/{}.rc"'
+pass=0; fail=0
+for a in $APPS; do
+    if [ "$(cat "$OUTD/$a.rc")" = 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); head -3 "$OUTD/$a.txt"; fi
+done
+echo "ktmock: $pass passed, $fail failed, skipped (native): $NATIVE (details in $OUTD)"
+[ "$fail" = 0 ]

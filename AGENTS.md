@@ -72,6 +72,12 @@ add `xdotool mousemove X Y click 1` steps in `inner.sh` (needs `DISPLAY` from xv
 is set inside inner.sh). Fix every Lua error. Put screenshots in the scratchpad given to you,
 not in the repo.
 
+Without the KOReader emulator (e.g. in a cloud sandbox): `tools/ktmock/run-all.sh [app ...]` runs every
+app (or the named ones) under plain LuaJIT with a stand-in for KOReader's widgets: it opens the app,
+paints it, taps buttons and the board at random, runs timers, and fails on any Lua error. It is a smoke
+test (layout and real networking are not checked). Pure logic can have its own `test.lua` run by LuaJIT
+(see `apps/kt_sysmon.koplugin/test.lua`). The native launcher has `launcher/native/test.sh`.
+
 ## Don'ts
 - Don't touch `/run/media/viktor/KOBOeReader` (the device) — the lead installs.
 - Don't edit `kt_common`, `harness/`, `install.sh` or other agents' apps.

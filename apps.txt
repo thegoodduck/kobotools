@@ -17,6 +17,7 @@ nonogram|Nonogram|Picross logic puzzles with saved progress|Games
 calendar|Calendar|Month calendar with notes per day|Productivity
 habits|Habits|Habit tracker with 7-day grid and streaks|Productivity
 sysinfo|System Info|Battery, storage, RAM, Wi-Fi and device dashboard|Tools
+sysmon|System Monitor|Live CPU, memory, battery, storage, Wi-Fi, temperatures and top processes, with history graphs|Tools|2026-12-29
 random|Random|Dice, coin, number, password and decide-for-me|Tools
 weather|Weather|Open-Meteo forecast with saved places|Network
 hackernews|Hacker News|Top/new/best/ask/show stories and comments|Network
