@@ -313,3 +313,10 @@ Viktor said merge: rounds 1–12 went to master (merge commit 423e5fb). Work goe
 - Tests: launcher checks 16,760 → 16,767 (typos found in the top 5, nonsense finds nothing,
   exact name still first, every two-word result has both words) plus the fuzz run; ARM build passes
   its qemu self-test.
+
+## Round 24 — daily runs in Delve and Vanguard (Dec 29)
+- **Delve → Daily** and **Vanguard → Daily**: the same dungeon (or the same maps and foes) for
+  everyone on the same date, like Hamlet's daily village. Today's best (deepest floor, or battles
+  won) shows on the end screen. Normal runs are unchanged.
+- Tests: both scripted UI tests now start a daily run through its button and confirm box and play
+  on; 3 seeds × 200 random taps each.

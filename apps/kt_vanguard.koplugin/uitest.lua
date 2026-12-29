@@ -18,3 +18,6 @@ for turn = 1, 40 do
 end
 ui.press("Log")
 ui.press("Rules")
+ui.press("Daily")
+ui.press("Daily campaign")
+ui.check(has("End turn"), "daily campaign started")

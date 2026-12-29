@@ -16,6 +16,8 @@ return function(on_close)
     }
 
     local function newRun() s = D.new(os.time() % 2147483647) end
+    local function dayNumber() local n = 0 for c in K.today():gmatch("%d") do n = n * 10 + tonumber(c) end return n end
+    local function dailyRun() s = D.new((dayNumber() * 7919 + 101) % 2147483647); s.daily = K.today() end
     newRun()
 
     local function saveRecord()
@@ -27,6 +29,10 @@ return function(on_close)
         rec.runs = rec.runs + 1
         if s.floor > rec.best then rec.best = s.floor end
         if s.state == "victory" then rec.wins = rec.wins + 1 end
+        if s.daily then
+            rec.daily = type(rec.daily) == "table" and rec.daily or {}
+            rec.daily[s.daily] = math.max(rec.daily[s.daily] or 0, s.state == "victory" and 13 or s.floor)
+        end
         saveRecord()
     end
 
@@ -199,6 +205,9 @@ return function(on_close)
         K.drawText(bb, won and "The Ash Hydra is slain." or ("You fell on floor " .. s.floor .. "."), 34, x, y + 280, w, 60, K.BLACK, true)
         K.drawText(bb, string.format("Deck of %d cards · %d gold", #s.deck, s.gold), 28, x, y + 340, w, 50, K.DARK)
         K.drawText(bb, string.format("Record: deepest floor %d · %d win%s in %d runs", rec.best, rec.wins, rec.wins == 1 and "" or "s", rec.runs), 26, x, y + 400, w, 50, K.DARK)
+        if s.daily and type(rec.daily) == "table" and rec.daily[s.daily] then
+            K.drawText(bb, "Today's daily run, best: " .. (rec.daily[s.daily] > D.FLOORS and "won" or ("floor " .. rec.daily[s.daily])), 24, x, y + 446, w, 44, C.orange, true)
+        end
         bigChoice(bb, x, y, x + 200, y + 500, w - 400, 160, "New run", "Start again from floor 1.", C.navy, function() newRun(); G.redraw(true) end)
     end
 
@@ -251,6 +260,7 @@ return function(on_close)
               G.set(s.state == "dead" and s.log or "Your turn"); G.redraw(s.state ~= "fight") end },
           { text = "Deck", callback = showDeck },
           { text = "New run", callback = function() K.confirm("Abandon this run and start again?", function() newRun(); G.redraw(true) end, "New run") end },
+          { text = "Daily", callback = function() K.confirm("Start today's daily run? Everyone gets the same dungeon on the same date.", function() dailyRun(); G.set("Today's daily run: " .. s.daily); G.redraw(true) end, "Daily run") end },
           { text = "Rules", callback = function() K.viewer("Delve", table.concat({
               "Fight your way down 12 floors to the Ash Hydra. After each floor you choose one of two rooms: a Fight, an Elite (harder, more gold), a Camp (heal or grow tougher) or a Shrine (remove a card, buy one, or take gold).",
               "In a fight you have 3 energy each turn and draw 5 cards. Tap a card to play it on the target (tap an enemy to target it). The number in the circle is its energy cost. End turn when you are done: unplayed cards go to the discard pile.",

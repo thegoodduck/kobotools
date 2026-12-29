@@ -13,6 +13,8 @@ return function(on_close)
     local TERC = { ["."] = K.WHITE, F = K.lighten(C.green, 0.6), W = K.lighten(C.blue, 0.55), R = K.GRAY }
 
     local function newRun() s = V.new(os.time() % 2147483647); sel, undo = nil, nil end
+    local function dayNumber() local n = 0 for c in K.today():gmatch("%d") do n = n * 10 + tonumber(c) end return n end
+    local function dailyRun() s = V.new((dayNumber() * 7919 + 202) % 2147483647); s.daily = K.today(); sel, undo = nil, nil end
     newRun()
 
     local function finished()
@@ -22,6 +24,10 @@ return function(on_close)
         local reached = s.state == "victory" and V.BATTLES or s.battle - 1
         if reached > rec.best then rec.best = reached end
         if s.state == "victory" then rec.wins = rec.wins + 1 end
+        if s.daily then
+            rec.daily = type(rec.daily) == "table" and rec.daily or {}
+            rec.daily[s.daily] = math.max(rec.daily[s.daily] or 0, reached)
+        end
         st:saveSetting("record", rec); st:flush()
     end
 
@@ -178,6 +184,9 @@ return function(on_close)
                 K.drawText(bb, won and "Victory!" or "Defeated", 60, px, py + 26, pw, 80, won and C.green or C.red, true)
                 K.drawText(bb, won and "The Warlord is beaten." or ("Your party fell in battle " .. s.battle .. "."), 28, px, py + 110, pw, 44, K.BLACK, true)
                 K.drawText(bb, string.format("Best: %d battles · campaigns won %d of %d", rec.best, rec.wins, rec.runs), 22, px, py + 160, pw, 36, K.DARK)
+                if s.daily and type(rec.daily) == "table" and rec.daily[s.daily] then
+                    K.drawText(bb, "Today's daily campaign, best: " .. rec.daily[s.daily] .. " battles won", 20, px, py + 192, pw, 30, C.orange, true)
+                end
                 bigButton(bb, x, y, px + 60, py + 220, pw - 120, 150, "New campaign", "Start again at battle 1.", C.navy,
                     function() newRun(); nextHero(); G.set("A new campaign."); G.redraw(true) end)
             end
@@ -234,6 +243,7 @@ return function(on_close)
           { text = "Next hero", callback = function() local u = nextHero(sel); G.set(u and info(u) or "Everyone has acted: End turn."); G.redraw(false) end } },
         { { text = "Log", callback = function() K.viewer("Battle log", #s.log > 0 and table.concat(s.log, "\n") or "Nothing yet.") end },
           { text = "New", callback = function() K.confirm("Abandon this campaign and start again?", function() newRun(); nextHero(); G.set("A new campaign."); G.redraw(true) end, "New campaign") end },
+          { text = "Daily", callback = function() K.confirm("Start today's daily campaign? Everyone gets the same maps and foes on the same date.", function() dailyRun(); nextHero(); G.set("Today's daily campaign: " .. s.daily); G.redraw(true) end, "Daily campaign") end },
           { text = "Rules", callback = function() K.viewer("Vanguard", rules) end } } } }
     nextHero()
     G.set(G.resumed and "Welcome back." or "Tap a hero, then a blue square to move. Red frames: foes in reach.")
