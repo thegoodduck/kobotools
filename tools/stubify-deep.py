@@ -66,6 +66,15 @@ def longstring_lines(lines):
     return inside
 
 
+# Top-level lines known to be fine to run when the app opens instead of when KOReader starts:
+# nothing else reads them before the app itself runs.
+DEFERRABLE = {
+    "rss": {'_G.KT_RSS_PARSE = parseFeed'},  # only the RSS app uses it
+    "random": {'local urandom = io.open("/dev/urandom", "rb")',  # no need to hold the file open all day
+               'math.randomseed(os.time() + math.floor((os.clock() * 1000000) % 1000000))'},
+}
+
+
 def analyse(text, name):
     lines = text.split("\n")
     reg = [i for i, l in enumerate(lines) if l.startswith("_G.KT_APPS.")]
@@ -104,7 +113,7 @@ def analyse(text, name):
             continue
         if re.match(r'^(end|\}|\})[\s,);]*(--.*)?$', s) or re.match(r'^end\)?\s*(--.*)?$', s) or re.match(r'^[\]\)}]+[,;]?\s*$', s):
             continue
-        if i == reg[0] or i == close or s == '_G.KT_APPS = rawget(_G, "KT_APPS") or {}':
+        if i == reg[0] or i == close or s == '_G.KT_APPS = rawget(_G, "KT_APPS") or {}' or s in DEFERRABLE.get(name, ()):
             continue
         if s == 'return WidgetContainer:extend{ name = "kt_%s", is_doc_only = false }' % name or \
            s == 'return require("ui/widget/container/widgetcontainer"):extend{ name = "kt_%s", is_doc_only = false }' % name:

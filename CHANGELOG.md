@@ -176,3 +176,17 @@ The credit check was a false alarm (Viktor asked to restart), so rounds go on un
   parsing them on the PC: 21 ms → 20 ms (31 ms → 20 ms over rounds 8 and 12, measured the same way; most of what's
   left is the per-file cost of 800 small stubs).
 - Tests: the 7 apps pass 3 seeds × 150 random taps under ktmock; all 800 apps pass.
+
+## Merged to master (Dec 29, 1:36 PM Toronto)
+Viktor said merge: rounds 1–12 went to master (merge commit 423e5fb). Work goes on on
+`claude/ultimate-os`; newer rounds wait for another yes.
+
+## Round 13 — two more crash hunts, RSS and Random start faster (Dec 29)
+- Two more soaks over all 800 apps (seeds 6 and 7, 200 random taps each): no crashes.
+- `tools/stubify-deep.py` has a short list of top-level lines that are safe to run when the app
+  opens rather than at every KOReader start, which converted the last two big candidates: RSS
+  Reader (`_G.KT_RSS_PARSE`, used only by the RSS app) and Random Tools (it opened /dev/urandom and
+  reseeded Lua's random numbers at every KOReader start; now it does both when you open it).
+- All main.lua files: 0.88 MB → 0.83 MB; parsing them on the PC: about 14.3 ms → 12.9 ms
+  (three runs each, on a quieter machine than the earlier rounds' figures).
+- Tests: RSS and Random pass 3 seeds × 150 random taps under ktmock.
