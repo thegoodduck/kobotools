@@ -108,3 +108,16 @@ Rounds stopped early because this week's credit couldn't be checked (Viktor aske
 might be running low). Everything above is pushed to `claude/ultimate-os`; nothing is on master.
 Still to do on a real Kobo: touch long-press timing, battery / front-light / temperature sysfs
 paths, and how fast it feels. Merging to master waits for Viktor's yes.
+
+## Restarted (Dec 29, 9:37 AM Toronto)
+The credit check was a false alarm (Viktor asked to restart), so rounds go on until Wed Dec 30, 4 PM.
+
+## Round 7 — choose what Home shows, low-battery warning (Dec 29)
+- **Settings → "Home shows"**: six on/off buttons (Gauges, Light, Pinned, Playing, Recent, New).
+  Saved in `home.conf` as `home=gauges,light,pinned,continue,recent,new` (or `home=none`). Hidden
+  sections free room, so more rows of apps fit.
+- **Low battery**: at 15% or less and not charging, Home shows a red "Battery low" banner under the
+  clock (the status-bar battery was already red).
+- Tests: launcher checks 11,000 → 11,738 (every one of the 64 Home combinations, with and without
+  the banner: right sections shown, every button on screen; settings parse / save round trip).
+  ARM build passes its qemu self-test; all 799 apps still pass under ktmock.

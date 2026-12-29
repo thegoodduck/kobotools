@@ -42,6 +42,7 @@ int main(int argc, char **argv)
     Settings s, t;
     ui_defaults(&s);
     s.theme = THEME_NIGHT; s.layout = LAYOUT_LIST; s.start = START_LAST; s.clock24 = 0; s.descs = 0; s.idle_min = 30;
+    s.home = HOME_GAUGES | HOME_RECENT | HOME_NEW;
     char buf[512];
     ui_settings_format(&s, buf, sizeof buf);
     ui_defaults(&t);
@@ -50,6 +51,18 @@ int main(int argc, char **argv)
     ui_defaults(&t);
     ui_settings_parse(&t, "theme=Bogus\nidle=7\nlayout=grid\nnonsense\n=\n");
     CHECK(t.theme == THEME_CLAUDE && t.idle_min == 10 && t.layout == LAYOUT_GRID, "bad settings are ignored");
+    CHECK(t.home == HOME_ALL, "Home shows every section by default");
+    ui_defaults(&t);
+    ui_settings_parse(&t, "home=none\n");
+    CHECK(t.home == 0, "home=none hides every section");
+    ui_defaults(&t);
+    ui_settings_parse(&t, "home=recent, new,gaugesx,pinnedcontinue\n");
+    CHECK(t.home == (HOME_RECENT | HOME_NEW), "home list: only whole names count (%d)", t.home);
+    s.home = 0;
+    ui_settings_format(&s, buf, sizeof buf);
+    ui_defaults(&t);
+    ui_settings_parse(&t, buf);
+    CHECK(t.home == 0 && strstr(buf, "home=none"), "empty Home round trip: %s", buf);
 
     // recent, favourites, saved games
     static char names[8][48] = { "chess", "sudoku", "nope", "weather" };
@@ -127,14 +140,37 @@ int main(int argc, char **argv)
     ui_render(&ui, &c);
     int nopt = 0;
     for (int i = 0; i < ui.nhits; i++) if (ui.hits[i].kind == HIT_OPT) nopt++;
-    CHECK(nopt == 5 + 3 + 3 + 2 + 2 + 4, "settings buttons: %d", nopt);
+    CHECK(nopt == 5 + 3 + 3 + 2 + 2 + 4 + 6, "settings buttons: %d", nopt);
     const Hit *night = find_hit(&ui, HIT_OPT, 0 * 16 + THEME_NIGHT);
     CHECK(night && ui_apply(&ui, night) == UI_REDRAW && ui.set.theme == THEME_NIGHT && ui.dirty_settings, "theme -> Night");
     CHECK(night && ui_apply(&ui, night) == UI_IGNORED, "same theme again is ignored");
     ui.dirty_settings = 0;
     const Hit *idle = find_hit(&ui, HIT_OPT, 5 * 16 + 3);
     CHECK(idle && ui_apply(&ui, idle) == UI_REDRAW && ui.set.idle_min == 60, "idle -> 1 hour");
+    const Hit *hg = find_hit(&ui, HIT_OPT, 6 * 16 + 0);
+    CHECK(hg && ui_apply(&ui, hg) == UI_REDRAW && !(ui.set.home & HOME_GAUGES), "Home gauges off");
+    ui_render(&ui, &c);
+    hg = find_hit(&ui, HIT_OPT, 6 * 16 + 0);
+    CHECK(hg && ui_apply(&ui, hg) == UI_REDRAW && (ui.set.home & HOME_GAUGES), "Home gauges back on");
     ui.set.theme = THEME_CLAUDE;
+
+    // Home sections follow the setting; low battery banner never breaks the layout
+    ui_set_mode(&ui, MODE_HOME);
+    for (int m = 0; m <= HOME_ALL; m++) {
+        ui.set.home = m;
+        ui.st.batt = m & 1 ? 9 : 80; ui.st.charging = 0;
+        ui_render(&ui, &c);
+        int mon = 0, light = 0, bad = 0;
+        for (int i = 0; i < ui.nhits; i++) {
+            const Hit *h = &ui.hits[i];
+            mon += h->kind == HIT_MONITOR; light += h->kind == HIT_LIGHT;
+            bad += h->y < 0 || h->y + h->h > c.h + 2;
+        }
+        CHECK(!!mon == !!(m & HOME_GAUGES), "home=%d: gauges %s", m, mon ? "shown" : "hidden");
+        CHECK(!light || (m & HOME_LIGHT), "home=%d: light only when asked", m);
+        CHECK(!bad, "home=%d: every button on screen", m);
+    }
+    ui.set.home = HOME_ALL; ui.st.batt = 80;
 
     // Home: light buttons, gauges
     ui_set_mode(&ui, MODE_HOME);

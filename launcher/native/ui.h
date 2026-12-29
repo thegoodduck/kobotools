@@ -43,7 +43,12 @@ typedef struct {
     int clock24;  // 1 = 24-hour clock
     int descs;    // 1 = show app descriptions on cards / list rows
     int idle_min; // back to Nickel (which handles sleep) after this many idle minutes
+    int home;     // HOME_* bits: which sections the Home screen shows
 } Settings;
+
+// Home screen sections (Settings.home bits), in the order Settings lists them
+enum { HOME_GAUGES = 1, HOME_LIGHT = 2, HOME_PINNED = 4, HOME_CONT = 8, HOME_RECENT = 16, HOME_NEW = 32, HOME_ALL = 63, NHOMESECS = 6 };
+#define LOW_BATT 15 // at or below this (and not charging) Home shows a low-battery banner
 
 enum {
     HIT_NONE, HIT_EXIT, HIT_CAT, HIT_APP, HIT_PREV, HIT_NEXT, HIT_JUMP, HIT_INDEX, HIT_LETTER,

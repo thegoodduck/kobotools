@@ -557,7 +557,10 @@ void ui_defaults(Settings *s)
     s->clock24 = 1;
     s->descs = 1;
     s->idle_min = 10;
+    s->home = HOME_ALL;
 }
+
+static const char *home_keys[NHOMESECS] = { "gauges", "light", "pinned", "continue", "recent", "new" };
 
 static const int idle_choices[] = { 5, 10, 30, 60 };
 
@@ -573,6 +576,15 @@ void ui_settings_parse(Settings *s, const char *t)
             if (!strcmp(k, "clock24")) s->clock24 = n != 0;
             if (!strcmp(k, "descs")) s->descs = n != 0;
             if (!strcmp(k, "idle")) for (int i = 0; i < 4; i++) { if (n == idle_choices[i]) s->idle_min = n; }
+            if (!strcmp(k, "home")) { // comma-separated section names, or "none"
+                int m = 0;
+                for (int i = 0; i < NHOMESECS; i++) {
+                    size_t l = strlen(home_keys[i]);
+                    for (const char *q = v; (q = strstr(q, home_keys[i])); q += l)
+                        if ((q == v || q[-1] == ',' || q[-1] == ' ') && (!q[l] || q[l] == ',' || q[l] == ' ')) { m |= 1 << i; break; }
+                }
+                s->home = m;
+            }
         }
         t = strchr(t, '\n');
         if (t) t++;
@@ -583,8 +595,11 @@ int ui_settings_format(const Settings *s, char *out, int n)
 {
     static const char *st[] = { "home", "all", "last" };
     int start = s->start >= 0 && s->start < NSTARTS ? s->start : 0;
-    return snprintf(out, n, "theme=%s\nlayout=%s\nstart=%s\nclock24=%d\ndescs=%d\nidle=%d\n", ui_theme_name(s->theme),
-                    ui_layout_name(s->layout), st[start], s->clock24, s->descs, s->idle_min);
+    char hs[64] = "";
+    for (int i = 0; i < NHOMESECS; i++)
+        if (s->home & (1 << i)) { if (hs[0]) strcat(hs, ","); strcat(hs, home_keys[i]); }
+    return snprintf(out, n, "theme=%s\nlayout=%s\nstart=%s\nclock24=%d\ndescs=%d\nidle=%d\nhome=%s\n", ui_theme_name(s->theme),
+                    ui_layout_name(s->layout), st[start], s->clock24, s->descs, s->idle_min, hs[0] ? hs : "none");
 }
 
 int ui_load(UI *ui, const char *apps_txt, int (*keep)(const char *name))
@@ -1208,11 +1223,24 @@ static void render_home(UI *ui, Canvas *c, int y0, int y1)
     text_r(c, W - M - P(30), y + P(112), buf, P(40), 1, T->ink);
     if (nsaved) { snprintf(sub, sizeof sub, "%d game%s in progress", nsaved, nsaved == 1 ? "" : "s"); text_r(c, W - M - P(30), y + P(154), sub, P(26), 0, T->sub); }
     y += ch + gap;
+    const Status *s = &ui->st;
+    const int hs = ui->set.home;
+
+    // Low battery banner
+    if (s->batt >= 0 && s->batt <= LOW_BATT && !s->charging) {
+        int bh = P(76);
+        Col bc = T->mono ? BLACK : RGB(0xD8, 0x30, 0x30);
+        rrect(c, M, y, W - 2 * M, bh, P(20), 0, bc, bc);
+        icon_battery(c, M + P(26), y + bh / 2 - P(15), P(64), P(30), s->batt, 0, WHITE, bc, WHITE);
+        snprintf(buf, sizeof buf, "Battery low (%d%%). Charge your Kobo soon.", s->batt);
+        text(c, M + P(116), y + bh / 2 + P(11), buf, P(30), 1, WHITE);
+        y += bh + gap;
+    }
 
     // Gauges
     int gh = P(150), gw = (W - 2 * M - 3 * gap) / 4, gx = M;
     Col ok = T->mono ? BLACK : RGB(0x20, 0x9A, 0x50), warn = T->mono ? GREY(60) : RGB(0xE0, 0x90, 0x10), bad = T->mono ? BLACK : RGB(0xD8, 0x30, 0x30);
-    const Status *s = &ui->st;
+    if (hs & HOME_GAUGES) {
     if (s->batt >= 0) snprintf(buf, sizeof buf, "%d%%", s->batt); else snprintf(buf, sizeof buf, "–");
     gauge(ui, c, gx, y, gw, gh, "BATTERY", buf, s->charging ? "charging" : (s->batt >= 0 ? "on battery" : NULL), s->batt >= 0 ? s->batt / 100.0f : -1,
           s->batt > 50 ? ok : s->batt > 20 ? warn : bad);
@@ -1241,9 +1269,10 @@ static void render_home(UI *ui, Canvas *c, int y0, int y1)
     gauge(ui, c, gx, y, gw, gh, "CPU", buf, sub[0] ? sub : NULL, s->cpu_pct >= 0 ? s->cpu_pct / 100.0f : -1,
           s->cpu_pct < 60 ? ok : s->cpu_pct < 90 ? warn : bad);
     y += gh + gap;
+    }
 
     // Front light
-    if (s->light >= 0 && s->light_max > 0) {
+    if ((hs & HOME_LIGHT) && s->light >= 0 && s->light_max > 0) {
         int lh = P(86);
         rrect(c, M, y, W - 2 * M, lh, P(20), 2, T->line, T->card);
         text(c, M + P(24), y + lh / 2 + P(11), "Light", P(30), 1, T->ink);
@@ -1280,7 +1309,7 @@ static void render_home(UI *ui, Canvas *c, int y0, int y1)
         if (!dup) cont[ncont++] = i;
     }
     const int row_h = P(52) + P(150) + gap;
-    if (y + P(52) + P(110) <= y1) {
+    if ((hs & HOME_PINNED) && y + P(52) + P(110) <= y1) {
         y += section_title(ui, c, y, "Pinned", nfav, 5, "Favorites");
         if (nfav) y += app_row(ui, c, y, fav, nfav, 5) + gap;
         else {
@@ -1291,15 +1320,18 @@ static void render_home(UI *ui, Canvas *c, int y0, int y1)
             y += hh + gap;
         }
     }
-    struct { const char *title, *view; int *list, n; } secs[3] = {
-        { "Continue playing", "Continue", cont, ncont }, { "Recent", "Recent", ui->recent, ui->nrecent }, { "New apps", "New", newl, nnew },
+    struct { const char *title, *view; int *list, n, bit; } secs[3] = {
+        { "Continue playing", "Continue", cont, ncont, HOME_CONT }, { "Recent", "Recent", ui->recent, ui->nrecent, HOME_RECENT },
+        { "New apps", "New", newl, nnew, HOME_NEW },
     };
     for (int k = 0; k < 3; k++) {
-        if (!secs[k].n || y + row_h - gap > y1) continue;
+        if (!(hs & secs[k].bit) || !secs[k].n || y + row_h - gap > y1) continue;
         y += section_title(ui, c, y, secs[k].title, secs[k].n, 5, secs[k].view);
         y += app_row(ui, c, y, secs[k].list, secs[k].n, 5) + gap;
     }
-    if (!ui->nrecent && !nfav && y + P(80) <= y1)
+    if (!(hs & (HOME_PINNED | HOME_CONT | HOME_RECENT | HOME_NEW)) && y + P(80) <= y1)
+        text(c, M, y + P(50), "Choose what Home shows in Settings (the gear above).", P(26), 0, T->sub);
+    else if (!ui->nrecent && !nfav && y + P(80) <= y1)
         text(c, M, y + P(50), "Tip: tap a category above, or the magnifier to search every app.", P(26), 0, T->sub);
 }
 
@@ -1396,7 +1428,7 @@ void ui_search_rect(const UI *ui, const Canvas *c, int *y0, int *y1)
 }
 
 // Settings: one row per option, each a row of choice buttons.
-enum { OPT_THEME, OPT_LAYOUT, OPT_START, OPT_CLOCK, OPT_DESCS, OPT_IDLE, NOPTS };
+enum { OPT_THEME, OPT_LAYOUT, OPT_START, OPT_CLOCK, OPT_DESCS, OPT_IDLE, OPT_HOME, NOPTS };
 
 static void render_settings(UI *ui, Canvas *c, int y0, int y1)
 {
@@ -1407,6 +1439,7 @@ static void render_settings(UI *ui, Canvas *c, int y0, int y1)
     static const char *clk[] = { "24-hour", "12-hour" };
     static const char *dsc[] = { "Show", "Hide" };
     static const char *idl[] = { "5 min", "10 min", "30 min", "1 hour" };
+    static const char *hms[] = { "Gauges", "Light", "Pinned", "Playing", "Recent", "New" };
     struct { const char *title, **choices; int n, cur; } opts[NOPTS] = {
         { "Theme", th, 5, ui->set.theme },
         { "App layout", ly, 3, ui->set.layout },
@@ -1414,6 +1447,7 @@ static void render_settings(UI *ui, Canvas *c, int y0, int y1)
         { "Clock", clk, 2, ui->set.clock24 ? 0 : 1 },
         { "App descriptions", dsc, 2, ui->set.descs ? 0 : 1 },
         { "Back to the Kobo home after", idl, 4, ui->set.idle_min == 5 ? 0 : ui->set.idle_min == 30 ? 2 : ui->set.idle_min == 60 ? 3 : 1 },
+        { "Home shows (tap to turn on or off)", hms, NHOMESECS, -1 },
     };
     int rh = (y1 - y0 - P(110)) / NOPTS;
     if (rh > P(170)) rh = P(170);
@@ -1425,7 +1459,8 @@ static void render_settings(UI *ui, Canvas *c, int y0, int y1)
             int x = M + i * (bw + gap);
             Col bc = head_accent();
             if (o == OPT_THEME) bc = themes[i].night ? GREY(T->night ? 200 : 40) : themes[i].head;
-            button(c, x, y + P(56), bw, bh, opts[o].choices[i], P(30), i == opts[o].cur, 1, bc);
+            int on = o == OPT_HOME ? (ui->set.home >> i) & 1 : i == opts[o].cur;
+            button(c, x, y + P(56), bw, bh, opts[o].choices[i], n > 5 ? P(27) : P(30), on, 1, bc);
             add_hit(ui, x, y + P(50), bw + gap, bh + P(12), HIT_OPT, o * 16 + i);
         }
         y += rh;
@@ -1582,6 +1617,7 @@ int ui_apply(UI *ui, const Hit *h)
         if (o == OPT_CLOCK) s->clock24 = v == 0;
         if (o == OPT_DESCS) s->descs = v == 0;
         if (o == OPT_IDLE) s->idle_min = idle_choices[v & 3];
+        if (o == OPT_HOME && v < NHOMESECS) s->home ^= 1 << v;
         if (!memcmp(&old, s, sizeof old)) return UI_IGNORED;
         ui->dirty_settings = 1;
         return UI_REDRAW;
