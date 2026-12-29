@@ -165,3 +165,14 @@ The credit check was a false alarm (Viktor asked to restart), so rounds go on un
 - Tests: launcher checks 11,738 → 11,926 (usage file parsing and saving, never overflowing its
   buffer, sort order in All and in a category, back to A to Z); the Settings screen checked at both
   screen sizes. ARM build passes its qemu self-test.
+
+## Round 12 — 7 more big apps split (Dec 29)
+- `tools/stubify-deep.py` now follows long strings of any level (`[==[ ... ]==]`, also when opened
+  inside a function), tables written over many lines, bare `require(...)` lines, calls to local
+  helpers that only fill local tables, and registrations with extra arguments
+  (`function(on_close, start_url)`). That converted Lite Web, Reddit (Snoo), Word of the Day,
+  Periodic Table, Anagram, Recipe Scaler and Sokoban.
+- All main.lua files KOReader parses at each start: 1.11 MB → 0.88 MB (2.64 MB before round 5);
+  parsing them on the PC: 21 ms → 20 ms here (36 ms → 20 ms over rounds 8 and 12; most of what's
+  left is the per-file cost of 800 small stubs).
+- Tests: the 7 apps pass 3 seeds × 150 random taps under ktmock; all 800 apps pass.

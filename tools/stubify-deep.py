@@ -8,7 +8,8 @@ reads it when the app is opened.
 Only files whose top level (lines at column 0) is side-effect free are converted:
   comments, blank lines, `local x = <anything that doesn't touch KOReader, files or globals>`,
   `local function f(...)`, `function T.f(...)` / `function T:f(...)` for a local table T,
-  `T.field = ...` for a local T, closing `end` / `}` lines, the one `_G.KT_APPS.<name> = function(on_close)`
+  `T.field = ...` for a local T, closing `end` / `}` lines, the one `_G.KT_APPS.<name> = function(on_close[, ...])`
+  (or `= <a local function>`)
   registration (or the shared-helper form `H.register("<name>", function(on_close) ... end)` when
   H.register only stores the function in _G.KT_APPS), and the standard `return WidgetContainer:extend{ name = "kt_<name>", is_doc_only = false }`.
 Anything else at the top level (other globals, calls, if/for/do blocks, `local x = f()` other than
@@ -32,6 +33,39 @@ SIDE = re.compile(r'UIManager|os\.execute|io\.(open|popen|write)|os\.remove|os\.
                   r'onDispatcher|logger\.|lfs\.mkdir|package\.|NetworkMgr|G_reader_settings|Device:|\bprint\(')
 
 
+def longstring_lines(lines):
+    """Indexes of lines that are inside a long string or long comment (not the line that opens it)."""
+    inside = set()
+    level = None  # number of "=" of the open long bracket
+    for i, l in enumerate(lines):
+        pos = 0
+        if level is not None:
+            inside.add(i)
+            close = "]" + "=" * level + "]"
+            k = l.find(close)
+            if k < 0:
+                continue
+            level, pos = None, k + len(close)
+        # look for the next long bracket opening on the rest of this line (outside short strings)
+        while True:
+            m = re.compile(r'\[(=*)\[').search(l, pos)
+            if not m:
+                break
+            before = l[:m.start()]
+            if before.count('"') % 2 or before.count("'") % 2:
+                pos = m.end()
+                continue
+            if "--" in before and not before.rstrip().endswith("--"):
+                break  # rest of the line is a short comment
+            close = "]" + m.group(1) + "]"
+            k = l.find(close, m.end())
+            if k < 0:
+                level = len(m.group(1))
+                break
+            pos = k + len(close)
+    return inside
+
+
 def analyse(text, name):
     lines = text.split("\n")
     reg = [i for i, l in enumerate(lines) if l.startswith("_G.KT_APPS.")]
@@ -52,25 +86,21 @@ def analyse(text, name):
         if not ends:
             return None, "registration not closed"
         reg, close = hreg, ends[0]
-    elif len(reg) != 1 or not re.match(r'^_G\.KT_APPS\.%s = function\(on_close\)\s*$' % re.escape(name), lines[reg[0]]):
+    elif len(reg) != 1 or not re.match(r'^_G\.KT_APPS\.%s = (function\(on_close(, \w+)*\)|[A-Za-z_]\w*)\s*$' % re.escape(name), lines[reg[0]]):
         return None, "registration is not the single plain one"
     locals_ = set()
     tail = None
-    in_long = False
+    # lines inside a long string or long comment ([[ ]], [==[ ]==], also opened on indented lines)
+    inside = longstring_lines(lines)
+    pure = set()  # local functions whose bodies touch nothing outside the file
     block_end = -1
     for i, l in enumerate(lines):
-        if i <= block_end:
-            continue
-        if in_long:
-            if "]]" in l:
-                in_long = False
+        if i <= block_end or i in inside:
             continue
         if not l or l[0] in " \t":
             continue
         s = l.rstrip()
         if s.startswith("--"):
-            if s.startswith("--[[") and "]]" not in s:
-                in_long = True
             continue
         if re.match(r'^(end|\}|\})[\s,);]*(--.*)?$', s) or re.match(r'^end\)?\s*(--.*)?$', s) or re.match(r'^[\]\)}]+[,;]?\s*$', s):
             continue
@@ -100,17 +130,33 @@ def analyse(text, name):
                 return None, "load-time side effect in a block: " + s[:60]
             block_end = depth_end
             continue
-        if "[[" in s and "]]" not in s.split("[[", 1)[1]:
-            in_long = True
         m = re.match(r'^local function (\w+)\(', s)
         if m:
             locals_.add(m.group(1))
+            end = next((j for j in range(i + 1, len(lines)) if re.match(r'^end\b', lines[j])), None)
+            if end is not None and not any(SIDE.search(x) for x in lines[i:end + 1]):
+                pure.add(m.group(1))
             continue
         m = re.match(r'^local ([\w, ]+?)\s*=\s*(.*)$', s)
         if m:
             if SIDE.search(s) and not re.match(r'^local \w+ = require\("[\w/._-]+"\)(\.\w+)*\s*(--.*)?$', s):
                 return None, "load-time side effect: " + s[:60]
             locals_.update(n.strip() for n in m.group(1).split(","))
+            # a table constructor over several lines, closed by a "}" at column 0
+            if re.search(r'=\s*\{\s*(--.*)?$', s):
+                end = next((j for j in range(i + 1, len(lines)) if lines[j].startswith("}")), None)
+                if end is None:
+                    return None, "unclosed table: " + s[:60]
+                if any(SIDE.search(x) for x in lines[i + 1:end + 1]):
+                    return None, "load-time side effect in a table: " + s[:60]
+                block_end = end
+            continue
+        # a bare require (FFI declarations and the like) runs just as well when the app opens
+        if re.match(r'^require\("[\w/._-]+"\)\s*(--.*)?$', s):
+            continue
+        # a call to a local helper that only fills local tables
+        m = re.match(r'^(\w+)\(.*\)\s*(--.*)?$', s)
+        if m and m.group(1) in pure and not SIDE.search(s):
             continue
         m = re.match(r'^local (\w+)\s*(--.*)?$', s)
         if m:
@@ -137,11 +183,12 @@ def analyse(text, name):
 def rewrite(path, name, res):
     lines, reg, tail, close = res
     app = list(lines)
-    app[reg] = "local __kt_app = function(on_close)"
+    m = re.match(r'^(?:_G\.KT_APPS\.\w+ = |\w+\.register\("\w+", )(function\(on_close(?:, \w+)*\)|[A-Za-z_]\w*)\s*$', lines[reg])
+    app[reg] = "local __kt_app = " + m.group(1)
     if close is not None:
         app[close] = "end"
     app[tail] = "return __kt_app"
-    first = lines[0] if lines[0].startswith("--") and "shared helper" not in lines[0] else '-- kobotools app "%s"' % name
+    first = lines[0] if lines[0].startswith("--") and "shared helper" not in lines[0] and "=====" not in lines[0] else '-- kobotools app "%s"' % name
     stub = [first,
             "-- The app itself is in app.lua, read the first time it is opened, so KOReader doesn't parse",
             "-- every app at each start (see tools/stubify-deep.py).",
