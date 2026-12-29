@@ -275,3 +275,15 @@ Viktor said merge: rounds 1–12 went to master (merge commit 423e5fb). Work goe
 - A long run of 40,000 steps (`KT_FUZZ=40000`, about 4 minutes) passed with no memory errors and
   no bad states, reaching app launches, the power button and every kind of button. The default
   run in test.sh is 4,000 steps (about 35 seconds for all 16,760 checks).
+
+## Round 21 — Chess move generator checked with perft (Dec 29)
+- New `apps/kt_chess.koplugin/test.lua` runs the Chess app's own engine code (taken straight from
+  app.lua, so it tests what ships) and counts every legal move sequence from well-known positions
+  ("perft"), the standard way to prove a chess move generator right: the start position to depth
+  4 (197,281), "Kiwipete" to depth 3 (97,862, full of castling, pins and en passant) and
+  "position 3" to depth 4 (43,238). All counts match.
+- Also checked: castling through or out of check, losing castling rights when a rook is
+  captured, an en passant capture that would expose the king, checkmate and stalemate, and that
+  make / unmake restore every position exactly.
+- The default run (part of tools/test-all.sh) takes the first depths in 0.02 s;
+  `KT_PERFT_DEEP=1` runs the deepest counts in about 0.2 s. No bug found: the engine was right.
