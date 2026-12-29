@@ -232,3 +232,12 @@ Viktor said merge: rounds 1–12 went to master (merge commit 423e5fb). Work goe
 - Tests: du parsing and path quoting (29 checks in `test.lua`), a new scripted UI test (every
   page, the measurement, pause, interval), and 3 seeds × 150 random taps under ktmock;
   `KT_ONBOARD=<folder>` points the page at another folder for testing.
+
+## Round 17 — reopen and broken-save tests for every app (Dec 29)
+- `KT_REOPEN=1 tools/ktmock/run-all.sh` opens each app, taps around, closes it, then opens it again
+  on the same data with another tap sequence, so saved games, settings and caches written by the
+  first run are read back. All 801 apps pass (80 taps per run); 89 of them had a game in progress
+  saved and restored it, and 447 settings files were written and read again.
+- Broken saves: the 89 saved games were then replaced with a save of the wrong shape and each app
+  opened again: none crashed (each set the bad save aside and started fresh).
+- No app needed a fix this round; the test is in the tools for future changes.
