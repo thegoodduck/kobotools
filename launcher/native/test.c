@@ -1,0 +1,210 @@
+// Unit tests for the launcher UI (no screen needed). Build and run:
+//   launcher/native/test.sh   (gcc with AddressSanitizer + UBSan, renders every screen)
+#include "ui.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int fails, checks;
+#define CHECK(cond, ...) do { checks++; if (!(cond)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); puts(""); } } while (0)
+
+static const Hit *find_hit(const UI *ui, int kind, int arg)
+{
+    for (int i = 0; i < ui->nhits; i++)
+        if (ui->hits[i].kind == kind && (arg == -999 || ui->hits[i].arg == arg)) return &ui->hits[i];
+    return NULL;
+}
+
+static void check_hits(const UI *ui, const Canvas *c, const char *what)
+{
+    for (int i = 0; i < ui->nhits; i++) {
+        const Hit *h = &ui->hits[i];
+        CHECK(h->w > 0 && h->h > 0, "%s: empty hit %d kind %d", what, i, h->kind);
+        CHECK(h->x + h->w > 0 && h->y + h->h > 0 && h->x < c->w && h->y < c->h, "%s: hit %d kind %d off screen (%d,%d %dx%d)", what, i, h->kind, h->x, h->y, h->w, h->h);
+        // a tap in the middle of a target must reach that target (no target hidden under an earlier one)
+        const Hit *g = ui_hit(ui, h->x + h->w / 2, h->y + h->h / 2);
+        CHECK(g == h || (g && g->kind == h->kind && g->arg == h->arg), "%s: centre of hit %d (kind %d arg %d) lands on kind %d arg %d", what, i, h->kind, h->arg, g ? g->kind : -1, g ? g->arg : -1);
+    }
+    CHECK(ui->nhits < MAX_HITS, "%s: hit table full (%d)", what, ui->nhits);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc < 4) { fprintf(stderr, "usage: %s apps.txt regular.ttf bold.ttf\n", argv[0]); return 2; }
+    static UI ui;
+    CHECK(ui_fonts(argv[2], argv[3]) == 0, "fonts");
+    int n = ui_load(&ui, argv[1], NULL);
+    CHECK(n > 100, "apps loaded: %d", n);
+    CHECK(ui.mode == MODE_HOME, "starts on Home");
+    CHECK(ui_find_cat(&ui, "All") == 0, "All is the first tab");
+
+    // settings round trip
+    Settings s, t;
+    ui_defaults(&s);
+    s.theme = THEME_NIGHT; s.layout = LAYOUT_LIST; s.start = START_LAST; s.clock24 = 0; s.descs = 0; s.idle_min = 30;
+    char buf[512];
+    ui_settings_format(&s, buf, sizeof buf);
+    ui_defaults(&t);
+    ui_settings_parse(&t, buf);
+    CHECK(!memcmp(&s, &t, sizeof s), "settings round trip: %s", buf);
+    ui_defaults(&t);
+    ui_settings_parse(&t, "theme=Bogus\nidle=7\nlayout=grid\nnonsense\n=\n");
+    CHECK(t.theme == THEME_CLAUDE && t.idle_min == 10 && t.layout == LAYOUT_GRID, "bad settings are ignored");
+
+    // recent, favourites, saved games
+    static char names[8][48] = { "chess", "sudoku", "nope", "weather" };
+    ui_set_recent(&ui, names, 4);
+    CHECK(ui.nrecent == 3, "unknown recent names are skipped (%d)", ui.nrecent);
+    static char favs[2][48] = { "chess", "calc" };
+    ui_set_favs(&ui, favs, 2);
+    char out[MAX_APPS][48];
+    int nf = ui_fav_names(&ui, out, MAX_APPS);
+    CHECK(nf == 2, "two favourites (%d)", nf);
+    int fc = ui_find_cat(&ui, "Favorites");
+    CHECK(fc > 0, "Favorites view exists");
+    ui_set_cat(&ui, fc);
+    CHECK(ui.nview == 2, "Favorites view has 2 apps (%d)", ui.nview);
+
+    // long press toggles a pin
+    Hit lh = { 0, 0, 1, 1, HIT_APP, ui_find_app(&ui, "sudoku") };
+    CHECK(ui_longpress(&ui, &lh) == UI_REDRAW && ui.apps[lh.arg].fav && ui.dirty_favs, "long press pins");
+    CHECK(strstr(ui.toast, "Pinned") != NULL, "pin toast: %s", ui.toast);
+    CHECK(ui_longpress(&ui, &lh) == UI_REDRAW && !ui.apps[lh.arg].fav, "second long press unpins");
+    Hit notapp = { 0, 0, 1, 1, HIT_EXIT, 0 };
+    CHECK(ui_longpress(&ui, &notapp) == UI_IGNORED, "long press on a button is ignored");
+    CHECK(ui_longpress(&ui, NULL) == UI_IGNORED, "long press on nothing is ignored");
+
+    // search ranking
+    snprintf(ui.query, sizeof ui.query, "chess");
+    ui_search(&ui);
+    CHECK(ui.nview > 3, "chess matches several apps (%d)", ui.nview);
+    CHECK(ui.nview && !strncasecmp(ui.apps[ui.view[0]].label, "chess", 5), "best match first: %s", ui.nview ? ui.apps[ui.view[0]].label : "-");
+    snprintf(ui.query, sizeof ui.query, "zzzzqqq");
+    ui_search(&ui);
+    CHECK(ui.nview == 0, "nonsense matches nothing");
+
+    Canvas c = { 1072, 1448, malloc(1072 * 1448 * CANVAS_BPP) };
+    // search mode: type with the on-screen keyboard
+    ui.st.batt = 55; ui.st.charging = 0; ui.st.mem_total_mb = 512; ui.st.mem_avail_mb = 200;
+    ui.st.disk_total_mb = 7000; ui.st.disk_free_mb = 3000; ui.st.temp_c = 40; ui.st.cpu_pct = 20;
+    ui.st.wifi = 1; ui.st.wifi_q = 80; ui.st.light = 5; ui.st.light_max = 100; ui.st.have_time = 1;
+    ui.st.now.tm_hour = 9; ui.st.now.tm_min = 5; ui.st.now.tm_mday = 29; ui.st.now.tm_mon = 11; ui.st.now.tm_wday = 2;
+    ui_set_mode(&ui, MODE_SEARCH);
+    ui_render(&ui, &c);
+    const char *word = "sudo";
+    for (const char *p = word; *p; p++) {
+        const Hit *k = find_hit(&ui, HIT_KEY, *p);
+        CHECK(k != NULL, "key %c on the keyboard", *p);
+        if (k) CHECK(ui_apply(&ui, k) == UI_KEY, "key %c types", *p);
+        ui_render(&ui, &c);
+    }
+    CHECK(!strcmp(ui.query, "sudo"), "typed query: %s", ui.query);
+    CHECK(ui.nview > 0, "sudo matches (%d)", ui.nview);
+    const Hit *bk = find_hit(&ui, HIT_KEY, KEY_BKSP);
+    CHECK(bk && ui_apply(&ui, bk) == UI_KEY && !strcmp(ui.query, "sud"), "backspace");
+    const Hit *sp = find_hit(&ui, HIT_KEY, KEY_SPACE);
+    ui_render(&ui, &c);
+    CHECK(sp && ui_apply(&ui, sp) == UI_KEY, "space");
+    ui_render(&ui, &c);
+    sp = find_hit(&ui, HIT_KEY, KEY_SPACE);
+    CHECK(sp && ui_apply(&ui, sp) == UI_IGNORED, "no double space");
+    ui_render(&ui, &c);
+    const Hit *cl = find_hit(&ui, HIT_KEY, KEY_CLEAR);
+    CHECK(cl && ui_apply(&ui, cl) == UI_KEY && !ui.query[0], "clear");
+    snprintf(ui.query, sizeof ui.query, "a");
+    ui_search(&ui);
+    ui_render(&ui, &c);
+    const Hit *more = find_hit(&ui, HIT_NEXT, -999);
+    CHECK(more != NULL, "search has More for many results");
+    for (int i = 0; more && i < 500; i++) { ui_apply(&ui, more); ui_render(&ui, &c); more = find_hit(&ui, HIT_NEXT, -999); }
+    CHECK(ui.page * 1 < ui.nview, "search page stays in range (page %d, %d results)", ui.page, ui.nview);
+    int y0, y1;
+    ui_search_rect(&ui, &c, &y0, &y1);
+    CHECK(y0 > 0 && y1 > y0 && y1 < c.h, "search redraw rect %d..%d", y0, y1);
+
+    // settings screen: every option button applies
+    ui_set_mode(&ui, MODE_SETTINGS);
+    ui_render(&ui, &c);
+    int nopt = 0;
+    for (int i = 0; i < ui.nhits; i++) if (ui.hits[i].kind == HIT_OPT) nopt++;
+    CHECK(nopt == 5 + 3 + 3 + 2 + 2 + 4, "settings buttons: %d", nopt);
+    const Hit *night = find_hit(&ui, HIT_OPT, 0 * 16 + THEME_NIGHT);
+    CHECK(night && ui_apply(&ui, night) == UI_REDRAW && ui.set.theme == THEME_NIGHT && ui.dirty_settings, "theme -> Night");
+    CHECK(night && ui_apply(&ui, night) == UI_IGNORED, "same theme again is ignored");
+    ui.dirty_settings = 0;
+    const Hit *idle = find_hit(&ui, HIT_OPT, 5 * 16 + 3);
+    CHECK(idle && ui_apply(&ui, idle) == UI_REDRAW && ui.set.idle_min == 60, "idle -> 1 hour");
+    ui.set.theme = THEME_CLAUDE;
+
+    // Home: light buttons, gauges
+    ui_set_mode(&ui, MODE_HOME);
+    ui_render(&ui, &c);
+    const Hit *up = find_hit(&ui, HIT_LIGHT, 1), *dn = find_hit(&ui, HIT_LIGHT, -1);
+    CHECK(up && dn, "light buttons on Home");
+    if (up) { CHECK(ui_apply(&ui, up) == UI_REDRAW && ui.st.light == 15 && ui.light_req == 16, "light up one step (%d)", ui.st.light); }
+    for (int i = 0; dn && i < 20; i++) ui_apply(&ui, dn);
+    CHECK(ui.st.light == 0, "light down to off (%d)", ui.st.light);
+    CHECK(dn && ui_apply(&ui, dn) == UI_IGNORED, "no lower than off");
+    CHECK(find_hit(&ui, HIT_MONITOR, -999) != NULL, "gauges are tappable");
+    CHECK(find_hit(&ui, HIT_APP, ui_find_app(&ui, "chess")) != NULL, "pinned chess is on Home");
+    ui.st.light = -1;
+    ui_render(&ui, &c);
+    CHECK(find_hit(&ui, HIT_LIGHT, -999) == NULL, "no light row without a front light");
+
+    // tabs and paging in every layout
+    for (int l = 0; l < NLAYOUTS; l++) {
+        ui.set.layout = l;
+        ui.mode = MODE_APPS;
+        ui_set_cat(&ui, 0);
+        ui_render(&ui, &c);
+        int tiles = 0;
+        for (int i = 0; i < ui.nhits; i++) tiles += ui.hits[i].kind == HIT_APP;
+        CHECK(tiles == ui_per_page(&ui), "layout %s: %d tiles on a page (want %d)", ui_layout_name(l), tiles, ui_per_page(&ui));
+        const Hit *nx = find_hit(&ui, HIT_NEXT, -999);
+        int pages = ui_pages(&ui), steps = 0;
+        while (nx && ui_apply(&ui, nx) == UI_REDRAW) { ui_render(&ui, &c); nx = find_hit(&ui, HIT_NEXT, -999); steps++; }
+        CHECK(steps == pages - 1 && ui.page == pages - 1, "layout %s: Next walks all %d pages (%d steps)", ui_layout_name(l), pages, steps);
+        const Hit *ix = find_hit(&ui, HIT_INDEX, -999);
+        CHECK(ix && ui_apply(&ui, ix) == UI_REDRAW && ui.index_mode, "A-Z opens");
+        ui_render(&ui, &c);
+        const Hit *L = find_hit(&ui, HIT_LETTER, -999);
+        CHECK(L && ui_apply(&ui, L) == UI_REDRAW && !ui.index_mode && ui.page == 0, "letter A jumps to page 1");
+    }
+    // the tab row reaches every real category
+    ui.set.layout = LAYOUT_CARDS;
+    ui_set_mode(&ui, MODE_HOME);
+    ui_render(&ui, &c);
+    for (int i = 0; i < ui.ncats; i++) {
+        const char *cn = ui.cats[i];
+        int pseudo = !strcmp(cn, "Favorites") || !strcmp(cn, "Recent") || !strcmp(cn, "Continue") || !strcmp(cn, "New");
+        CHECK(pseudo == (find_hit(&ui, HIT_CAT, i) == NULL) || !strcmp(cn, "Recent") || !strcmp(cn, "Favorites"), "tab for %s", cn);
+    }
+    const Hit *ex = find_hit(&ui, HIT_EXIT, -999);
+    CHECK(ex && ui_apply(&ui, ex) == UI_EXIT, "power button exits");
+    const Hit *se = find_hit(&ui, HIT_SEARCH, -999);
+    CHECK(se && ui_apply(&ui, se) == UI_REDRAW && ui.mode == MODE_SEARCH, "search opens");
+
+    // every screen, theme, layout and two screen sizes: render, hits on screen and reachable
+    int sizes[2][2] = { { 1072, 1448 }, { 758, 1024 } };
+    for (int z = 0; z < 2; z++) {
+        Canvas cz = { sizes[z][0], sizes[z][1], malloc((size_t)sizes[z][0] * sizes[z][1] * CANVAS_BPP) };
+        for (int th = 0; th < NTHEMES; th++)
+            for (int l = 0; l < NLAYOUTS; l++)
+                for (int m = MODE_HOME; m <= MODE_SETTINGS; m++) {
+                    ui.set.theme = th; ui.set.layout = l; ui.set.clock24 = th & 1; ui.set.descs = l != 1;
+                    ui.st.light = th & 1 ? 40 : -1;
+                    ui_set_mode(&ui, m);
+                    if (m == MODE_APPS) ui_set_cat(&ui, th % ui.ncats);
+                    if (m == MODE_SEARCH) { snprintf(ui.query, sizeof ui.query, "%s", th & 1 ? "e" : "chess"); ui_search(&ui); }
+                    if (th == 2) snprintf(ui.toast, sizeof ui.toast, "A toast that is fairly long to test fitting the pill");
+                    ui_render(&ui, &cz);
+                    char what[96];
+                    snprintf(what, sizeof what, "%dx%d %s %s mode %d", cz.w, cz.h, ui_theme_name(th), ui_layout_name(l), m);
+                    check_hits(&ui, &cz, what);
+                }
+        free(cz.px);
+    }
+    free(c.px);
+    printf("%d checks, %d failed\n", checks, fails);
+    return fails != 0;
+}
