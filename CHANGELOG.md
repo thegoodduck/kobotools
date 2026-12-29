@@ -265,3 +265,13 @@ Viktor said merge: rounds 1–12 went to master (merge commit 423e5fb). Work goe
 - Tests: launcher checks 12,209 → 12,757 (picks distinct and never opened, same day = same picks,
   next day = others, shown when there's room, all five when other sections are hidden, off
   switch); ARM build passes its qemu self-test.
+
+## Round 20 — the launcher under a random-tap fuzz test (Dec 29)
+- `launcher/native/test.sh` now ends with a fuzz run: random taps, long presses and page turns at
+  random points of the screen, on both screen sizes, with the theme, layout, Home sections, sort
+  order, Auto theme, battery, clock and front light changed every thousand steps. After each step
+  the state must be sane (screen, tab, page, search text and hit list all in range) and the next
+  render clean under AddressSanitizer and UBSan.
+- A long run of 40,000 steps (`KT_FUZZ=40000`, about 4 minutes) passed with no memory errors and
+  no bad states, reaching app launches, the power button and every kind of button. The default
+  run in test.sh is 4,000 steps (about 35 seconds for all 16,760 checks).

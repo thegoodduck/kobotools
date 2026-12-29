@@ -363,6 +363,51 @@ int main(int argc, char **argv)
                 }
         free(cz.px);
     }
+    // fuzz: long random sessions of taps, long presses and swipes at random points, on both screen
+    // sizes, every theme and layout; after each step the state must be sane and the next render clean
+    // (AddressSanitizer catches any overrun). KT_FUZZ=n sets the number of steps (default 4,000;
+    // KT_FUZZ=40000 for a long run, about 4 minutes).
+    {
+        int steps = getenv("KT_FUZZ") ? atoi(getenv("KT_FUZZ")) : 4000;
+        unsigned r = 2463534242u;
+        int launches = 0, exits = 0, insane = 0, kinds[HIT_LIGHTSET + 1] = { 0 };
+        for (int z = 0; z < 2; z++) {
+            Canvas cz = { sizes[z][0], sizes[z][1], malloc((size_t)sizes[z][0] * sizes[z][1] * CANVAS_BPP) };
+            ui_set_mode(&ui, MODE_HOME);
+            for (int i = 0; i < steps / 2; i++) {
+                r ^= r << 13; r ^= r >> 17; r ^= r << 5;
+                if (i % 997 == 0) { // now and then: other settings, battery, clock, light
+                    ui.set.theme = r % NTHEMES; ui.set.layout = (r >> 4) % NLAYOUTS; ui.set.night_auto = (r >> 8) & 1;
+                    ui.set.home = (r >> 9) & HOME_ALL; ui.set.sort = (r >> 15) & 1; ui.set.try_today = (r >> 16) & 1;
+                    ui.st.batt = (int)((r >> 17) % 101); ui.st.charging = (r >> 24) & 1;
+                    ui.st.now.tm_hour = (int)((r >> 3) % 24); ui.st.light = (r >> 20) & 1 ? (int)((r >> 11) % 101) : -1;
+                    ui_pick_tries(&ui, (int)(r % 5000));
+                }
+                ui_render(&ui, &cz);
+                int x = (int)(r % (unsigned)cz.w), y = (int)((r >> 11) % (unsigned)cz.h);
+                const Hit *h = ui_hit(&ui, x, y);
+                if (h && h->kind <= HIT_LIGHTSET) kinds[h->kind]++;
+                int what = (r >> 27) & 7;
+                int res = what == 0 ? ui_longpress(&ui, h) : ui_apply(&ui, h);
+                if (res == UI_LAUNCH) { launches++; if (ui_launch_index(&ui, h) < 0) insane++; ui_set_mode(&ui, MODE_HOME); }
+                if (res == UI_EXIT) { exits++; ui_set_mode(&ui, MODE_HOME); }
+                ui.dirty_settings = ui.dirty_favs = ui.light_req = 0;
+                if (what == 1) { ui_apply(&ui, &(Hit){ 0, 0, 0, 0, HIT_NEXT, 0 }); }
+                if (what == 2) { ui_apply(&ui, &(Hit){ 0, 0, 0, 0, HIT_PREV, 0 }); }
+                if (ui.mode < MODE_HOME || ui.mode > MODE_SETTINGS || ui.cat < 0 || ui.cat >= ui.ncats || ui.page < 0 ||
+                    (ui.mode == MODE_APPS && ui.page >= ui_pages(&ui) && ui.nview > 0) || ui.nhits > MAX_HITS ||
+                    ui.nview < 0 || ui.nview > ui.napps || strlen(ui.query) >= sizeof ui.query) insane++;
+            }
+            free(cz.px);
+        }
+        int reached = 0;
+        for (int k = 1; k <= HIT_LIGHTSET; k++) reached += kinds[k] > 0;
+        CHECK(!insane, "fuzz: state stays sane (%d bad states)", insane);
+        CHECK(launches > 0 && exits > 0, "fuzz reached launches (%d) and the power button (%d)", launches, exits);
+        CHECK(reached >= 14, "fuzz touched %d kinds of buttons", reached);
+        checks += steps;
+    }
+
     free(c.px);
     printf("%d checks, %d failed\n", checks, fails);
     return fails != 0;
