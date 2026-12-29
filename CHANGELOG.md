@@ -287,3 +287,17 @@ Viktor said merge: rounds 1–12 went to master (merge commit 423e5fb). Work goe
   make / unmake restore every position exactly.
 - The default run (part of tools/test-all.sh) takes the first depths in 0.02 s;
   `KT_PERFT_DEEP=1` runs the deepest counts in about 0.2 s. No bug found: the engine was right.
+
+## Round 22 — rules checks for Sudoku, Checkers and Battleship (Dec 29)
+- `tools/lib/engine.lua` loads the rules part of an app (between its `-- ENGINE START` and
+  `-- ENGINE END` lines) into plain LuaJIT, so tests check the code that ships.
+- **Sudoku**: 24 generated puzzles (Easy, Medium, Hard): every solution is a valid sudoku, every
+  clue agrees with it, every puzzle has exactly one solution, and all 24 met their level's
+  solving-technique target.
+- **Checkers**: move counts from the opening match the published English draughts perft numbers
+  to depth 5 (7,361; depth 6, 36,768, with `KT_PERFT_DEEP=1`); captures are mandatory, double
+  jumps take both pieces, men are crowned on the far row, make / unmake restore the board.
+- **Battleship**: 500 random fleets are all legal (right sizes, straight, no overlaps); in 300
+  games the computer never shoots a square twice and always sinks the fleet, in 50.5 shots on
+  average (worst 66 of 100).
+- No bugs found in these engines; the checks now run in tools/test-all.sh.
