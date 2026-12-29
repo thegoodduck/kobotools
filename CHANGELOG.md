@@ -320,3 +320,15 @@ Viktor said merge: rounds 1–12 went to master (merge commit 423e5fb). Work goe
   won) shows on the end screen. Normal runs are unchanged.
 - Tests: both scripted UI tests now start a daily run through its button and confirm box and play
   on; 3 seeds × 200 random taps each.
+
+## Round 25 — Minesweeper boards that never need a guess (Dec 29)
+- **Minesweeper** now deals boards that can be cleared from your first tap by logic alone, the way
+  a careful player reasons (a number whose mines are all found clears the rest, a number with
+  exactly as many hidden squares as missing mines flags them, and the same on the difference
+  between two overlapping numbers). No more 50/50 guesses at the end. If no such board turns up
+  within 0.4 s (unlikely), you get an ordinary one; the status line says "no guessing needed"
+  when the board is one, and remembers it across a saved game.
+- Tests: new `apps/kt_mines.koplugin/test.lua` (607 checks): 40 boards per level, all with the
+  right number of mines, a safe first tap and safe neighbours, all 120 no-guess and confirmed
+  by the solver, each built in under 0.45 s (about 1 ms each on the PC), opening every safe square
+  wins; the solver refuses a board that needs a guess. Random taps and the reopen test pass.

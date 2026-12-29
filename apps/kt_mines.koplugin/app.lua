@@ -205,6 +205,7 @@ end
 -- ===== end kit =====
 
 -- ===== Minesweeper =====
+-- ENGINE START
 local DIFFS = {
     { key = "easy", name = "Easy", cols = 8, rows = 8, mines = 10 },
     { key = "medium", name = "Medium", cols = 10, rows = 10, mines = 18 },
@@ -245,21 +246,103 @@ local function computeAdj(F)
     end
 end
 
--- place mines avoiding the first tapped cell (and, when possible, its neighbours)
-local function placeMines(F, safe)
-    local forbidden = { [safe] = true }
-    local nb = neighbors(F, safe)
-    if F.n - 1 - #nb >= F.d.mines then
-        for _, j in ipairs(nb) do forbidden[j] = true end
+-- Can the board be cleared from the first tap by logic alone (no guessing)? Uses the rules a
+-- player uses: a number whose mines are all flagged opens the rest; a number with as many hidden
+-- neighbours as missing mines flags them all; and the same two rules on the difference between two
+-- numbers whose hidden neighbours contain one another.
+local function solvable(F, safe)
+    local st, known = {}, 0 -- 0 hidden, 1 open, 2 mine (deduced)
+    for i = 1, F.n do st[i] = 0 end
+    local nbs = {}
+    for i = 1, F.n do nbs[i] = neighbors(F, i) end
+    local function open(i)
+        local stack = { i }
+        while #stack > 0 do
+            local k = table.remove(stack)
+            if st[k] == 0 then
+                if F.mine[k] then return false end
+                st[k] = 1; known = known + 1
+                if F.adj[k] == 0 then for _, j in ipairs(nbs[k]) do if st[j] == 0 then stack[#stack + 1] = j end end end
+            end
+        end
+        return true
     end
-    local cand = {}
-    for i = 1, F.n do if not forbidden[i] then cand[#cand + 1] = i end end
-    for k = 1, F.d.mines do
-        local pick = math.random(k, #cand)
-        cand[k], cand[pick] = cand[pick], cand[k]
-        F.mine[cand[k]] = true
+    if not open(safe) then return false end
+    local goal = F.n - F.d.mines
+    local progress = true
+    while progress and known < goal do
+        progress = false
+        -- each open number: hidden neighbours and mines still missing
+        local info = {}
+        for i = 1, F.n do
+            if st[i] == 1 and F.adj[i] > 0 then
+                local hid, flagged = {}, 0
+                for _, j in ipairs(nbs[i]) do
+                    if st[j] == 0 then hid[#hid + 1] = j elseif st[j] == 2 then flagged = flagged + 1 end
+                end
+                if #hid > 0 then
+                    local need = F.adj[i] - flagged
+                    if need == 0 then
+                        for _, j in ipairs(hid) do if st[j] == 0 then open(j) end end
+                        progress = true
+                    elseif need == #hid then
+                        for _, j in ipairs(hid) do st[j] = 2 end
+                        progress = true
+                    else
+                        info[#info + 1] = { hid = hid, need = need }
+                    end
+                end
+            end
+        end
+        if not progress then
+            -- subset rule between pairs of numbers
+            for a = 1, #info do
+                local A = info[a]
+                local inA = {}
+                for _, j in ipairs(A.hid) do inA[j] = true end
+                for b = 1, #info do
+                    local B = info[b]
+                    if a ~= b and #B.hid > #A.hid then
+                        local sub, rest = true, {}
+                        local inB = {}
+                        for _, j in ipairs(B.hid) do inB[j] = true; if not inA[j] then rest[#rest + 1] = j end end
+                        for _, j in ipairs(A.hid) do if not inB[j] then sub = false break end end
+                        if sub and #rest > 0 then
+                            local d = B.need - A.need
+                            if d == 0 then for _, j in ipairs(rest) do if st[j] == 0 then open(j) end end progress = true
+                            elseif d == #rest then for _, j in ipairs(rest) do st[j] = 2 end progress = true end
+                        end
+                    end
+                    if progress then break end
+                end
+                if progress then break end
+            end
+        end
     end
-    computeAdj(F)
+    return known >= goal
+end
+
+-- place mines avoiding the first tapped cell (and, when possible, its neighbours); tries for a
+-- board that can be cleared without guessing (no_guess), for up to budget seconds
+local function placeMines(F, safe, no_guess, budget)
+    local deadline = os.clock() + (budget or 0.4)
+    repeat
+        for i = 1, F.n do F.mine[i] = false end
+        local forbidden = { [safe] = true }
+        local nb = neighbors(F, safe)
+        if F.n - 1 - #nb >= F.d.mines then
+            for _, j in ipairs(nb) do forbidden[j] = true end
+        end
+        local cand = {}
+        for i = 1, F.n do if not forbidden[i] then cand[#cand + 1] = i end end
+        for k = 1, F.d.mines do
+            local pick = math.random(k, #cand)
+            cand[k], cand[pick] = cand[pick], cand[k]
+            F.mine[cand[k]] = true
+        end
+        computeAdj(F)
+        F.no_guess = no_guess and solvable(F, safe) or nil
+    until not no_guess or F.no_guess or os.clock() > deadline
     F.started = true
 end
 
@@ -313,6 +396,8 @@ local function chord(F, i)
     end
 end
 
+-- ENGINE END
+
 _G.KT_APPS = rawget(_G, "KT_APPS") or {}
 local __kt_app = function(on_close)
     math.randomseed(os.time())
@@ -331,7 +416,7 @@ local __kt_app = function(on_close)
             for i = 1, F.n do if F.mine[i] then mines[#mines + 1] = i end end
             st:saveSetting("game", {
                 diff = diff_i, mines = mines, state = F.state, started = F.started,
-                over = F.over, won = F.won, hit = F.hit,
+                over = F.over, won = F.won, hit = F.hit, no_guess = F.no_guess,
             })
             st:flush()
         end)
@@ -360,6 +445,7 @@ local __kt_app = function(on_close)
             for _, m in ipairs(g.mines or {}) do F.mine[m] = true end
             for i = 1, F.n do F.state[i] = g.state[i] or HIDDEN end
             F.started, F.over, F.won, F.hit = g.started and true or false, false, false, nil
+            F.no_guess = g.no_guess and true or nil
             if F.started then computeAdj(F) end
             recount()
         end
@@ -379,6 +465,7 @@ local __kt_app = function(on_close)
             t = "BOOM!  Game over"
         else
             t = string.format("Mines left: %d    %s %dx%d", d.mines - F.flags, d.name, d.cols, d.rows)
+            if F.no_guess then t = t .. "   no guessing needed" end
             if flag_mode then t = t .. "   [FLAG]" end
         end
         status.set(t)
@@ -522,7 +609,7 @@ local __kt_app = function(on_close)
             if F.state[i] == OPEN then
                 chord(F, i)
             else
-                if not F.started then placeMines(F, i) end
+                if not F.started then placeMines(F, i, true) end
                 openCell(F, i)
             end
         end
