@@ -464,3 +464,27 @@ back to a fresh game).
   Amazons 2,176 first moves; Ataxx perft matches) and 7 everyday apps. ktmock now taps the real board, keeps
   timers, and has an opt-in moving clock.
 Nothing in this round was tested on a real Kobo.
+
+## Round 34 — five helpers (Dec 30)
+**Bugs fixed that players would have seen**
+- **Masyu**: when making a puzzle took long (more often on the slower Kobo), it handed out puzzles with 2 or
+  more loops, and Hint would then call a valid loop "wrong". Every puzzle now has exactly one loop, and 8×8
+  is made in about 0.15 s instead of 2.3 s. **Train Tracks**: two generator slips fixed.
+- **Yukon, Scorpion, Beleaguered Castle, TriPeaks, Canfield**: Undo after a win now takes the win back, so a
+  deal counts as won once. **Bisley**: long columns no longer run into the lower band.
+- **Euchre, Spades, Kuromasu, Outpost**: a damaged saved game now gives a fresh game instead of errors.
+- **Everyday apps**: Chore Rota repeated last week's chores at New Year (ISO week 53 → 1); Gratitude's
+  streak read 0 every morning; Trip Itinerary sorted 10:00 before 9:00 and crashed on a text date;
+  Subscriptions counted yearly ones as monthly (12× too high); Money Jars hid cents and drifted; Goals said
+  "-3 days left"; Time Tracker stopped the timer on any Adjust and Reset didn't reset; Sleep Log read
+  "23h30"/"11pm" as 0 h; Workout Log counted future workouts; Exam Countdown showed unreadable dates as TODAY;
+  Book Log re-dated finished books; Car Log, Water, Reading Plan, Math Drill, Periodic Table (f-block labels,
+  bohrium), Priority Matrix and Mood Tracker fixes too.
+- **Decimal commas**: number fields in record apps (bills, fuel, weight, subscriptions…) and the 58
+  calculator apps now read "12,50" as 12.5. Before, it was silently saved as 0. Unreadable numbers are
+  refused with a message. The calculator apps no longer crash on a damaged inputs file.
+- **Dates**: day numbers in the shared kit now use calendar arithmetic (they were a day off at UTC±12), and 19
+  apps that draw dates use the kit's new date helper, so dates stay right from UTC−12 to UTC+14.
+- **Tests**: puzzle-uniqueness tests with independent solvers for 12 more logic puzzles (all pass);
+  scripted UI tests now close dialogs like a user would; 17 new everyday-app tests.
+Nothing in this round was tested on a real Kobo.
