@@ -1,6 +1,7 @@
 -- Bagh-Chal: Tigers and goats from Nepal: 4 tigers hunt by jumping, 20 goats try to hem them in. AI or 2 players
 return function(on_close)
     local K = require("ktkit")
+    -- ENGINE START
     local D = require("ktduel")
     local N, GOATS, WIN = 5, 20, 5
     local GOAT, TIGER = 1, 2
@@ -77,6 +78,16 @@ return function(on_close)
         end end
         return e
     end
+    local function newState()
+        local b = D.grid(N, N, nil)
+        b[1][1], b[1][N], b[N][1], b[N][N] = TIGER, TIGER, TIGER, TIGER
+        return { b = b, placed = 0, captured = 0, turn = GOAT, ply = 0 }
+    end
+    local function over(s)
+        if s.captured >= WIN then return TIGER end
+        if s.ply >= 250 then return 0 end
+    end
+    -- ENGINE END
     local function geom(w, h)
         local side = math.min(w, h - 60) - 230
         local cell = math.floor(side / (N - 1))
@@ -115,17 +126,10 @@ return function(on_close)
             .. "Tigers: move along a line to a neighbouring empty point, or capture a goat by jumping over it in a straight line to the empty point right behind it (like draughts, one jump per turn).\n\n"
             .. "Lines: every point links up, down, left and right; every other point also links diagonally (follow the drawn lines).\n\n"
             .. "The tigers win by capturing 5 goats. The goats win when no tiger can move. Playing the goats against the computer is the harder, more interesting side.",
-        new = function()
-            local b = D.grid(N, N, nil)
-            b[1][1], b[1][N], b[N][1], b[N][N] = TIGER, TIGER, TIGER, TIGER
-            return { b = b, placed = 0, captured = 0, turn = GOAT, ply = 0 }
-        end,
+        new = newState,
         moves = moves,
         play = play,
-        over = function(s)
-            if s.captured >= WIN then return TIGER end
-            if s.ply >= 250 then return 0 end
-        end,
+        over = over,
         eval = eval,
         status = function(s)
             local left = GOATS - s.placed
