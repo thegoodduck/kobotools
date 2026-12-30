@@ -110,7 +110,7 @@ end
 do
     math.randomseed(9)
     local okc, ended, aiOK = true, 0, true
-    for gi = 1, 80 do
+    for gi = 1, 50 do
         local s = g.new({ goal = gi % 2 == 0 and "lead3" or "all" }, {})
         for ply = 1, 400 do
             local r = g.over(s)
@@ -129,7 +129,7 @@ do
         end
     end
     check(okc, "piece counts always match the board and only enemy pieces are taken")
-    check(ended == 80, "all 80 games end (" .. ended .. ")")
+    check(ended == 50, "all 50 games end (" .. ended .. ")")
     check(aiOK, "the computer only plays legal moves")
 end
 

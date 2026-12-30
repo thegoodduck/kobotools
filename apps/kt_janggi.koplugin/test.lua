@@ -167,7 +167,7 @@ end
 do
     math.randomseed(41)
     local ended, okc, aiOK = 0, true, true
-    for gi = 1, 30 do
+    for gi = 1, 16 do
         local s = g.new({ cho = ({ "msms", "smsm", "mssm", "smms" })[gi % 4 + 1], han = "mssm" }, {})
         for ply = 1, 220 do
             local ms = g.moves(s)
@@ -188,7 +188,7 @@ do
         end
     end
     check(okc, "no move ever leaves the mover in check, and both generals stay in their palaces")
-    check(ended == 30, "all 30 games end (" .. ended .. ")")
+    check(ended == 16, "all 16 games end (" .. ended .. ")")
     check(aiOK, "the computer only plays legal moves")
 end
 

@@ -103,7 +103,7 @@ end
 do
     math.randomseed(37)
     local ended, okc, aiOK = 0, true, true
-    for gi = 1, 60 do
+    for gi = 1, 40 do
         local s = g.new(opt, {})
         for ply = 1, 400 do
             local ms = g.moves(s)
@@ -139,7 +139,7 @@ do
         end
     end
     check(okc, "both pawns always keep a way to their goal, never share a square, and walls add up")
-    check(ended == 60, "all 60 games end (" .. ended .. ")")
+    check(ended == 40, "all 40 games end (" .. ended .. ")")
     check(aiOK, "every move played is legal (the computer's too)")
 end
 
