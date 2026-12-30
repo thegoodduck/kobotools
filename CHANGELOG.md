@@ -488,3 +488,27 @@ Nothing in this round was tested on a real Kobo.
 - **Tests**: puzzle-uniqueness tests with independent solvers for 12 more logic puzzles (all pass);
   scripted UI tests now close dialogs like a user would; 17 new everyday-app tests.
 Nothing in this round was tested on a real Kobo.
+
+## Round 35 — last round, five helpers (Dec 30)
+- **No Wi-Fi prompt for offline work**: 25 puzzle and drawing apps (Creek, Moon or Sun, Tapa, Easy as ABC,
+  Yin-Yang, Heyawake, Codeword, Numbrix, Country Road, Nurimisaki, Yajilin, Palisade, Killer Sudoku, Tracks,
+  Shakashaka, Ulam spiral, LITS, Hidoku, Slant, Takuzu, Generative art, L-system, Tartan, Harmonograph,
+  Colouring book) no longer go through KOReader's network check when making a puzzle or drawing, so they
+  never ask to turn Wi-Fi on. Tests: 0 network calls in 100 mock runs (Creek made 7 before).
+- **Decimal commas in 45 more apps**: money and measures typed as "12,50" are read as 12.5 (Lift Log, Debt
+  Payoff, Price Book, Split Bills, Budget, Money Jars and 14 more); whole-number fields read "1,000" as 1000
+  (25 apps). Unreadable text now gets a message naming the field instead of being ignored or saved as 0.
+  21 new scripted UI tests, all failing on the old code.
+- **Weight Log**: kg/lb setting and an optional height that shows BMI (its description promised BMI).
+  **Subscriptions**: shows the next renewal on or after today (a March monthly renewal no longer reads March in
+  December). **Daily Log**: Feb 29 memories show on Feb 28 in other years. **Plant Care**: an unreadable
+  "last watered" date is flagged, not treated as today. **Goals**: pages of full-size rows, so every goal is
+  reachable.
+- **Real KOReader colours**: Expenses, Kanban, Ruler and Pipes used grey names KOReader doesn't have
+  (COLOR_GRAY_C, COLOR_GRAY_8), which are nil on the Kobo; now real names (checked against koreader-base).
+- **Rules**: Ninuki's first stone must go in the centre for a human too, as its rules say; Lines of Action
+  passes when blocked instead of losing (standard rule); FreeCell's random deals skip #11982, the one
+  unsolvable deal; 2048 allows one Undo after game over; Book Cover shapes stay on the cover.
+- **Docs**: a new user guide, docs/guide.md (launcher, Updates, System Monitor, the 8 new games, what is
+  tested), linked from the README.
+Nothing in this round was tested on a real Kobo.
