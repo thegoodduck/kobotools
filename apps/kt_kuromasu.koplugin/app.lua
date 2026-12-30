@@ -3,7 +3,9 @@ return function(on_close)
     local K = require("ktkit")
     K.seed()
     local st = K.settings("kuromasu")
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
     local level = st:readSetting("level", 1)
+    if not okn(level, 1, 1e6) then level = 1 end -- a damaged level starts over at 1
     local N, clue, s, G, won
     local D4 = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
     local function inb(r, c) return r >= 1 and r <= N and c >= 1 and c <= N end
@@ -85,7 +87,20 @@ return function(on_close)
     local U = K.undo(function() return { s } end)
     G = K.game{ keep = { app = "kuromasu",
         get = function() if won then return nil end return { level = level, N = N, clue = clue, s = s } end,
-        set = function(t) if t.level ~= level or type(t.s) ~= "table" or type(t.clue) ~= "table" or #t.s ~= t.N then return false end N, clue, s, won = t.N, t.clue, t.s, false; for r = 1, N do clue[r] = clue[r] or {} end end },
+        set = function(t)
+            if t.level ~= level or t.N ~= N or type(t.s) ~= "table" or type(t.clue) ~= "table" or #t.s ~= t.N then return false end
+            -- a damaged saved puzzle is checked whole (every cell 0-2, every clue a count the grid allows)
+            -- so ktkit sets up a fresh one instead of the board failing to paint
+            for r = 1, N do
+                local row, cr = t.s[r], t.clue[r]
+                if type(row) ~= "table" or (cr ~= nil and type(cr) ~= "table") then return false end
+                for c = 1, N do
+                    if not okn(row[c], 0, 2) then return false end
+                    if cr and cr[c] ~= nil and not okn(cr[c], 1, 2 * N - 1) then return false end
+                end
+            end
+            N, clue, s, won = t.N, t.clue, t.s, false; for r = 1, N do clue[r] = clue[r] or {} end
+        end },
         title = "Kuromasu", color = K.C.purple, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
         { { text = "Next ▶", callback = function() U.reset(); if won then level = level + 1 end setup(); status(); G.redraw(true) end },
           { text = "Clear", callback = U.wrap(function() for r = 1, N do for c = 1, N do s[r][c] = 0 end end won = false; status(); G.redraw() end) },
