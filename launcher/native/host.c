@@ -6,6 +6,7 @@
 //   KT_DATA=<dir>          mark games in progress (<dir>/<app>/game.lua)
 //   KT_RECENT=a,b,c        recently opened apps          KT_FAVS=a,b   pinned apps   KT_HIDDEN=a,b hidden apps
 //   KT_USES="chess 5;sudoku 2"  times opened                KT_MENU=<app> open that app's menu (press and hold)
+//   KT_GROUPS="Puzzles|sudoku,chess;Daily|weather"  groups   KT_SHEET=1  the menu's group sheet   KT_GNAME=<name> (KT_MODE=name)
 //   KT_TODAY=YYYY-MM-DD    "New" tags                    KT_NOW="YYYY-MM-DD HH:MM" clock
 //   KT_SET="theme=Night;layout=Grid"  settings
 //   KT_STATUS=batt,charging,mem_total,mem_avail,disk_total,disk_free,temp,cpu,wifi,wifi_q,light,light_max
@@ -64,6 +65,12 @@ int main(int argc, char **argv)
         for (char *p = buf; *p; p++) if (*p == ';') *p = '\n';
         ui_set_uses(&ui, buf);
     }
+    if (getenv("KT_GROUPS")) {
+        char buf[4096];
+        snprintf(buf, sizeof buf, "%s", getenv("KT_GROUPS"));
+        for (char *p = buf; *p; p++) if (*p == ';') *p = '\n';
+        ui_set_groups(&ui, buf);
+    }
     if (getenv("KT_SET")) {
         char buf[512];
         snprintf(buf, sizeof buf, "%s", getenv("KT_SET"));
@@ -93,10 +100,14 @@ int main(int argc, char **argv)
     if (getenv("KT_MODE")) {
         const char *m = getenv("KT_MODE");
         if (getenv("KT_CAT")) { int i = ui_find_cat(&ui, getenv("KT_CAT")); if (i >= 0) ui_set_cat(&ui, i); }
-        ui_set_mode(&ui, !strcmp(m, "apps") ? MODE_APPS : !strcmp(m, "search") ? MODE_SEARCH : !strcmp(m, "settings") ? MODE_SETTINGS : MODE_HOME);
+        ui_set_mode(&ui, !strcmp(m, "apps") ? MODE_APPS : !strcmp(m, "search") ? MODE_SEARCH : !strcmp(m, "settings") ? MODE_SETTINGS : !strcmp(m, "name") ? MODE_NAME : MODE_HOME);
+        if (ui.mode == MODE_NAME) {
+            ui.gname_app = getenv("KT_MENU") ? ui_find_app(&ui, getenv("KT_MENU")) : 0;
+            if (getenv("KT_GNAME")) snprintf(ui.gname, sizeof ui.gname, "%s", getenv("KT_GNAME"));
+        }
         if (getenv("KT_QUERY")) { snprintf(ui.query, sizeof ui.query, "%s", getenv("KT_QUERY")); ui_search(&ui); }
     }
-    if (getenv("KT_MENU")) { int i = ui_find_app(&ui, getenv("KT_MENU")); if (i >= 0) ui.menu = i + 1; }
+    if (getenv("KT_MENU") && ui.mode != MODE_NAME) { int i = ui_find_app(&ui, getenv("KT_MENU")); if (i >= 0) ui.menu = i + 1; ui.menu_groups = getenv("KT_SHEET") != NULL; }
     int W = getenv("KT_W") ? atoi(getenv("KT_W")) : 1072, H = getenv("KT_H") ? atoi(getenv("KT_H")) : 1448;
     Canvas c = { W, H, malloc((size_t)W * H * CANVAS_BPP) };
     for (int pass = 0; pass < (getenv("KT_TIMING") ? 2 : 1); pass++) { // second pass: warm glyph cache
@@ -125,6 +136,13 @@ int main(int argc, char **argv)
             for (int k = 0; k < n; k++) printf(" %s", names[k]);
             puts("");
             ui.dirty_hidden = 0;
+        }
+        if (ui.dirty_groups) {
+            static char buf[65536];
+            ui_groups_format(&ui, buf, sizeof buf);
+            for (char *p = buf; *p; p++) if (*p == '\n') *p = ';';
+            printf("groups: %s\n", buf);
+            ui.dirty_groups = 0;
         }
         if (ui.dirty_settings) {
             char buf[256];
