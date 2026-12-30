@@ -1,7 +1,8 @@
 // Claude Apps native launcher (kt-home): platform-independent UI (renders into an RGB canvas).
 // Screens: Home dashboard (clock, system gauges, favourites, games in progress, recent apps),
 // app grid (tabs per category, three layouts), A-Z index, search with an on-screen keyboard,
-// and Settings (theme, layout, start screen, clock, descriptions, idle time).
+// Settings (theme, layout, text size, start screen, clock, descriptions, idle time) and the
+// new-group name screen.
 #pragma once
 #include <stdint.h>
 #include <time.h>
@@ -51,6 +52,7 @@ typedef struct {
     int sort;     // SORT_*: order of apps in All and the category tabs
     int night_auto; // 1 = the Night theme from 8 PM to 7 AM, `theme` the rest of the day
     int try_today;  // 1 = Home shows "Try something new": apps you never opened, a new set each day
+    int large;      // 1 = Large text: bigger app names and descriptions, fewer and bigger tiles
 } Settings;
 
 // Home screen sections (Settings.home bits), in the order Settings lists them

@@ -58,7 +58,7 @@ int main(int argc, char **argv)
     Settings s, t;
     ui_defaults(&s);
     s.theme = THEME_NIGHT; s.layout = LAYOUT_LIST; s.start = START_LAST; s.clock24 = 0; s.descs = 0; s.idle_min = 30;
-    s.home = HOME_GAUGES | HOME_RECENT | HOME_NEW; s.sort = SORT_USED; s.night_auto = 1; s.try_today = 0;
+    s.home = HOME_GAUGES | HOME_RECENT | HOME_NEW; s.sort = SORT_USED; s.night_auto = 1; s.try_today = 0; s.large = 1;
     char buf[512];
     ui_settings_format(&s, buf, sizeof buf);
     ui_defaults(&t);
@@ -375,7 +375,7 @@ int main(int argc, char **argv)
     ui_render(&ui, &c);
     int nopt = 0;
     for (int i = 0; i < ui.nhits; i++) if (ui.hits[i].kind == HIT_OPT) nopt++;
-    CHECK(nopt == 6 + NLAYOUTS + 2 + 3 + 2 + 2 + 4 + 7, "settings buttons: %d", nopt);
+    CHECK(nopt == 6 + NLAYOUTS + 2 + 3 + 2 + 2 + 4 + 7 + 2, "settings buttons: %d", nopt);
     const Hit *night = find_hit(&ui, HIT_OPT, 0 * 16 + THEME_NIGHT);
     CHECK(night && ui_apply(&ui, night) == UI_REDRAW && ui.set.theme == THEME_NIGHT && ui.dirty_settings, "theme -> Night");
     CHECK(night && ui_apply(&ui, night) == UI_IGNORED, "same theme again is ignored");
@@ -574,6 +574,76 @@ int main(int argc, char **argv)
         CHECK(cm && ui_apply(&ui, cm) == UI_REDRAW && ui.set.layout == LAYOUT_COMPACT, "Settings: Compact button");
         ui.dirty_settings = 0;
     }
+    // Large text: saved and read back, fewer and bigger tiles in every layout, 4 apps a Home row
+    {
+        Settings sl, rl;
+        ui_defaults(&sl);
+        CHECK(!sl.large, "Normal text by default");
+        ui_defaults(&rl);
+        ui_settings_parse(&rl, "theme=Ocean\nlayout=Grid\n"); // a home.conf from before Text size
+        CHECK(!rl.large, "an older home.conf: Normal text");
+        sl.large = 1;
+        char tx[512];
+        ui_settings_format(&sl, tx, sizeof tx);
+        ui_defaults(&rl);
+        ui_settings_parse(&rl, tx);
+        CHECK(rl.large == 1 && strstr(tx, "text=large"), "Large survives a save and load: %s", tx);
+        ui_settings_parse(&rl, "text=normal\n");
+        CHECK(!rl.large, "text=normal");
+        ui_settings_parse(&rl, "text=LARGE\n");
+        CHECK(rl.large, "text=LARGE (any case)");
+        for (int l = 0; l < NLAYOUTS; l++) {
+            int hn = 0, hl = 0, pn, pl;
+            ui.set.layout = l;
+            ui.set.large = 0;
+            ui.mode = MODE_APPS;
+            ui_set_cat(&ui, 0);
+            pn = ui_per_page(&ui);
+            ui_render(&ui, &c);
+            for (int i = 0; i < ui.nhits; i++) if (ui.hits[i].kind == HIT_APP) hn = ui.hits[i].h;
+            ui.set.large = 1;
+            pl = ui_per_page(&ui);
+            ui_render(&ui, &c);
+            int tiles = 0;
+            for (int i = 0; i < ui.nhits; i++) if (ui.hits[i].kind == HIT_APP) { tiles++; hl = ui.hits[i].h; }
+            CHECK(pl < pn && tiles == pl && hl > hn, "Large %s: %d tiles a page (normal %d), %d px tall (normal %d)", ui_layout_name(l), tiles, pn, hl, hn);
+            const Hit *nx = find_hit(&ui, HIT_NEXT, -999);
+            int steps = 0;
+            while (nx && ui_apply(&ui, nx) == UI_REDRAW) { ui_render(&ui, &c); nx = find_hit(&ui, HIT_NEXT, -999); steps++; }
+            CHECK(steps == ui_pages(&ui) - 1, "Large %s: Next walks all %d pages", ui_layout_name(l), ui_pages(&ui));
+        }
+        ui.set.layout = LAYOUT_CARDS;
+        ui_set_mode(&ui, MODE_HOME);
+        ui.set.home = HOME_PINNED; ui.set.try_today = 1;
+        static char many[8][48] = { "chess", "sudoku", "calc", "weather", "hanoi", "life" };
+        ui_set_favs(&ui, many, 6);
+        ui_render(&ui, &c);
+        int row = 0;
+        for (int i = 0; i < ui.nhits; i++) row += ui.hits[i].kind == HIT_APP && ui.apps[ui.hits[i].arg].fav;
+        CHECK(row == 4 && find_hit(&ui, HIT_CAT, ui_find_cat(&ui, "Favorites")), "Large: 4 pins a row, See all (%d)", row);
+        int tries = 0;
+        for (int i = 0; i < ui.nhits; i++) for (int k = 0; k < ui.ntries; k++) tries += ui.hits[i].kind == HIT_APP && ui.hits[i].arg == ui.tries[k];
+        CHECK(ui.ntries < 5 || tries == 4, "Large: 4 of today's 5 picks (%d)", tries);
+        ui.set.large = 0;
+        ui_render(&ui, &c);
+        row = 0;
+        for (int i = 0; i < ui.nhits; i++) row += ui.hits[i].kind == HIT_APP && ui.apps[ui.hits[i].arg].fav;
+        CHECK(row == 5, "Normal: 5 pins a row (%d)", row);
+        ui_set_favs(&ui, favs, 2);
+        ui.set.home = HOME_ALL;
+        // the Settings buttons
+        ui_set_mode(&ui, MODE_SETTINGS);
+        ui_render(&ui, &c);
+        const Hit *lg = find_hit(&ui, HIT_OPT, 8 * 16 + 1);
+        CHECK(lg && ui_apply(&ui, lg) == UI_REDRAW && ui.set.large && ui.dirty_settings, "Settings: Text size Large");
+        ui_render(&ui, &c);
+        check_hits(&ui, &c, "settings with Large text");
+        const Hit *nm = find_hit(&ui, HIT_OPT, 8 * 16 + 0);
+        CHECK(nm && ui_apply(&ui, nm) == UI_REDRAW && !ui.set.large, "Settings: Text size Normal");
+        ui.dirty_settings = 0;
+        ui_set_mode(&ui, MODE_HOME);
+    }
+
     // the tab row reaches every real category
     ui.set.layout = LAYOUT_CARDS;
     ui_set_mode(&ui, MODE_HOME);
@@ -763,7 +833,7 @@ int main(int argc, char **argv)
         for (int th = 0; th < NTHEMES; th++)
             for (int l = 0; l < NLAYOUTS; l++)
                 for (int m = MODE_HOME; m <= MODE_NAME; m++) {
-                    ui.set.theme = th; ui.set.layout = l; ui.set.clock24 = th & 1; ui.set.descs = l != 1;
+                    ui.set.theme = th; ui.set.layout = l; ui.set.clock24 = th & 1; ui.set.descs = l != 1; ui.set.large = (th + l + z) & 1;
                     ui.st.light = th & 1 ? 40 : -1;
                     ui_set_mode(&ui, m);
                     if (m == MODE_APPS) ui_set_cat(&ui, th % ui.ncats);
@@ -844,7 +914,7 @@ int main(int argc, char **argv)
                 r ^= r << 13; r ^= r >> 17; r ^= r << 5;
                 if (i % 997 == 0) { // now and then: other settings, battery, clock, light
                     ui.set.theme = r % NTHEMES; ui.set.layout = (r >> 4) % NLAYOUTS; ui.set.night_auto = (r >> 8) & 1;
-                    ui.set.home = (r >> 9) & HOME_ALL; ui.set.sort = (r >> 15) & 1; ui.set.try_today = (r >> 16) & 1;
+                    ui.set.home = (r >> 9) & HOME_ALL; ui.set.sort = (r >> 15) & 1; ui.set.try_today = (r >> 16) & 1; ui.set.large = (r >> 25) & 1;
                     ui.st.batt = (int)((r >> 17) % 101); ui.st.charging = (r >> 24) & 1;
                     ui.st.now.tm_hour = (int)((r >> 3) % 24); ui.st.light = (r >> 20) & 1 ? (int)((r >> 11) % 101) : -1;
                     ui_pick_tries(&ui, (int)(r % 5000));

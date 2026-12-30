@@ -608,6 +608,7 @@ void ui_settings_parse(Settings *s, const char *t)
             if (!strcmp(k, "sort")) s->sort = !strcasecmp(v, "used") ? SORT_USED : SORT_AZ;
             if (!strcmp(k, "night_auto")) s->night_auto = n != 0;
             if (!strcmp(k, "try")) s->try_today = n != 0;
+            if (!strcmp(k, "text")) s->large = !strcasecmp(v, "large");
             if (!strcmp(k, "home")) { // comma-separated section names, or "none"
                 int m = 0;
                 for (int i = 0; i < NHOMESECS; i++) {
@@ -630,9 +631,9 @@ int ui_settings_format(const Settings *s, char *out, int n)
     char hs[64] = "";
     for (int i = 0; i < NHOMESECS; i++)
         if (s->home & (1 << i)) { if (hs[0]) strcat(hs, ","); strcat(hs, home_keys[i]); }
-    return snprintf(out, n, "theme=%s\nlayout=%s\nstart=%s\nclock24=%d\ndescs=%d\nidle=%d\nhome=%s\nsort=%s\nnight_auto=%d\ntry=%d\n", ui_theme_name(s->theme),
+    return snprintf(out, n, "theme=%s\nlayout=%s\nstart=%s\nclock24=%d\ndescs=%d\nidle=%d\nhome=%s\nsort=%s\nnight_auto=%d\ntry=%d\ntext=%s\n", ui_theme_name(s->theme),
                     ui_layout_name(s->layout), st[start], s->clock24, s->descs, s->idle_min, hs[0] ? hs : "none",
-                    s->sort == SORT_USED ? "used" : "az", s->night_auto, s->try_today);
+                    s->sort == SORT_USED ? "used" : "az", s->night_auto, s->try_today, s->large ? "large" : "normal");
 }
 
 int ui_load(UI *ui, const char *apps_txt, int (*keep)(const char *name))
@@ -1190,15 +1191,13 @@ void ui_search(UI *ui)
 
 // --- layout ------------------------------------------------------------------------------------
 
-static const int layout_cols[NLAYOUTS] = { 2, 4, 1, 3 };
-static const int layout_rows[NLAYOUTS] = { 6, 5, 11, 10 };
+// columns and rows of each layout, with Normal text and with Large text (fewer, bigger tiles)
+static const int layout_cols[2][NLAYOUTS] = { { 2, 4, 1, 3 }, { 2, 3, 1, 2 } };
+static const int layout_rows[2][NLAYOUTS] = { { 6, 5, 11, 10 }, { 5, 4, 9, 8 } };
+static int lcols(const UI *ui) { int l = ui->set.layout; return layout_cols[ui->set.large != 0][l >= 0 && l < NLAYOUTS ? l : 0]; }
+static int lrows(const UI *ui) { int l = ui->set.layout; return layout_rows[ui->set.large != 0][l >= 0 && l < NLAYOUTS ? l : 0]; }
 
-int ui_per_page(const UI *ui)
-{
-    int l = ui->set.layout;
-    if (l < 0 || l >= NLAYOUTS) l = 0;
-    return layout_cols[l] * layout_rows[l];
-}
+int ui_per_page(const UI *ui) { return lcols(ui) * lrows(ui); }
 
 int ui_pages(const UI *ui) { int pp = ui_per_page(ui); return ui->nview ? (ui->nview + pp - 1) / pp : 1; }
 
@@ -1209,6 +1208,8 @@ static void add_hit(UI *ui, int x, int y, int w, int h, int kind, int arg)
 
 static float S = 1; // layout scale: designed for the Clara Colour's 1072x1448
 #define P(v) ((int)((v) * S + 0.5f))
+static float TX = 1; // text scale of app names and descriptions: 1.25 with Large text
+#define FP(v) ((int)((v) * S * TX + 0.5f))
 
 static void button(Canvas *c, int x, int y, int w, int h, const char *label, int px, int on, int enabled, Col accent)
 {
@@ -1371,8 +1372,8 @@ static void app_tile(UI *ui, Canvas *c, int ai, int x, int y, int w, int h, int 
         rrect(c, x, y, w, h, P(22), T->mono ? 2 : 0, T->line, T->mono ? WHITE : (T->night ? GREY(24) : T->card));
         int s = P(112);
         monogram(c, x + (w - s) / 2, y + P(18), s, a, 1);
-        int n = wrap(lines, 2, a->label, P(26), 1, w - P(16));
-        for (int i = 0; i < n; i++) text_c(c, x + w / 2, y + P(18) + s + P(38) + i * P(30), lines[i], P(26), 1, T->ink);
+        int n = wrap(lines, 2, a->label, FP(26), 1, w - P(16));
+        for (int i = 0; i < n; i++) text_c(c, x + w / 2, y + P(18) + s + FP(38) + i * FP(30), lines[i], FP(26), 1, T->ink);
         if (a->isnew && !a->saved) tag(c, x + w - P(6), y + P(6), "New", tgc, P(20));
     } else if (layout == LAYOUT_COMPACT) { // small icon and the name only: 30 apps a page
         rrect(c, x, y, w, h, P(16), T->mono ? 2 : P(2), T->mono ? BLACK : ac, T->mono ? WHITE : card_fill(ac));
@@ -1385,9 +1386,9 @@ static void app_tile(UI *ui, Canvas *c, int ai, int x, int y, int w, int h, int 
             disc(c, x + w - P(8) - r, y + P(8) + r, r, tgc);
             lw -= 2 * (int)r + P(4);
         }
-        int ln = wrap(lines, 2, a->label, P(25), 1, lw);
-        int ly = y + h / 2 + P(9) - (ln - 1) * P(15);
-        for (int i = 0; i < ln; i++) text(c, tx, ly + i * P(30), lines[i], P(25), 1, txt);
+        int ln = wrap(lines, 2, a->label, FP(25), 1, lw);
+        int ly = y + h / 2 + FP(9) - (ln - 1) * FP(15);
+        for (int i = 0; i < ln; i++) text(c, tx, ly + i * FP(30), lines[i], FP(25), 1, txt);
     } else if (layout == LAYOUT_LIST) {
         if (!T->mono) rrect(c, x, y, w, h, P(16), 0, ac, T->night ? GREY(22) : T->card);
         else fill(c, x, y + h - 2, w, 2, GREY(160));
@@ -1397,13 +1398,13 @@ static void app_tile(UI *ui, Canvas *c, int ai, int x, int y, int w, int h, int 
         if (tg) tagw = tag(c, x + w - P(14), y + (h - P(38)) / 2, tg, tgc, P(22)) + P(16);
         int maxw = x + w - tx - P(14) - tagw;
         if (ui->set.descs && a->desc[0]) {
-            fit(buf, sizeof buf, a->label, P(32), 1, maxw);
-            text(c, tx, y + h / 2 - P(4), buf, P(32), 1, txt);
-            fit(buf, sizeof buf, a->desc, P(23), 0, maxw);
-            text(c, tx, y + h / 2 + P(28), buf, P(23), 0, T->sub);
+            fit(buf, sizeof buf, a->label, FP(32), 1, maxw);
+            text(c, tx, y + h / 2 - FP(4), buf, FP(32), 1, txt);
+            fit(buf, sizeof buf, a->desc, FP(23), 0, maxw);
+            text(c, tx, y + h / 2 + FP(28), buf, FP(23), 0, T->sub);
         } else {
-            fit(buf, sizeof buf, a->label, P(34), 1, maxw);
-            text(c, tx, y + h / 2 + P(12), buf, P(34), 1, txt);
+            fit(buf, sizeof buf, a->label, FP(34), 1, maxw);
+            text(c, tx, y + h / 2 + FP(12), buf, FP(34), 1, txt);
         }
     } else { // cards: icon on the left, label and description beside it
         rrect(c, x, y, w, h, P(22), P(3), T->mono ? BLACK : ac, card_fill(ac));
@@ -1414,18 +1415,18 @@ static void app_tile(UI *ui, Canvas *c, int ai, int x, int y, int w, int h, int 
         if (tg) tagw = tag(c, x + w - P(10), y + P(10), tg, tgc, P(20)) + P(8);
         int lw = x + w - tx - P(12);
         if (ui->set.descs && a->desc[0]) {
-            int dn = (h - P(30) - P(40)) / P(29);
+            int dn = (h - P(30) - FP(40)) / FP(29);
             if (dn > 2) dn = 2;
             if (dn < 1) dn = 1;
-            int top = y + (h - (P(38) + dn * P(29))) / 2;
-            fit(buf, sizeof buf, a->label, P(31), 1, lw - tagw);
-            text(c, tx, top + P(30), buf, P(31), 1, txt);
-            dn = wrap(lines, dn, a->desc, P(23), 0, lw);
-            for (int i = 0; i < dn; i++) text(c, tx, top + P(38) + P(25) + i * P(29), lines[i], P(23), 0, T->sub);
+            int top = y + (h - (FP(38) + dn * FP(29))) / 2;
+            fit(buf, sizeof buf, a->label, FP(31), 1, lw - tagw);
+            text(c, tx, top + FP(30), buf, FP(31), 1, txt);
+            dn = wrap(lines, dn, a->desc, FP(23), 0, lw);
+            for (int i = 0; i < dn; i++) text(c, tx, top + FP(38) + FP(25) + i * FP(29), lines[i], FP(23), 0, T->sub);
         } else {
-            int ln = wrap(lines, 2, a->label, P(34), 1, lw - tagw);
-            int ly = y + h / 2 + P(12) - (ln - 1) * P(20);
-            for (int i = 0; i < ln; i++) text(c, tx, ly + i * P(40), lines[i], P(34), 1, txt);
+            int ln = wrap(lines, 2, a->label, FP(34), 1, lw - tagw);
+            int ly = y + h / 2 + FP(12) - (ln - 1) * FP(20);
+            for (int i = 0; i < ln; i++) text(c, tx, ly + i * FP(40), lines[i], FP(34), 1, txt);
         }
     }
     add_hit(ui, x, y, w, h, HIT_APP, ai);
@@ -1468,7 +1469,7 @@ static void render_footer(UI *ui, Canvas *c, Col acc)
 static void render_grid(UI *ui, Canvas *c, int y0, int y1)
 {
     const int W = c->w, M = P(32);
-    int l = ui->set.layout, cols = layout_cols[l], rows = layout_rows[l], pp = cols * rows;
+    int l = ui->set.layout, cols = lcols(ui), rows = lrows(ui), pp = cols * rows;
     int cgap = l == LAYOUT_COMPACT ? P(14) : P(18), rgap = l == LAYOUT_LIST || l == LAYOUT_COMPACT ? P(10) : P(18);
     int cw = (W - 2 * M - cgap * (cols - 1)) / cols;
     int ch = (y1 - y0 - rgap * (rows - 1)) / rows;
@@ -1521,18 +1522,21 @@ static void gauge(UI *ui, Canvas *c, int x, int y, int w, int h, const char *lab
 }
 
 // Row of up to n icon tiles from a list of app indices; returns the height used.
+static int row_n(const UI *ui) { return ui->set.large ? 4 : 5; } // apps in a Home row
+static int row_hgt(const UI *ui) { return ui->set.large ? P(176) : P(150); }
+
 static int app_row(UI *ui, Canvas *c, int y, const int *list, int count, int n)
 {
     const int W = c->w, M = P(32), gap = P(16);
-    int w = (W - 2 * M - gap * (n - 1)) / n, h = P(150), s = P(84);
+    int w = (W - 2 * M - gap * (n - 1)) / n, h = row_hgt(ui), s = P(84);
     for (int k = 0; k < n && k < count; k++) {
         const App *a = &ui->apps[list[k]];
         int x = M + k * (w + gap);
         rrect(c, x, y, w, h, P(20), T->mono ? 2 : 0, T->line, T->night ? GREY(24) : T->card);
         monogram(c, x + (w - s) / 2, y + P(12), s, a, 1);
         char lines[2][160];
-        int ln = wrap(lines, 2, a->label, P(22), 1, w - P(12));
-        for (int i = 0; i < ln; i++) text_c(c, x + w / 2, y + P(12) + s + P(28) + i * P(25), lines[i], P(22), 1, T->ink);
+        int ln = wrap(lines, 2, a->label, FP(22), 1, w - P(12));
+        for (int i = 0; i < ln; i++) text_c(c, x + w / 2, y + P(12) + s + FP(28) + i * FP(25), lines[i], FP(22), 1, T->ink);
         add_hit(ui, x, y, w, h, HIT_APP, list[k]);
     }
     return h;
@@ -1542,8 +1546,10 @@ static int section_title(UI *ui, Canvas *c, int y, const char *title, int total,
 {
     const int W = c->w, M = P(32);
     char buf[64];
-    text(c, M, y + P(36), title, P(32), 1, T->ink);
-    if (total > shown) {
+    char tb[96];
+    fit(tb, sizeof tb, title, FP(32), 1, W - 2 * M - P(230));
+    text(c, M, y + P(36), tb, FP(32), 1, T->ink);
+    if (total > shown && view) {
         snprintf(buf, sizeof buf, "See all %d ›", total);
         int tw = text_w(buf, P(26), 1);
         text(c, W - M - tw, y + P(36), buf, P(26), 1, head_accent());
@@ -1671,10 +1677,10 @@ static void render_home(UI *ui, Canvas *c, int y0, int y1)
         for (int k = 0; k < ncont; k++) dup |= cont[k] == i;
         if (!dup) cont[ncont++] = i;
     }
-    const int row_h = P(52) + P(150) + gap;
+    const int row_h = P(52) + row_hgt(ui) + gap, RN = row_n(ui);
     if ((hs & HOME_PINNED) && y + P(52) + P(110) <= y1) {
-        y += section_title(ui, c, y, "Pinned", nfav, 5, "Favorites");
-        if (nfav) y += app_row(ui, c, y, fav, nfav, 5) + gap;
+        y += section_title(ui, c, y, "Pinned", nfav, RN, "Favorites");
+        if (nfav) y += app_row(ui, c, y, fav, nfav, RN) + gap;
         else {
             int hh = P(110);
             rrect(c, M, y, W - 2 * M, hh, P(20), 2, T->line, T->bg);
@@ -1694,8 +1700,8 @@ static void render_home(UI *ui, Canvas *c, int y0, int y1)
         qsort(gl, ng, sizeof gl[0], cmp_label);
         char view[32];
         snprintf(view, sizeof view, "@%s", ui->groups[g]);
-        y += section_title(ui, c, y, ui->groups[g], ng, 5, view);
-        y += app_row(ui, c, y, gl, ng, 5) + gap;
+        y += section_title(ui, c, y, ui->groups[g], ng, RN, view);
+        y += app_row(ui, c, y, gl, ng, RN) + gap;
         grows++;
     }
     struct { const char *title, *view; int *list, n, bit; } secs[3] = {
@@ -1704,12 +1710,12 @@ static void render_home(UI *ui, Canvas *c, int y0, int y1)
     };
     for (int k = 0; k < 3; k++) {
         if (!(hs & secs[k].bit) || !secs[k].n || y + row_h - gap > y1) continue;
-        y += section_title(ui, c, y, secs[k].title, secs[k].n, 5, secs[k].view);
-        y += app_row(ui, c, y, secs[k].list, secs[k].n, 5) + gap;
+        y += section_title(ui, c, y, secs[k].title, secs[k].n, RN, secs[k].view);
+        y += app_row(ui, c, y, secs[k].list, secs[k].n, RN) + gap;
     }
     if (ui->set.try_today && ui->ntries && y + row_h - gap <= y1) {
-        y += section_title(ui, c, y, "Try something new today", ui->ntries, 5, NULL);
-        y += app_row(ui, c, y, ui->tries, ui->ntries, 5) + gap;
+        y += section_title(ui, c, y, "Try something new today", ui->ntries, RN, NULL);
+        y += app_row(ui, c, y, ui->tries, ui->ntries, RN) + gap;
     }
     if (!(hs & (HOME_PINNED | HOME_CONT | HOME_RECENT | HOME_NEW)) && !grows && !(ui->set.try_today && ui->ntries) && y + P(80) <= y1)
         text(c, M, y + P(50), "Choose what Home shows in Settings (the gear above).", P(26), 0, T->sub);
@@ -1738,7 +1744,7 @@ static void render_search(UI *ui, Canvas *c, int y0)
         text_r(c, W - M - P(36), y0 + qh / 2 + P(10), buf, P(26), 0, T->sub);
     } else text(c, M + P(96), y0 + qh / 2 + P(12), "Type to search apps…", P(34), 0, T->sub);
     int ry = y0 + qh + P(18), ky = kb_top(c);
-    int rh = P(96), rgap = P(8), nrows = (ky - P(20) - ry + rgap) / (rh + rgap);
+    int rh = ui->set.large ? P(116) : P(96), rgap = P(8), nrows = (ky - P(20) - ry + rgap) / (rh + rgap);
     if (!ui->query[0]) {
         if (ui->nrecent) {
             text(c, M, ry + P(34), "Recent", P(28), 1, T->sub);
@@ -1856,7 +1862,10 @@ static void render_name(UI *ui, Canvas *c, int y0)
 }
 
 // Settings: one row per option, each a row of choice buttons.
-enum { OPT_THEME, OPT_LAYOUT, OPT_SORT, OPT_START, OPT_CLOCK, OPT_DESCS, OPT_IDLE, OPT_HOME, NOPTS };
+enum { OPT_THEME, OPT_LAYOUT, OPT_SORT, OPT_START, OPT_CLOCK, OPT_DESCS, OPT_IDLE, OPT_HOME, OPT_TEXT, NOPTS };
+// the order on screen; Sort and Text size share a row, as do Clock and App descriptions
+static const int opt_order[NOPTS] = { OPT_THEME, OPT_LAYOUT, OPT_SORT, OPT_TEXT, OPT_START, OPT_CLOCK, OPT_DESCS, OPT_IDLE, OPT_HOME };
+#define SETTINGS_ROWS 8 // 7 rows of options and the Hidden apps row
 
 static void render_settings(UI *ui, Canvas *c, int y0, int y1)
 {
@@ -1869,6 +1878,7 @@ static void render_settings(UI *ui, Canvas *c, int y0, int y1)
     static const char *idl[] = { "5 min", "10 min", "30 min", "1 hour" };
     static const char *hms[] = { "Gauges", "Light", "Pinned", "Playing", "Recent", "New", "Try" };
     static const char *srt[] = { "A to Z", "Most used first" };
+    static const char *tsz[] = { "Normal", "Large" };
     struct { const char *title, **choices; int n, cur; } opts[NOPTS] = {
         { ui->set.night_auto ? "Theme (Auto: Night from 8 PM to 7 AM)" : "Theme", th, 6, ui->set.night_auto ? 5 : ui->set.theme },
         { "App layout", ly, NLAYOUTS, ui->set.layout },
@@ -1878,13 +1888,15 @@ static void render_settings(UI *ui, Canvas *c, int y0, int y1)
         { "App descriptions", dsc, 2, ui->set.descs ? 0 : 1 },
         { "Back to the Kobo home after", idl, 4, ui->set.idle_min == 5 ? 0 : ui->set.idle_min == 30 ? 2 : ui->set.idle_min == 60 ? 3 : 1 },
         { "Home shows (tap to turn on or off)", hms, NHOMESECS + 1, -1 },
+        { "Text size", tsz, 2, ui->set.large ? 1 : 0 },
     };
     // Clock and App descriptions share a row; the last row lists hidden apps
-    int rh = (y1 - y0 - P(110)) / NOPTS;
+    int rh = (y1 - y0 - P(110)) / SETTINGS_ROWS;
     if (rh > P(170)) rh = P(170);
     int y = y0;
-    for (int o = 0; o < NOPTS; o++) {
-        int half = o == OPT_CLOCK || o == OPT_DESCS, x0 = o == OPT_DESCS ? W / 2 + gap / 2 : M;
+    for (int k = 0; k < NOPTS; k++) {
+        int o = opt_order[k];
+        int half = o == OPT_CLOCK || o == OPT_DESCS || o == OPT_SORT || o == OPT_TEXT, x0 = o == OPT_DESCS || o == OPT_TEXT ? W / 2 + gap / 2 : M;
         int rw = half ? (W - 2 * M - gap) / 2 : W - 2 * M;
         text(c, x0, y + P(38), opts[o].title, P(30), 1, T->ink);
         int bh = rh - P(70), n = opts[o].n, bw = (rw - gap * (n - 1)) / n;
@@ -1896,7 +1908,7 @@ static void render_settings(UI *ui, Canvas *c, int y0, int y1)
             button(c, x, y + P(56), bw, bh, opts[o].choices[i], n > 5 ? P(27) : P(30), on, 1, bc);
             add_hit(ui, x, y + P(50), bw + gap, bh + P(12), HIT_OPT, o * 16 + i);
         }
-        if (o != OPT_CLOCK) y += rh;
+        if (o != OPT_CLOCK && o != OPT_SORT) y += rh;
     }
     { // Hidden apps
         int nh = count_hidden(ui), hv = ui_find_cat(ui, "Hidden");
@@ -1955,10 +1967,10 @@ static void render_menu(UI *ui, Canvas *c)
     const int W = c->w, H = c->h, pad = P(36), gap = P(16);
     char lines[3][160], buf[192];
     int sheet = ui->menu_groups;
-    int dn = !sheet && a->desc[0] ? wrap(lines, 3, a->desc, P(28), 0, W - 2 * pad) : 0;
+    int dn = !sheet && a->desc[0] ? wrap(lines, 3, a->desc, FP(28), 0, W - 2 * pad) : 0;
     int ic = P(116), bh = P(104);
     int grows = (ui->ngroups + 1) / 2;
-    int body = sheet ? P(56) + grows * (bh + gap) + bh : dn * P(40) + (dn ? P(16) : 0) + bh;
+    int body = sheet ? P(56) + grows * (bh + gap) + bh : dn * FP(40) + (dn ? P(16) : 0) + bh;
     int sh = P(36) + ic + P(26) + body + P(44);
     int y0 = H - sh;
     if (y0 < 0) y0 = 0;
@@ -2007,8 +2019,8 @@ static void render_menu(UI *ui, Canvas *c)
         add_hit(ui, pad + gw + gap / 2, y - gap / 2, gw + gap, bh + gap, HIT_MENU, MENU_CLOSE);
         return;
     }
-    for (int i = 0; i < dn; i++) text(c, pad, y + P(30) + i * P(40), lines[i], P(28), 0, T->sub);
-    y += dn * P(40) + (dn ? P(16) : 0);
+    for (int i = 0; i < dn; i++) text(c, pad, y + FP(30) + i * FP(40), lines[i], FP(28), 0, T->sub);
+    y += dn * FP(40) + (dn ? P(16) : 0);
     struct { const char *l; int arg, on; } b[5] = {
         { "Open", MENU_OPEN, 1 }, { a->fav ? "Unpin" : "Pin to Home", MENU_PIN, 0 }, { "Groups…", MENU_GROUPS, 0 },
         { a->hidden ? "Unhide" : "Hide", MENU_HIDE, 0 }, { "Cancel", MENU_CLOSE, 0 },
@@ -2035,6 +2047,7 @@ static void render_screen(UI *ui, Canvas *c)
 {
     const int W = c->w, H = c->h;
     S = W / 1072.0f;
+    TX = ui->set.large ? 1.25f : 1;
     if (ui->set.theme < 0 || ui->set.theme >= NTHEMES) ui->set.theme = 0;
     if (ui->set.layout < 0 || ui->set.layout >= NLAYOUTS) ui->set.layout = 0;
     T = &themes[ui_theme_now(ui)];
@@ -2088,7 +2101,7 @@ static void render_screen(UI *ui, Canvas *c)
     if (ui->index_mode) render_index(ui, c, y + P(10), fy - P(24) - y, acc);
     else render_grid(ui, c, y, fy - P(24));
     if (!ui->nview) text(c, M, y + P(60), !strcmp(cn, "Favorites") ? "Nothing pinned yet: press and hold any app, then Pin." : !strcmp(cn, "Hidden") ? "No hidden apps." : "No apps here.", P(32), 0, T->sub);
-    else if (cn[0] == '@' && ui->page == ui_pages(ui) - 1 && ui->nview % ui_per_page(ui) && ui->nview % ui_per_page(ui) <= ui_per_page(ui) - layout_cols[ui->set.layout])
+    else if (cn[0] == '@' && ui->page == ui_pages(ui) - 1 && ui->nview % ui_per_page(ui) && ui->nview % ui_per_page(ui) <= ui_per_page(ui) - lcols(ui))
         text(c, M, fy - P(50), "Press and hold an app, then Groups, to take it out of this group.", P(24), 0, T->sub);
     render_footer(ui, c, acc);
     toast_draw(ui, c, fy - P(100));
@@ -2299,6 +2312,7 @@ int ui_apply(UI *ui, const Hit *h)
         if (o == OPT_DESCS) s->descs = v == 0;
         if (o == OPT_IDLE) s->idle_min = idle_choices[v & 3];
         if (o == OPT_SORT && v < NSORTS) s->sort = v;
+        if (o == OPT_TEXT && v < 2) s->large = v;
         if (o == OPT_HOME && v < NHOMESECS) s->home ^= 1 << v;
         if (o == OPT_HOME && v == NHOMESECS) s->try_today = !s->try_today;
         if (!memcmp(&old, s, sizeof old)) return UI_IGNORED;

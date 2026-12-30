@@ -41,6 +41,7 @@ NickelMenu. It draws straight to the e-ink screen and starts KOReader only when 
 | Theme | Claude, Ocean, Forest, Ink (black and white), Night, Auto (Night from 8 PM to 7 AM) |
 | App layout | Cards (2 × 6), Grid (4 × 5), List (11 rows), Compact (3 × 10, names only; a dot marks a new app) |
 | Sort apps | A to Z, Most used first |
+| Text size | Normal, Large (app names and descriptions a quarter bigger; fewer, bigger tiles: Cards 2 × 5, Grid 3 × 4, List 9 rows, Compact 2 × 8; 4 apps a Home row) |
 | Start on | Home, All apps, Last place |
 | Clock | 24-hour, 12-hour |
 | App descriptions | Show, Hide |
@@ -61,7 +62,7 @@ leaves half a file):
 | `usage.txt` | how often each app was opened (`name count`) |
 | `opened.txt` | apps opened at least once (for the "New" tags) |
 | `hidden.txt` | hidden apps, one name per line |
-| `groups.txt` | your groups, one `Name|app,app,…` line each, in the order they were made |
+| `groups.txt` | your groups, one `Name\|app,app,…` line each, in the order they were made |
 
 Delete any of them to reset that part.
 
