@@ -97,10 +97,10 @@ return function(on_close)
         moves = moves, play = play, over = over, eval = eval,
         status = function(s)
             local n, empty = counts(s.b)
-            local t = string.format("Blue %d · Red %d · %d empty", n[1], n[2], empty)
             local q = s.quiet or 0
-            if q >= QUIET - 20 and q < QUIET then t = t .. string.format(" · draw in %d without a clone", QUIET - q) end
-            return t
+            -- jumps only for a while: say how close the 50-move draw is (short: the line is one row)
+            if q >= QUIET - 20 and q < QUIET then return string.format("draw in %d · Blue %d · Red %d", QUIET - q, n[1], n[2]) end
+            return string.format("Blue %d · Red %d · %d empty", n[1], n[2], empty)
         end,
         result_text = function(s, r, ctx)
             local n = counts(s.b)
