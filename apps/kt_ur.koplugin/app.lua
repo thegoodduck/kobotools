@@ -1,6 +1,7 @@
 -- Royal Game of Ur: the 4,500-year-old race game from Mesopotamia. Four coin-dice, rosettes, and ruthless knock-backs.
 return function(on_close)
     local K = require("ktkit")
+    -- ENGINE START
     local D = require("ktduel")
     local NP = 7
     local ROSETTE = { [4] = true, [8] = true, [14] = true }
@@ -84,6 +85,12 @@ return function(on_close)
         end
         return best
     end
+    local function newState()
+        local s = { pos = { {}, {} }, turn = 1 }
+        for p = 1, 2 do for i = 1, NP do s.pos[p][i] = 0 end end
+        return newRoll(s)
+    end
+    -- ENGINE END
     local COL = { K.C.blue, K.C.red }
     local geo -- board geometry, shared by paint and tap
     local function layout(w, h)
@@ -96,11 +103,7 @@ return function(on_close)
         app = "ur", title = "Royal Game of Ur", color = K.C.orange, on_close = on_close, square = false,
         names = { "Blue", "Red" }, ai = ai, pass = pass, version = 1,
         rules = "Race all 7 of your pieces along your path and off the board before your opponent.\n\nThe dice are four coins: the number of marked faces (0–4) is how far you move — 2 is the most common roll. Rolling 0 means you miss your turn.\n\nYour path: in along your own row (from the right-hand side of the near block), up the shared middle lane, then back along your own row to the small block and off with an exact roll.\n\n✿ Rosettes: landing on one gives you another roll. The middle rosette is a safe haven: nobody can be knocked off it.\n\nLanding on an enemy piece in the shared lane knocks it back to the start. You can't land on your own pieces.\n\nTap the piece you want to move (or your waiting pile to bring a new piece in).",
-        new = function()
-            local s = { pos = { {}, {} }, turn = 1 }
-            for p = 1, 2 do for i = 1, NP do s.pos[p][i] = 0 end end
-            return newRoll(s)
-        end,
+        new = newState,
         moves = moves, play = play, over = over,
         status = function(s) return "rolled " .. s.roll .. (s.roll == 0 and " — no move" or "") end,
         paint = function(bb, x, y, w, h, s, ui, ctx)
