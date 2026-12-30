@@ -4,6 +4,11 @@ return function(on_close)
     K.seed()
     local st = K.settings("simplesimon")
     local stats = st:readSetting("stats", { games = 0, wins = 0 })
+    -- a damaged tally keeps what is readable
+    if type(stats) ~= "table" then stats = {} end
+    if type(stats.games) ~= "number" then stats.games = 0 end
+    if type(stats.wins) ~= "number" then stats.wins = 0 end
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
     local NC = 10
     local cols, done, sel, hist, moves, over, G
 
@@ -141,7 +146,17 @@ return function(on_close)
     end
 
     local saved = st:readSetting("game")
-    if type(saved) == "table" and type(saved.cols) == "table" and type(saved.done) == "table" then
+    -- a damaged saved deal is replaced by a new one instead of stopping the app from opening
+    local function okSaved(t)
+        if type(t) ~= "table" or type(t.cols) ~= "table" or type(t.done) ~= "table" or #t.done > 4 or not okn(t.moves, 0, math.huge) then return false end
+        for _, x in ipairs(t.done) do if not okn(x, 1, 4) then return false end end
+        for i = 1, NC do
+            if type(t.cols[i]) ~= "table" then return false end
+            for _, c in ipairs(t.cols[i]) do if type(c) ~= "table" or not okn(c.r, 1, 13) or not okn(c.s, 1, 4) then return false end end
+        end
+        return true
+    end
+    if okSaved(saved) then
         local ok = pcall(restore, saved)
         if ok and #cols == NC then sel, hist, over = nil, {}, false else deal() end
     else deal() end

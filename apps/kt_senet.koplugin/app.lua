@@ -19,6 +19,44 @@ return function(on_close)
         local oy = math.floor(cs * 0.6)
         return { cs = cs, rh = math.floor(cs * 1.45), ox = ox, oy = oy }
     end
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    local function okState(s)
+        if not okn(s.turn, 1, 2) or type(s.pos) ~= "table" or (s.roll ~= nil and not okn(s.roll, 1, 5)) then return false end
+        if s.sticks ~= nil then
+            if type(s.sticks) ~= "table" then return false end
+            for i = 1, 4 do if not okn(s.sticks[i], 0, 1) then return false end end
+        end
+        for p = 1, 2 do
+            if type(s.pos[p]) ~= "table" then return false end
+            for i = 1, NP do if not okn(s.pos[p][i], 1, OFF) then return false end end
+        end
+        return true
+    end
+    -- a damaged save is repaired before the duel engine reads it: settings out of range go back
+    -- to their defaults, the score keeps its readable numbers, a damaged saved game is dropped for a new one
+    do
+        local st = K.settings("senet")
+        local dirty = false
+        for _, k in ipairs({ "mode", "level" }) do
+            local v = st:readSetting(k)
+            if v ~= nil and not okn(v, 1, 3) then st:delSetting(k); dirty = true end
+        end
+        for _, k in ipairs({ "score_cpu", "score_2p" }) do
+            local v = st:readSetting(k)
+            if v ~= nil then
+                local f = type(v) == "table" and v or {}
+                for i = 1, 3 do if type(f[i]) ~= "number" then f[i] = 0; dirty = true end end
+                if f ~= v then dirty = true end
+                st:saveSetting(k, f)
+            end
+        end
+        local sv = st:readSetting("game")
+        if sv ~= nil then
+            local ok, good = pcall(function() return type(sv) == "table" and type(sv.S) == "table" and okState(sv.S) end)
+            if not ok or not good then st:delSetting("game"); dirty = true end
+        end
+        if dirty then st:flush() end
+    end
     D.run{
         app = "senet", title = "Senet", color = K.rgb(0x9A, 0x6A, 0x20), on_close = on_close, square = false,
         names = { "Blue", "Red" }, ai = function(s, level) return R.ai(s, level) end, pass = R.pass, version = 1,

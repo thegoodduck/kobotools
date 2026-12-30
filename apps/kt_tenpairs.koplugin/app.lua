@@ -4,6 +4,8 @@ return function(on_close)
     K.seed()
     local st = K.settings("tenpairs")
     local best = st:readSetting("best", 0)
+    if type(best) ~= "number" then best = 0 end
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
     local cells, sel, score, adds, G -- cells: array of numbers, 0 = crossed out
     local COLS = 9
     local function setup()
@@ -85,7 +87,11 @@ return function(on_close)
     setup()
     G = K.game{ keep = { app = "tenpairs",
         get = function() if left() == 0 then return nil end return { cells = cells, score = score, adds = adds } end,
-        set = function(t) if type(t.cells) ~= "table" or #t.cells == 0 then return false end cells, score, adds, sel = t.cells, t.score or 0, t.adds or 0, nil end },
+        set = function(t)
+            -- a damaged saved game is dropped for a new one: check everything before using any of it
+            if type(t.cells) ~= "table" or #t.cells == 0 or (t.score ~= nil and not okn(t.score, 0, math.huge)) or (t.adds ~= nil and not okn(t.adds, 0, math.huge)) then return false end
+            for i = 1, #t.cells do if not okn(t.cells[i], 0, 9) then return false end end
+            cells, score, adds, sel = t.cells, t.score or 0, t.adds or 0, nil end },
         title = "Ten Pairs", color = K.C.teal, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "Add numbers", bg = K.C.lteal, callback = U.wrap(function()
             local rest = {}
