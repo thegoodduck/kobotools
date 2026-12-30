@@ -204,6 +204,7 @@ function K.root(L, o)
 end
 -- ===== end kit =====
 -- ===== Kakuro logic =====
+-- ENGINE START
 -- grid is (n+1)x(n+1); row 0 and column 0 are clue cells; flat index = r*M + c + 1
 local function buildRuns(n, white)
     local M = n + 1
@@ -285,17 +286,30 @@ local function repairLayout(n, white)
     return cnt
 end
 
--- random black/white layout where every white run has length 2..9 and whites are connected
-local function genLayout(n)
+-- random black/white layout where every white run has length 2..maxRun (9 if left out) and whites
+-- are connected
+local function genLayout(n, maxRun)
     local M = n + 1
     local dens = (n <= 6) and 0.20 or 0.24
+    maxRun = maxRun or 9
     for _ = 1, 200 do
         local white = {}
         for i = 1, M * M do white[i] = 0 end
         for r = 1, n do for c = 1, n do
             if math.random() > dens then white[r * M + c + 1] = 1 end
         end end
-        if repairLayout(n, white) >= math.floor(n * n * 0.6) then return white end
+        local cnt = repairLayout(n, white)
+        -- break runs that are too long with a black cell inside them
+        for _ = 1, 30 do
+            local long
+            for _, r in ipairs((buildRuns(n, white))) do if #r.cells > maxRun then long = r; break end end
+            if not long then break end
+            white[long.cells[math.random(2, #long.cells - 1)]] = 0
+            cnt = repairLayout(n, white)
+        end
+        local ok = cnt >= math.floor(n * n * (maxRun < 9 and 0.55 or 0.6))
+        if ok then for _, r in ipairs((buildRuns(n, white))) do if #r.cells > maxRun then ok = false end end end
+        if ok then return white end
     end
     return nil
 end
@@ -307,7 +321,6 @@ local function fillDigits(n, white, runs, cellH, cellV)
     for i = 1, M * M do if white[i] == 1 then order[#order + 1] = i end end
     local sol = {}
     for i = 1, M * M do sol[i] = 0 end
-    local usedH, usedV = {}, {}
     for _, r in ipairs(runs) do r.used = {} end
     local nodes = 0
     local function rec(k)
@@ -339,93 +352,234 @@ local function fillDigits(n, white, runs, cellH, cellV)
     return nil
 end
 
--- count solutions of the clue puzzle (up to `limit`; gives up after `cap` nodes -> returns count, false)
-local function countSolutions(n, white, runs, cellH, cellV, limit, cap, outs)
+-- Solver for the clue puzzle, with candidate sets as 9-bit masks (digit d = bit d-1). Each run
+-- keeps only the digit sets (combinations) that fit its length, its sum and its cells' candidates;
+-- cells keep only digits from those sets, a digit placed in a run leaves its other cells, and a
+-- digit every remaining set needs goes to the only cell that can take it. Only runs next to a
+-- changed cell are looked at again. Every step only removes digits no solution can have.
+local band, bor, bnot, lshift = bit.band, bit.bor, bit.bnot, bit.lshift
+local POP, LOW, COMBOS = {}, {}, {}
+for m = 0, 511 do
+    local c, s, low = 0, 0, nil
+    for d = 1, 9 do if band(m, lshift(1, d - 1)) ~= 0 then c = c + 1; s = s + d; low = low or d end end
+    POP[m], LOW[m] = c, low
+    if m > 0 then
+        COMBOS[c] = COMBOS[c] or {}
+        COMBOS[c][s] = COMBOS[c][s] or {}
+        local t = COMBOS[c][s]
+        t[#t + 1] = m
+    end
+end
+local NOCOMBO = {}
+
+-- a solver for one layout; it reads each run's .sum when asked, so sums may change in between.
+--   S.logic() -> open cells (by index), digits left over;  nil on a contradiction
+--   S.count(limit, cap, outs) -> solutions (up to limit), finished (false after cap guesses);
+--   outs (optional) collects the solutions, by cell index
+local function newSolver(n, white, runs)
     local M = n + 1
-    local order = {}
-    for i = 1, M * M do if white[i] == 1 then order[#order + 1] = i end end
-    for _, r in ipairs(runs) do r.used, r.cur, r.left = {}, 0, #r.cells end
-    local count, nodes, aborted = 0, 0, false
-    local cur = {}
-    local function okRun(r, d)
-        if r.used[d] then return false end
-        local rem = r.sum - r.cur - d
-        local k = r.left - 1
-        if k == 0 then return rem == 0 end
-        return rem >= k * (k + 1) / 2 and rem <= 9 * k - k * (k - 1) / 2
+    local order, pos = {}, {}
+    for i = 1, M * M do if white[i] == 1 then order[#order + 1] = i; pos[i] = #order end end
+    local nc = #order
+    local R, cellRuns = {}, {}
+    for k = 1, nc do cellRuns[k] = {} end
+    for ri, r in ipairs(runs) do
+        local ps = {}
+        for j, ci in ipairs(r.cells) do ps[j] = pos[ci] end
+        R[ri] = { ps = ps, run = r, combos = NOCOMBO }
+        for _, p in ipairs(ps) do local cr = cellRuns[p]; cr[#cr + 1] = ri end
     end
-    local function rec(pos)
-        if aborted or count >= limit then return end
-        if pos > #order then
-            count = count + 1
-            if outs then
-                local sl = {}
-                for _, ci in ipairs(order) do sl[ci] = cur[ci] end
-                outs[#outs + 1] = sl
-            end
-            return
+    local nr = #R
+    local queue, inq = {}, {}
+    local qh, qt = 1, 0
+    local function push(ri) if not inq[ri] then inq[ri] = true; qt = qt + 1; queue[qt] = ri end end
+    local function changedCell(p) local cr = cellRuns[p]; for k = 1, #cr do push(cr[k]) end end
+    -- tighten one run; false on a contradiction
+    local function runProp(cand, r)
+        local ps = r.ps
+        local A, singles, any = 0, 0, 0
+        for j = 1, #ps do
+            local c = cand[ps[j]]
+            any = bor(any, c)
+            if POP[c] == 1 then A = bor(A, c); singles = singles + 1 end
         end
-        nodes = nodes + 1
-        if nodes > cap then aborted = true return end
-        local i = order[pos]
-        local h, v = cellH[i], cellV[i]
-        for d = 1, 9 do
-            if okRun(h, d) and okRun(v, d) then
-                h.used[d], v.used[d] = true, true
-                cur[i] = d
-                h.cur, v.cur = h.cur + d, v.cur + d
-                h.left, v.left = h.left - 1, v.left - 1
-                rec(pos + 1)
-                h.used[d], v.used[d] = nil, nil
-                h.cur, v.cur = h.cur - d, v.cur - d
-                h.left, v.left = h.left + 1, v.left + 1
-                if aborted or count >= limit then break end
+        if POP[A] ~= singles then return false end -- the same digit placed twice
+        local U, Req = 0, 511
+        local cs = r.combos
+        for k = 1, #cs do
+            local C = cs[k]
+            if band(C, A) == A and band(any, C) == C then
+                local ok = true
+                for j = 1, #ps do if band(cand[ps[j]], C) == 0 then ok = false; break end end
+                if ok then U = bor(U, C); Req = band(Req, C) end
             end
         end
+        if U == 0 then return false end
+        local keep = band(U, bnot(A))
+        for j = 1, #ps do
+            local p = ps[j]
+            local c = cand[p]
+            if POP[c] > 1 then
+                local c2 = band(c, keep)
+                if c2 == 0 then return false end
+                if c2 ~= c then cand[p] = c2; changedCell(p) end
+            end
+        end
+        -- a needed digit with only one place to go
+        local need = band(Req, bnot(A))
+        while need ~= 0 do
+            local d = band(need, -need)
+            need = band(need, bnot(d))
+            local where, cnt = nil, 0
+            for j = 1, #ps do if band(cand[ps[j]], d) ~= 0 then where = ps[j]; cnt = cnt + 1 end end
+            if cnt == 0 then return false end
+            if cnt == 1 and cand[where] ~= d then cand[where] = d; changedCell(where) end
+        end
+        return true
     end
-    rec(1)
-    for _, r in ipairs(runs) do r.used, r.cur, r.left = nil, nil, nil end
-    return count, not aborted
+    local function propagate(cand)
+        local ok = true
+        while qh <= qt do
+            local ri = queue[qh]; qh = qh + 1
+            inq[ri] = nil
+            if ok and not runProp(cand, R[ri]) then ok = false end
+        end
+        qh, qt = 1, 0
+        return ok
+    end
+    local function start()
+        for ri = 1, nr do
+            local r = R[ri]
+            r.combos = (COMBOS[#r.ps] or NOCOMBO)[r.run.sum] or NOCOMBO
+            push(ri)
+        end
+        local cand = {}
+        for p = 1, nc do cand[p] = 511 end
+        return cand
+    end
+    local S = {}
+    function S.logic()
+        local cand = start()
+        if not propagate(cand) then return nil end
+        local open, left = {}, 0
+        for p = 1, nc do
+            local c = POP[cand[p]]
+            if c > 1 then open[#open + 1] = order[p]; left = left + c - 1 end
+        end
+        return open, left
+    end
+    function S.count(limit, cap, outs)
+        local count, nodes, aborted = 0, 0, false
+        local function rec(cand)
+            if not propagate(cand) then return end
+            local best, bp = 10, nil
+            for p = 1, nc do
+                local c = POP[cand[p]]
+                if c > 1 and c < best then best, bp = c, p; if c == 2 then break end end
+            end
+            if not bp then
+                count = count + 1
+                if outs then
+                    local sl = {}
+                    for p = 1, nc do sl[order[p]] = LOW[cand[p]] end
+                    outs[#outs + 1] = sl
+                end
+                return
+            end
+            nodes = nodes + 1
+            if nodes > cap then aborted = true return end
+            local m = cand[bp]
+            while m ~= 0 and not aborted and count < limit do
+                local d = band(m, -m)
+                m = band(m, bnot(d))
+                local c2 = {}
+                for p = 1, nc do c2[p] = cand[p] end
+                c2[bp] = d
+                changedCell(bp)
+                rec(c2)
+            end
+        end
+        rec(start())
+        return count, not aborted
+    end
+    return S
 end
 
--- generate a puzzle: returns { n, white, sol, unique }.  Tries to reach a unique solution by blackening a cell
--- where an alternative solution differs; gives up after `budget` seconds and returns a valid (maybe non-unique) fill.
+-- count solutions of the clue puzzle (up to `limit`; gives up after `cap` guesses -> count, false)
+local function countSolutions(n, white, runs, cellH, cellV, limit, cap, outs)
+    return newSolver(n, white, runs).count(limit, cap, outs)
+end
+
+-- Generate a puzzle: returns { n, white, sol, unique }. Lays out black cells (runs of at most 6),
+-- fills digits, then changes one digit at a time in cells that logic can't settle yet, keeping a
+-- change when it leaves no more open digits than before (and now and then anyway, to get unstuck),
+-- until logic alone solves the whole grid. Such a puzzle has exactly one solution and never needs a
+-- guess. When the climb stalls, an open cell is blacked out (up to BLACKEN times), then the layout
+-- is dropped for a new one. After `budget` seconds it settles for the closest fill so far
+-- (unique = false); that has not happened in testing (old generator: 1.2 s, rarely unique).
+local BLACKEN = 3
+local MAXRUN, STEPS, PWORSE = 6, 400, 0.02
 local function generatePuzzle(n, budget)
     local t0 = os.clock()
-    local fallback
-    while true do
-        local white = genLayout(n)
+    local fallback, fbLeft = nil, math.huge
+    for _ = 1, 10000 do
+        local white = genLayout(n, MAXRUN)
+        local runs, cellH, cellV, sol
         if white then
-            for _ = 1, 40 do
-                local runs, cellH, cellV = buildRuns(n, white)
-                local sol = fillDigits(n, white, runs, cellH, cellV)
-                if not sol then break end
-                local outs = {}
-                local cnt, done = countSolutions(n, white, runs, cellH, cellV, 2, 30000, outs)
-                if cnt == 1 and done then return { n = n, white = white, sol = sol, unique = true } end
-                if not fallback or (os.clock() - t0 < budget * 0.5 and math.random() < 0.3) then
-                    local copy = {}
-                    for i = 1, #white do copy[i] = white[i] end
-                    fallback = { n = n, white = copy, sol = sol, unique = false }
+            runs, cellH, cellV = buildRuns(n, white)
+            sol = fillDigits(n, white, runs, cellH, cellV)
+        end
+        local blackened = 0
+        while sol do
+            local S = newSolver(n, white, runs)
+            local open, left = S.logic()
+            for _ = 1, STEPS do
+                if #open == 0 then return { n = n, white = white, sol = sol, unique = true } end
+                local c = open[math.random(#open)]
+                local h, v = cellH[c], cellV[c]
+                local used = {}
+                for _, ci in ipairs(h.cells) do used[sol[ci]] = true end
+                for _, ci in ipairs(v.cells) do used[sol[ci]] = true end
+                local digs = {}
+                for d = 1, 9 do if not used[d] then digs[#digs + 1] = d end end
+                if #digs > 0 then
+                    local old, new = sol[c], digs[math.random(#digs)]
+                    sol[c] = new
+                    h.sum, v.sum = h.sum + new - old, v.sum + new - old
+                    local o2, l2 = S.logic()
+                    if o2 and (l2 <= left or math.random() < PWORSE) then
+                        open, left = o2, l2
+                    else
+                        sol[c] = old
+                        h.sum, v.sum = h.sum - new + old, v.sum - new + old
+                    end
                 end
-                if os.clock() - t0 > budget then return fallback end
-                -- pick a cell where an alternative solution differs and make it black
-                local alt = outs[1]
-                local diff = {}
-                if alt then for i = 1, #white do if white[i] == 1 and alt[i] and alt[i] ~= sol[i] then diff[#diff + 1] = i end end end
-                if #diff == 0 then
-                    local ws = {}
-                    for i = 1, #white do if white[i] == 1 then ws[#ws + 1] = i end end
-                    diff = ws
-                end
-                white[diff[math.random(#diff)]] = 0
-                if repairLayout(n, white) < math.floor(n * n * 0.45) then break end
+            end
+            if left < fbLeft then
+                local wc, sc = {}, {}
+                for i = 1, #white do wc[i], sc[i] = white[i], sol[i] end
+                fallback, fbLeft = { n = n, white = wc, sol = sc, unique = false }, left
+            end
+            -- stuck: black out one of the open cells (the digits left stay a valid fill) and go on
+            -- climbing, a few times, while the grid stays big enough; else take a new layout
+            blackened = blackened + 1
+            if blackened > BLACKEN or #open == 0 then break end
+            white[open[math.random(#open)]] = 0
+            if repairLayout(n, white) < math.floor(n * n * 0.5) then break end
+            for i = 1, #white do if white[i] == 0 then sol[i] = 0 end end
+            runs, cellH, cellV = buildRuns(n, white)
+            for _, r in ipairs(runs) do
+                local t = 0
+                for _, ci in ipairs(r.cells) do t = t + sol[ci] end
+                r.sum = t
             end
         end
         if fallback and os.clock() - t0 > budget then return fallback end
         if os.clock() - t0 > budget * 5 then return fallback end -- never spin forever (the caller says "try New")
     end
+    return fallback
 end
+-- ENGINE END
 -- ===== end logic =====
 -- ===== Kakuro UI =====
 local GRAY_9, GRAY_B, GRAY_D = Blitbuffer.COLOR_GRAY_9, Blitbuffer.COLOR_GRAY_B, Blitbuffer.COLOR_GRAY_D

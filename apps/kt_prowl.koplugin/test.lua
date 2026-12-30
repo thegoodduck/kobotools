@@ -142,7 +142,155 @@ for _ in pairs(seen) do nd = nd + 1 end
 check(nd >= 58, "dailies differ from day to day (" .. nd .. " of 60)")
 check(P.daily("2026-12-29").cells == P.daily("2026-12-29").cells, "same date, same heist")
 
--- bots over thousands of generated heists: no errors, sane win rates
+
+-- ---------------------------------------------------------------- speed-ups keep every answer
+-- The solver and the greedy thief as they were before round 32 (copied unchanged; they use the
+-- plain P.unsafe / P.danger / P.distances), to compare with the faster ones.
+local function oldSolve(lv, pos, t, mask, noguards)
+    pos, t, mask = pos or lv.start, t or 0, mask or 0
+    local per = noguards and 1 or lv.period
+    local NM = 2 ^ #lv.gems
+    local full = NM - 1
+    -- neighbours (index 1 = stay) of every walkable square
+    local nb = lv.oldnb
+    if not nb then
+        nb = {}
+        for c = 1, P.N do
+            if P.walkable(lv, c) then
+                local t1 = { c }
+                for d = 1, 4 do local b = P.step(c, d); t1[d + 1] = P.walkable(lv, b) and b or false end
+                nb[c] = t1
+            end
+        end
+        lv.oldnb = nb
+    end
+    local gemOf = {}
+    for k, gi in ipairs(lv.gems) do gemOf[gi] = 2 ^ (k - 1) end
+    local function addGem(m, c)
+        local g = gemOf[c]
+        if g and math.floor(m / g) % 2 == 0 then return m + g end
+        return m
+    end
+    local exit = lv.exit
+    mask = addGem(mask, pos)
+    if pos == exit and mask == full then return {} end
+    local uns = {}
+    for k = 0, per - 1 do uns[k] = not noguards and P.unsafe(lv, k) or {} end
+    local start = ((pos - 1) * NM + mask) * per + t % per
+    local prev, pdir = { [start] = false }, {}
+    local qc, qm, qk = { pos }, { mask }, { t % per }
+    local head, tail = 1, 1
+    while head <= tail do
+        local c, m, k = qc[head], qm[head], qk[head]
+        head = head + 1
+        local cur = ((c - 1) * NM + m) * per + k
+        local un = uns[k]
+        local nk = (k + 1) % per
+        local nbc = nb[c]
+        for d = 0, 4 do
+            local b = nbc[d + 1]
+            if b and not un[b] then
+                local nm = gemOf[b] and addGem(m, b) or m
+                local nid = ((b - 1) * NM + nm) * per + nk
+                if prev[nid] == nil then
+                    prev[nid], pdir[nid] = cur, d
+                    if b == exit and nm == full then
+                        local out, x = {}, nid
+                        while prev[x] do table.insert(out, 1, pdir[x]); x = prev[x] end
+                        return out
+                    end
+                    tail = tail + 1
+                    qc[tail], qm[tail], qk[tail] = b, nm, nk
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function oldGreedy(lv, limit, pick)
+    local s = P.newGame(lv)
+    local target, field
+    for _ = 1, limit or 120 do
+        if s.state ~= "play" then break end
+        if not target or target == s.pos or (P.cell(lv, target) == "E" and P.gemsLeft(lv, s) > 0) then
+            target = nil
+            local best
+            for k, gi in ipairs(lv.gems) do
+                if not P.hasGem(lv, s, k) then
+                    local dd = P.distances(lv, gi)
+                    if dd[s.pos] and (not best or dd[s.pos] < best) then best, target, field = dd[s.pos], gi, dd end
+                end
+            end
+            if not target then target = lv.exit; field = P.distances(lv, lv.exit) end
+        end
+        local here = field[s.pos] or 99
+        local opts = {}
+        for d = 0, 4 do
+            local b = d == 0 and s.pos or P.step(s.pos, d)
+            if P.walkable(lv, b) and not P.danger(lv, b, s.t) then opts[#opts + 1] = { d = d, v = (field[b] or 99) - here } end
+        end
+        local choice
+        if #opts == 0 then
+            for d = 1, 4 do local b = P.step(s.pos, d); if P.walkable(lv, b) and (field[b] or 99) < here then choice = d end end
+            choice = choice or 0
+        else
+            table.sort(opts, function(a, b) if a.v ~= b.v then return a.v < b.v end return a.d < b.d end)
+            choice = opts[1].d
+            if pick and opts[1].v >= 0 then choice = opts[pick(#opts)].d end
+        end
+        P.move(lv, s, choice)
+    end
+    return s
+end
+
+-- the same heists as before the speed-ups: a fingerprint of the campaign and 300 generated
+-- heists (layout, start, door, par and the solver's moves), taken from the old code
+local fp = 5381
+local function fpAdd(s) for i = 1, #s do fp = (fp * 33 + s:byte(i)) % 2147483647 end end
+for n = 1, P.HEISTS do local lv = P.heist(n); fpAdd(lv.cells .. lv.start .. lv.exit .. lv.par .. table.concat(lv.solution)) end
+-- (the 300 heists are the first 300 of the bot games below; the check is made there)
+-- solver and greedy thief against the old ones, from the start and from the middle of heists,
+-- and the all-times unsafe table against P.danger
+local same, mids = 0, 0
+for k = 1, 150 do
+    local lv = P.generate(k * 7777 + 3, (k - 1) % 24 + 1)
+    local a, b = P.solve(lv), oldSolve(lv)
+    check(table.concat(a, ",") == table.concat(b, ","), "solver matches the old one (seed " .. k .. ")")
+    local fa, fb = P.solve(lv, nil, nil, nil, true), oldSolve(lv, nil, nil, nil, true)
+    check(#fa == #fb, "guard-free solver matches (seed " .. k .. ")")
+    -- part way in, some moves along the solution, then a random wait or two
+    local g = P.newGame(lv)
+    for j = 1, math.min(#a - 1, k % 9 + 2) do P.move(lv, g, a[j]) end
+    for _ = 1, k % 3 do P.move(lv, g, 0) end
+    if g.state == "play" then
+        mids = mids + 1
+        local x, y = P.solve(lv, g.pos, g.t, g.mask), oldSolve(lv, g.pos, g.t, g.mask)
+        check((x and table.concat(x, ",")) == (y and table.concat(y, ",")), "hint from the middle matches (seed " .. k .. ")")
+    end
+    local n1, n2 = P.greedy(lv), oldGreedy(lv)
+    check(n1.state == n2.state and n1.pos == n2.pos and n1.t == n2.t and n1.moves == n2.moves and n1.mask == n2.mask,
+        "greedy thief ends the same (seed " .. k .. ")")
+    local s1, s2 = P.greedy(lv, 37), oldGreedy(lv, 37)
+    check(s1.pos == s2.pos and s1.moves == s2.moves and s1.state == s2.state, "greedy thief with a 37-move limit (seed " .. k .. ")")
+    local U = P.unsafeAll(lv)
+    for t = 0, lv.period - 1 do
+        for c = 1, P.N do
+            if P.walkable(lv, c) then
+                check((U[t * 64 + c] == true) == (P.danger(lv, c, t) ~= nil), "unsafe table (seed " .. k .. ", t " .. t .. ", square " .. c .. ")")
+            end
+        end
+    end
+    same = same + 1
+end
+print(string.format("faster solver and greedy thief checked against the old ones on %d heists (%d from the middle)", same, mids))
+-- a heist with no way to the door: the quick look says no, like the full search
+local blocked = made({ "...E...", "#######", ".......", ".......", ".......", ".......", ".......", ".......", "......." }, {}, {}, I(1, 9))
+check(P.solve(blocked) == nil and oldSolve(blocked) == nil, "walled-off door: no answer")
+local capped = P.heist(5)
+check(P.solve(capped, nil, nil, nil, nil, capped.par) ~= nil and P.solve(capped, nil, nil, nil, nil, capped.par - 1) == nil, "a length limit just under par gives no answer")
+
+-- bots over 1200 generated heists (was 2000 before the checks above): no errors, sane win rates
 local function randomBot(lv, r)
     local g = P.newGame(lv)
     for _ = 1, 200 do
@@ -156,14 +304,21 @@ end
 local function carefulBot(lv, r)
     return P.greedy(lv, 150, function(n) r.v = r.v * 48271 % 2147483647; return math.floor(r.v / 65536) % n + 1 end)
 end
-local GAMES = 2000
+local GAMES = 1200
 local rw, rc, cw, cc, sw, total, gw = 0, 0, 0, 0, 0, 0, 0
 local byband = { 0, 0, 0 }
 local r = { v = 99 }
+local genT, genW, genK = 0, 0, 0
 local t0 = os.clock()
 for k = 1, GAMES do
     local n = (k - 1) % P.HEISTS + 1
+    local tg = os.clock()
     local lv = P.generate(k * 2654435 + 17, n)
+    tg = os.clock() - tg
+    genT = genT + tg
+    if tg > genW then genW, genK = tg, k end
+    if k <= 300 then fpAdd(lv.cells .. lv.start .. lv.exit .. lv.par .. table.concat(lv.solution)) end
+    if k == 300 then check(fp == 675597575, "campaign and 300 heists are the ones the old generator made (" .. fp .. ")") end
     total = total + lv.par
     if replay(lv) then sw = sw + 1 end
     check(select(2, lv.cells:gsub("E", "")) == 1 and lv.cells:sub(lv.exit, lv.exit) == "E", "one door (seed " .. k .. ")")
@@ -181,6 +336,7 @@ for k = 1, GAMES do
 end
 print(string.format("%d heists (x3 bots) in %.1fs, average par %.1f. Solver won %d; random bot won %d (caught %d); greedy bot won %d; careful bot won %d (caught %d)",
     GAMES, os.clock() - t0, total / GAMES, sw, rw, rc, gw, cw, cc))
+print(string.format("generation: %d heists, average %.1f ms, worst %.1f ms (seed %d)", GAMES, genT / GAMES * 1000, genW * 1000, genK))
 print(string.format("careful bot win rate by heist: 1-8 %d%%, 9-16 %d%%, 17-24 %d%%", math.floor(byband[1] * 300 / GAMES), math.floor(byband[2] * 300 / GAMES), math.floor(byband[3] * 300 / GAMES)))
 check(sw == GAMES, "the solver clears every heist")
 check(rw < GAMES * 0.05, "random wandering rarely wins")
