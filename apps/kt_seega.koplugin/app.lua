@@ -1,6 +1,7 @@
 -- Seega: the Egyptian game. Place your pieces two at a time, then step and sandwich enemy pieces
 return function(on_close)
     local K = require("ktkit")
+    -- ENGINE START
     local D = require("ktduel")
     local N = 5
     local MID = 3
@@ -100,6 +101,8 @@ return function(on_close)
         end
         return v
     end
+    local function newState() return { b = D.grid(N, N, 0), turn = 1, ply = 0, n = { 12, 12 }, placing = true, placed = 0, quiet = 0 } end
+    -- ENGINE END
     local function geom(w, h)
         local cell = math.floor(math.min(w - 40, h - 40) / N)
         return cell, math.floor((w - cell * N) / 2), math.floor((h - cell * N) / 2)
@@ -110,9 +113,7 @@ return function(on_close)
         names = { "Black", "White" }, ai = "ab", ai_time = { 0.3, 1, 2.5 }, ai_depth = { 1, 30, 30 }, noise = 40, pass = pass,
         order = function(s, m) return m.cap and #m.cap * 10 or 0 end,
         rules = "A 5×5 board, twelve pieces each.\n\nPlacing: taking turns, each player puts two pieces at a time on any empty square except the middle one, until the board is full except the middle.\n\nMoving: the player who didn't place last moves first. On your turn, step one piece one square up, down, left or right onto an empty square.\n\nCapturing: if your move traps an enemy piece between the piece you moved and another of yours, in a straight line, the enemy piece is taken. One move can take pieces in several directions. A piece on the middle square can't be taken, and moving in between two enemy pieces is safe.\n\nIf you can't move, you pass. Take every enemy piece to win; if neither side can move, or 50 moves go by with no capture, the side with more pieces wins.\n\nTap an empty square to place; when moving, tap your piece, then where it goes.",
-        new = function()
-            return { b = D.grid(N, N, 0), turn = 1, ply = 0, n = { 12, 12 }, placing = true, placed = 0, quiet = 0 }
-        end,
+        new = newState,
         moves = moves, play = play, over = over, eval = eval,
         status = function(s)
             if s.placing then return string.format("placing: piece %d of 2 · %d of 24 down", s.placed % 2 + 1, s.placed) end
