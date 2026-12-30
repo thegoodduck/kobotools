@@ -33,7 +33,7 @@ return function(on_close)
     local function idx(r, c) return (r - 1) * N + c end
     local function newPuzzle(after)
         N, L = CFG[level][1], CFG[level][2]
-        K.work("Making a puzzle…", function() return E.generate(N, L) end, function(p)
+        K.busy("Making a puzzle…", function() return E.generate(N, L) end, function(p)
             P = p
             sol, cur, given = {}, {}, {}
             for r = 1, N do for c = 1, N do sol[idx(r, c)] = p.sol[r][c]; cur[idx(r, c)] = 0 end end

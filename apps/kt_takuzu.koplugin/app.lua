@@ -126,7 +126,7 @@ return function(on_close)
         g[r][c] = (g[r][c] + 1) % 3
         status(); G.redraw(full() and valid(g, N))
     end
-    local function newGame() K.work("Generating puzzle…", function() setup() end, function() status(); G.redraw(true) end) end
+    local function newGame() K.busy("Generating puzzle…", function() setup() end, function() status(); G.redraw(true) end) end
     setup()
     local U = K.undo(function() return { g } end)
     G = K.game{ keep = { app = "takuzu",

@@ -31,7 +31,7 @@ return function(on_close)
     end
     local function newPuzzle(after)
         N = SIZES[level]
-        K.work("Making a " .. N .. "×" .. N .. " puzzle…", function()
+        K.busy("Making a " .. N .. "×" .. N .. " puzzle…", function()
             local p
             for _ = 1, 20 do p = E.generate(N) if p then break end end
             return p

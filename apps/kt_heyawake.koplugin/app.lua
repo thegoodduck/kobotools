@@ -34,7 +34,7 @@ return function(on_close)
     end
     local function newPuzzle(after)
         N = SIZES[level]
-        K.work("Making a " .. N .. "×" .. N .. " puzzle…", function() return E.generate(N, DROP[level]) end, function(rm, rects, cl, s)
+        K.busy("Making a " .. N .. "×" .. N .. " puzzle…", function() return E.generate(N, DROP[level]) end, function(rm, rects, cl, s)
             if not rm then return K.info("Couldn't make a puzzle, try again.") end
             room, nrooms, clue, sol = rm, #rects, cl, s
             cur, undo, done, showErr = {}, {}, false, false

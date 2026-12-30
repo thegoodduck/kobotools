@@ -48,7 +48,7 @@ return function(on_close)
         end)
     end
     pad = K.drawpad(W, H, K.WHITE, {})
-    local function redo() K.work("Growing " .. SYS[cur].name .. "…", draw, function() G.set(SYS[cur].name .. "  (" .. SYS[cur].iter .. " iterations)"); G.redraw(true) end) end
+    local function redo() K.busy("Growing " .. SYS[cur].name .. "…", draw, function() G.set(SYS[cur].name .. "  (" .. SYS[cur].iter .. " iterations)"); G.redraw(true) end) end
     G = K.game{ title = "Fractal Plants", color = K.C.green, board_widget = pad, on_close = on_close, rows = {
         { { text = "◀", callback = function() cur = (cur - 2) % #SYS + 1; redo() end }, { text = "▶", callback = function() cur = cur % #SYS + 1; redo() end },
           { text = "Detail −", callback = function() SYS[cur].iter = math.max(1, SYS[cur].iter - 1); redo() end }, { text = "Detail +", callback = function() SYS[cur].iter = math.min(SYS[cur].iter + 1, cur == 4 and 14 or 7); redo() end } },

@@ -45,7 +45,7 @@ return function(on_close)
     end
     local function newPuzzle(after)
         N = SIZES[level]
-        K.work("Laying out a " .. N .. "×" .. N .. " track…", function() return E.generate(N) end, function(p)
+        K.busy("Laying out a " .. N .. "×" .. N .. " track…", function() return E.generate(N) end, function(p)
             P = p
             P.h, P.v = full(p.h), full(p.v)
             uh, uv, cross = full(), full(), {}

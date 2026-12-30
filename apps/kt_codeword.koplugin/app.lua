@@ -29,7 +29,7 @@ return function(on_close)
     end
     local function newPuzzle(after)
         N = SIZES[level]
-        K.work("Making a " .. N .. "×" .. N .. " codeword…", function()
+        K.busy("Making a " .. N .. "×" .. N .. " codeword…", function()
             local W = K.words()
             local pool = {}
             for _, w in ipairs(W.list) do if K.niceWord(w) then pool[#pool + 1] = w end end
