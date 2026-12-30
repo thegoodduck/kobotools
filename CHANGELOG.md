@@ -373,3 +373,34 @@ Viktor said merge: rounds 1–12 went to master (merge commit 423e5fb). Work goe
 
 ## Merged to master (Dec 29, 7:37 PM Toronto)
 - Rounds 13–30 merged into master on Viktor's word (merge commit 1a1c208, no conflicts). The Updates app now gets them from master.
+
+## Round 31 — five helpers at once (Dec 29–30)
+Five helpers worked in parallel on separate parts; their branches were merged into claude/ultimate-os.
+
+- **Launcher (kt-home)**: press and hold an app for a menu (Open, Pin to Home / Unpin, Hide / Unhide,
+  Cancel) with its icon, category, times opened and full description. Hidden apps leave All, tabs,
+  search, Home and "Try something new"; Settings has a Hidden apps list to bring them back.
+  New Compact layout: 30 apps a page (3 × 10), so 804 apps fit on 27 pages instead of 67.
+  Home draws its star and bolt shapes faster (about half the instructions, pixel-identical).
+  Note: press and hold no longer pins straight away; Pin is in the menu.
+  Tests: 19,940 checks plus a 40,000-step fuzz (60,884 checks), 0 failed; ARM build + qemu selftest ok.
+- **Prowl** (new game): a turn-based stealth puzzle. Slip past lantern-carrying guards, take every gem,
+  reach the door. 24 heists that unlock in order plus a daily heist, stars against a solver-computed par,
+  Undo, Hint and How to play. Tests: 11,094 checks; a solver wins all 2,000 generated heists at par.
+- **Rules bugs fixed in classic games** (found by new rules tests for 19 games):
+  - Spider: a King-to-Ace run cleared even with a face-down King under it; now all 13 cards must be face up.
+  - Go 9×9: snapback was wrongly refused as ko; a pass now lifts the ko ban; pass + computer pass ends the game.
+  - Backgammon: you must now play both dice when you can, or the larger one if only one fits.
+  - Yahtzee: extra Yahtzees now earn the 100-point bonus, with the official Joker rule.
+  - Peg Solitaire: the European board could never be won from its old start; it now starts with (2,4) empty.
+  - Nonogram: 5 puzzles had more than one solution; all 30 now have exactly one.
+  - No bugs in Connect 4 (perft 1–9 matches), 2048, Klondike, FreeCell (Microsoft deals #1, #617 match),
+    Gomoku, Mastermind, Slide Puzzle, Lights Out, Mancala, Nim, Tic-Tac-Toe, Hex, Dots and Boxes.
+- **System Monitor**: History page (CPU, memory, Wi-Fi for the last hour; battery for 6 hours, kept between
+  runs), processes sortable by CPU or memory with a details view, battery drain rate and time left, CPU MHz,
+  battery wear when reported, and fewer full-screen flashes (one every 2 minutes). Tests: 83 checks (was 29).
+- **Damaged saves**: 18 apps (Battleship, Checkers, Memory, Timer, Units, Word Search, Checklists, Budget,
+  Pyramid, Golf, TriPeaks, Resistor, Takuzu, Futoshiki, Cruel, Spite and Malice, Dice Climb, Kakuro) no longer
+  fail to open on a damaged saved file; Checklists and Budget keep every readable entry. Kakuro's generator
+  can no longer loop forever. About 45 more apps still fail on deliberately damaged saves (listed in the notes).
+- Nothing in this round was tested on a real Kobo.
