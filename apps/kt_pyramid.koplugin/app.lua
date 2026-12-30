@@ -437,13 +437,19 @@ local __kt_app = function(on_close)
         if s.kind == "w" then return wasteTop() end
         return g.pyr[s.idx]
     end
+    -- cards still in the pyramid (read from it: waste cards paired away are not pyramid cards)
+    local function pyrLeft()
+        local n = 0
+        for i = 1, 28 do if g.pyr[i] ~= 0 then n = n + 1 end end
+        return n
+    end
     local function removeCard(s)
         if s.kind == "w" then
             g.waste[#g.waste] = nil
         else
             g.pyr[s.idx] = 0
         end
-        g.removed = g.removed + 1
+        g.removed = 28 - pyrLeft()
     end
     -- all exposed cards as selection descriptors
     local function exposed()
@@ -479,7 +485,7 @@ local __kt_app = function(on_close)
         if g.over then return string.format("Pyramid cleared! %d moves", g.moves) end
         if deadlocked() then return "No moves left - Undo or New" end
         local st = S:stat("all")
-        return string.format("Left %d  Stock %d  Redeals %d  Won %d/%d", 28 - g.removed, #g.stock, g.recycles, st.won, st.played)
+        return string.format("Left %d  Stock %d  Redeals %d  Won %d/%d", pyrLeft(), #g.stock, g.recycles, st.won, st.played)
     end
     local function refresh(full)
         status.set(statusText())
@@ -487,7 +493,7 @@ local __kt_app = function(on_close)
     end
     local function afterMove()
         sel = nil
-        if g.removed == 28 and not g.over then
+        if pyrLeft() == 0 and not g.over then
             g.over = true
             local st = S:stat("all")
             st.played, st.won = st.played + 1, st.won + 1

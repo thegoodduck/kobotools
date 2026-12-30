@@ -64,6 +64,8 @@ return function(on_close)
         local off = math.floor((fw - cw - 12) / 2)
         return fw, cw, ch, off
     end
+    -- a fan longer than three closes up so it stays inside its own slot (it ran over the next fan)
+    local function fanOff(n, fw, cw, off) if n <= 3 then return off end return math.max(10, math.floor((fw - cw - 12) / (n - 1))) end
     local function fanXY(i, w)
         local fw, _, ch = geom(w)
         local col, row = (i - 1) % 4, math.floor((i - 1) / 4)
@@ -88,6 +90,7 @@ return function(on_close)
             local fx, fy = fanXY(i, w)
             local n = #fans[i]
             if n == 0 then K.rbox(bb, x + fx, y + fy, cw, ch, false, K.rgb(0x4A, 0x78, 0xA6), 2, 10) end
+            local off = fanOff(n, fw, cw, off)
             for k, c in ipairs(fans[i]) do
                 local top = k == n
                 K.card(bb, x + fx + (k - 1) * off, y + fy, cw, ch, c.r, c.s, true, (sel and sel.fan == i and sel.k == k) or false)
@@ -103,7 +106,8 @@ return function(on_close)
             local fx, fy = fanXY(i, G.bw)
             if tx >= fx - 5 and tx < fx + fw - 5 and ty >= fy - 10 and ty < fy + ch + 20 then
                 local n = #fans[i]
-                local k = math.min(n, math.floor((tx - fx) / math.max(1, off)) + 1)
+                local off = fanOff(n, fw, cw, off)
+                local k = math.max(1, math.min(n, math.floor((tx - fx) / math.max(1, off)) + 1)) -- the margin left of a fan is its first card
                 return i, k
             end
         end

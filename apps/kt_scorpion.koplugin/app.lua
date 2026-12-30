@@ -9,7 +9,7 @@ return function(on_close)
     if type(stats) ~= "table" then stats = {} end
     stats.played = okn(stats.played, 0, 1e9) and stats.played or 0
     stats.won = okn(stats.won, 0, 1e9) and stats.won or 0
-    local cols, reserve, sel, G
+    local cols, reserve, sel, counted, G
     local function setup()
         local d = {}
         for s = 1, 4 do for r = 1, 13 do d[#d + 1] = { r = r, s = s } end end
@@ -19,7 +19,7 @@ return function(on_close)
         for i = 1, 7 do cols[i] = {} for j = 1, 7 do local c = d[k]; k = k + 1; c.up = not (i <= 4 and j <= 3); cols[i][j] = c end end
         reserve = { d[50], d[51], d[52] }
         for _, c in ipairs(reserve) do c.up = true end
-        sel = nil
+        sel, counted = nil, false
         stats.played = stats.played + 1; st:saveSetting("stats", stats); st:flush()
     end
     local function won()
@@ -71,7 +71,11 @@ return function(on_close)
                 flip()
             end
             sel = nil
-            if won() then stats.won = stats.won + 1; st:saveSetting("stats", stats); st:flush(); G.set("You won Scorpion!") end
+            if won() then
+                -- a deal is counted as won once, however often the finished board is tapped
+                if not counted then counted = true; stats.won = stats.won + 1; st:saveSetting("stats", stats); st:flush() end
+                G.set("You won Scorpion!")
+            end
             G.redraw(won()); return
         end
         if hit and cols[i][hit].up then sel = { i, hit } else sel = nil end

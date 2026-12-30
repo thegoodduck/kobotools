@@ -4,6 +4,9 @@ return function(on_close)
     K.seed()
     local st = K.settings("cruel")
     local stats = st:readSetting("stats", { games = 0, wins = 0 })
+    -- damaged counts read as 0; readable ones are kept
+    if type(stats) ~= "table" then stats = {} end
+    for _, k in ipairs{ "games", "wins" } do if type(stats[k]) ~= "number" or stats[k] < 0 then stats[k] = 0 end end
     local NP = 12
     local piles, found, sel, hist, moves, redeals, over, G
 
