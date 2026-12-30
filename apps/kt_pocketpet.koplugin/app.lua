@@ -12,7 +12,7 @@ return function(on_close)
         local now = os.time()
         if not KINDS[p.kind] then p.kind = 1 end
         if type(p.name) ~= "string" then p.name = KINDS[p.kind][1] end
-        for _, k in ipairs{ "born", "t" } do if type(p[k]) ~= "number" or p[k] ~= p[k] or p[k] > now then p[k] = now end end
+        for _, k in ipairs{ "born", "t" } do if type(p[k]) ~= "number" or p[k] ~= p[k] or math.abs(p[k]) == math.huge then p[k] = now end end
         for _, k in ipairs{ "food", "fun", "clean", "energy" } do
             if type(p[k]) ~= "number" or p[k] ~= p[k] then p[k] = 80 else p[k] = math.min(100, math.max(0, p[k])) end
         end
