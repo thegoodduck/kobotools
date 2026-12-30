@@ -4,6 +4,7 @@ return function(on_close)
     K.seed()
     local st = K.settings("accordion")
     local best = st:readSetting("best", 52)
+    if type(best) ~= "number" or best < 1 or best > 52 then best = 52 end -- a damaged record reads as none
     local piles, sel, G
     local function setup()
         local d = {}
@@ -46,7 +47,14 @@ return function(on_close)
     local U = K.undo(function() return { piles = piles } end, 300, function(t) piles, sel = t.piles, nil end)
     G = K.game{ keep = { app = "accordion",
         get = function() if #piles <= 1 then return nil end return { piles = piles } end,
-        set = function(t) if type(t.piles) ~= "table" or #t.piles < 2 then return false end piles, sel = t.piles, nil end },
+        set = function(t)
+            -- a damaged saved deal (not 2..52 real cards) is dropped for a new one
+            if type(t.piles) ~= "table" or #t.piles < 2 or #t.piles > 52 then return false end
+            for _, c in ipairs(t.piles) do
+                if type(c) ~= "table" or type(c.r) ~= "number" or type(c.s) ~= "number" or not K.SUITS[c.s] or c.r % 1 ~= 0 or c.r < 1 or c.r > 13 then return false end
+            end
+            piles, sel = t.piles, nil
+        end },
         title = "Accordion", color = K.C.felt, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "New deal", callback = function() U.reset(); setup(); status(); G.redraw(true) end },
           { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },

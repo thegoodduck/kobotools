@@ -238,11 +238,59 @@ return function(on_close)
         end
         return best
     end
+    local function okState(s)
+        local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+        local function okCards(t, n)
+            if type(t) ~= "table" or (n and #t ~= n) then return false end
+            for _, c in ipairs(t) do if not okn(c, 1, 52) then return false end end
+            return true
+        end
+        if type(s) ~= "table" or type(s.score) ~= "table" or (s.target ~= 121 and s.target ~= 61) then return false end
+        if not okn(s.score[1], 0, s.target) or not okn(s.score[2], 0, s.target) then return false end
+        if not okn(s.dealer, 1, 2) or not okn(s.turn, 1, 2) or not okn(s.count, 0, 31) or not okn(s.starter, 1, 52) then return false end
+        if s.lastP ~= nil and not okn(s.lastP, 1, 2) then return false end
+        if type(s.log) ~= "table" or type(s.go) ~= "table" or type(s.hands) ~= "table" or type(s.peg) ~= "table" then return false end
+        for _, t in ipairs(s.log) do if type(t) ~= "string" then return false end end
+        if not okCards(s.crib) or not okCards(s.pile) or not okCards(s.peg[1]) or not okCards(s.peg[2]) then return false end
+        if s.phase == "discard" then
+            if not okCards(s.hands[1], 6) or not okCards(s.hands[2], 6) then return false end
+        elseif s.phase == "peg" or s.phase == "show" then
+            if not okCards(s.hands[1]) or not okCards(s.hands[2]) or type(s.peg.orig) ~= "table" then return false end
+            if not okCards(s.peg.orig[1], 4) or not okCards(s.peg.orig[2], 4) then return false end
+        else return false end
+        if s.show ~= nil then
+            if type(s.show) ~= "table" then return false end
+            for _, l in ipairs(s.show) do
+                if type(l) ~= "table" or type(l[1]) ~= "string" or not okCards(l[2], 4) or type(l[3]) ~= "number" or type(l[4]) ~= "string" then return false end
+            end
+        end
+        return true
+    end
     local sel = {}
     local function geo(w, h)
         local cw = math.floor(math.min(w / 6.4, h / 5.4))
         local ch = math.floor(cw * 1.4)
         return cw, ch
+    end
+    -- a damaged save must not lock the app: drop a saved game that isn't a real position, reset a bad
+    -- mode or strength and keep the readable score counts (ktduel trusts all of these)
+    do
+        local st = K.settings("cribbage")
+        for _, k in ipairs{ "mode", "level" } do local v = st:readSetting(k) if v ~= nil and v ~= 1 and v ~= 2 and v ~= 3 then st:delSetting(k) end end
+        for _, k in ipairs{ "score_cpu", "score_2p" } do
+            local sc = st:readSetting(k)
+            if sc ~= nil then
+                if type(sc) ~= "table" then sc = {} end
+                for i = 1, 3 do if type(sc[i]) ~= "number" or sc[i] < 0 then sc[i] = 0 end end
+                st:saveSetting(k, sc)
+            end
+        end
+        local sv = st:readSetting("game")
+        if sv ~= nil then
+            local ok, good = pcall(okState, type(sv) == "table" and sv.S)
+            if not (ok and good) then st:delSetting("game") end
+        end
+        pcall(st.flush, st)
     end
     D.run{
         app = "cribbage", title = "Cribbage", color = K.C.felt, on_close = on_close, square = false, single_mode = true, version = 1,

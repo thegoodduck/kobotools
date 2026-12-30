@@ -24,6 +24,40 @@ return function(on_close)
         return 20 + (col - 1) * hw, y, hw - 8, hh
     end
     local COL = { K.rgb(0x2A, 0x5A, 0x8A), K.rgb(0x9A, 0x3A, 0x2A) }
+    local function okState(s)
+        local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+        if type(s) ~= "table" or type(s.h) ~= "table" or type(s.k) ~= "table" or type(s.tuz) ~= "table" then return false end
+        if (s.turn ~= 1 and s.turn ~= 2) or type(s.ply) ~= "number" or (s.last ~= nil and not okn(s.last, 1, 18)) then return false end
+        if s.res ~= nil and (type(s.res) ~= "table" or (s.res.took ~= nil and type(s.res.took) ~= "number")) then return false end
+        local total = 0
+        for i = 1, 18 do if not okn(s.h[i], 0, 162) then return false end total = total + s.h[i] end
+        for p = 1, 2 do
+            if not okn(s.k[p], 0, 162) then return false end
+            total = total + s.k[p]
+            if s.tuz[p] ~= nil and not okn(s.tuz[p], 1, 18) then return false end
+        end
+        return total == 162 -- every stone is somewhere
+    end
+    -- a damaged save must not lock the app: drop a saved game that isn't a real position, reset a bad
+    -- mode or strength and keep the readable score counts (ktduel trusts all of these)
+    do
+        local st = K.settings("toguz")
+        for _, k in ipairs{ "mode", "level" } do local v = st:readSetting(k) if v ~= nil and v ~= 1 and v ~= 2 and v ~= 3 then st:delSetting(k) end end
+        for _, k in ipairs{ "score_cpu", "score_2p" } do
+            local sc = st:readSetting(k)
+            if sc ~= nil then
+                if type(sc) ~= "table" then sc = {} end
+                for i = 1, 3 do if type(sc[i]) ~= "number" or sc[i] < 0 then sc[i] = 0 end end
+                st:saveSetting(k, sc)
+            end
+        end
+        local sv = st:readSetting("game")
+        if sv ~= nil then
+            local ok, good = pcall(okState, type(sv) == "table" and sv.S)
+            if not (ok and good) then st:delSetting("game") end
+        end
+        pcall(st.flush, st)
+    end
     D.run{
         app = "toguz", title = "Toguz Korgool", color = K.rgb(0x7A, 0x5A, 0x2A), on_close = on_close,
         names = { "South", "North" }, ai = "ab", ai_time = { 0.3, 1.2, 3 }, ai_depth = { 1, 30, 30 }, noise = 30,
