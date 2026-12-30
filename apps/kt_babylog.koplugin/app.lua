@@ -5,6 +5,12 @@ return function(on_close)
     local log = st:readSetting("log") or {}
     local G
     local KINDS = { { "Feed", K.C.orange }, { "Sleep", K.C.blue }, { "Wet", K.C.cyan }, { "Dirty", K.C.brown } }
+    -- repair a damaged log, keeping every entry that is still readable
+    if type(log) ~= "table" then log = {} end
+    for i = #log, 1, -1 do
+        local e = log[i]
+        if type(e) ~= "table" or type(e.t) ~= "number" or not KINDS[e.k] then table.remove(log, i) end
+    end
     local function add(kind) table.insert(log, 1, { t = os.time(), k = kind }); while #log > 400 do table.remove(log) end st:saveSetting("log", log); st:flush(); G.redraw() end
     local function ago(t) local s = os.time() - t; if s < 3600 then return math.floor(s / 60) .. " min ago" end return string.format("%d h %02d min ago", math.floor(s / 3600), math.floor(s / 60) % 60) end
     local function paint(bb, x, y, w, h)

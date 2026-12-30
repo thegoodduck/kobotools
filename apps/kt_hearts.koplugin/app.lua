@@ -4,6 +4,26 @@ return function(on_close)
     K.seed()
     local st = K.settings("hearts")
     local stats = st:readSetting("stats", { games = 0, wins = 0 })
+    -- a damaged tally keeps what is readable
+    if type(stats) ~= "table" then stats = {} end
+    if type(stats.games) ~= "number" then stats.games = 0 end
+    if type(stats.wins) ~= "number" then stats.wins = 0 end
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    local function okCard(c) return type(c) == "table" and okn(c.r, 1, 13) and okn(c.s, 1, 4) end
+    -- a damaged saved game is replaced by a new one instead of stopping the app from opening
+    local function okSaved(t)
+        if type(t.hands) ~= "table" or type(t.scores) ~= "table" or type(t.round) ~= "table" then return false end
+        if not okn(t.leader, 1, 4) and not (t.leader == nil and t.phase == "pass") then return false end
+        for p = 1, 4 do
+            if type(t.hands[p]) ~= "table" or #t.hands[p] > 13 or type(t.scores[p]) ~= "number" or type(t.round[p]) ~= "number" then return false end
+            for _, c in ipairs(t.hands[p]) do if not okCard(c) then return false end end
+        end
+        if t.trick ~= nil then
+            if type(t.trick) ~= "table" or #t.trick >= 4 then return false end
+            for _, e in ipairs(t.trick) do if type(e) ~= "table" or not okn(e.p, 1, 4) or not okCard(e.c) then return false end end
+        end
+        return true
+    end
     local hands, trick, leader, turn, scores, round, broken, msg, G
     -- passing: before each hand three cards go left, right, across, then a hand with no passing
     local phase, handno, sel = "play", 0, {}
@@ -242,7 +262,7 @@ return function(on_close)
     deal()
     G = K.game{ keep = { app = "hearts",
         get = function() if turn ~= 1 or #trick >= 4 then return false end return { hands = hands, trick = trick, leader = leader, scores = scores, round = round, broken = broken, phase = phase, handno = handno } end,
-        set = function(t) if type(t.hands) ~= "table" or #t.hands ~= 4 or type(t.scores) ~= "table" or type(t.round) ~= "table" then return false end hands, trick, leader, turn, scores, round, broken, msg = t.hands, t.trick or {}, t.leader, 1, t.scores, t.round, t.broken == true, "Game resumed — your turn"; phase = t.phase == "pass" and "pass" or "play"; handno = tonumber(t.handno) or 4; sel = {} end },
+        set = function(t) if not okSaved(t) then return false end hands, trick, leader, turn, scores, round, broken, msg = t.hands, t.trick or {}, t.leader, 1, t.scores, t.round, t.broken == true, "Game resumed — your turn"; phase = t.phase == "pass" and "pass" or "play"; handno = okn(t.handno, 1, math.huge) and t.handno or 4; sel = {} end },
         title = "Hearts", color = K.C.red, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "New game", callback = function() if turn ~= 1 and phase == "play" then return end scores = { 0, 0, 0, 0 }; handno = 0; deal(); msg = nil; advance() end },
           { text = "Stats", callback = function() K.info(string.format("Games %d, won %d", stats.games, stats.wins)) end },

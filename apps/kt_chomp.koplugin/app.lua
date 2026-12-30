@@ -44,6 +44,40 @@ return function(on_close)
         if level == 1 then return ms[math.random(#ms)] end
         return (#small > 0 and small or ms)[math.random(#small > 0 and #small or #ms)]
     end
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    local SIZES = { [4] = 6, [5] = 7, [6] = 8, [7] = 10 }
+    local function okState(s)
+        if not okn(s.turn, 1, 2) or SIZES[s.R] ~= s.C or type(s.len) ~= "table" or #s.len ~= s.R then return false end
+        for r = 1, s.R do
+            if not okn(s.len[r], r == 1 and 1 or 0, r == 1 and s.C or s.len[r - 1]) then return false end
+        end
+        return s.last == nil or (type(s.last) == "table" and okn(s.last[1], 1, s.R) and okn(s.last[2], 1, s.C))
+    end
+    -- a damaged save is repaired before the duel engine reads it: settings out of range go back
+    -- to their defaults, the score keeps its readable numbers, a damaged saved game is dropped for a new one
+    do
+        local st = K.settings("chomp")
+        local dirty = false
+        for _, k in ipairs({ "mode", "level" }) do
+            local v = st:readSetting(k)
+            if v ~= nil and not okn(v, 1, 3) then st:delSetting(k); dirty = true end
+        end
+        for _, k in ipairs({ "score_cpu", "score_2p" }) do
+            local v = st:readSetting(k)
+            if v ~= nil then
+                local f = type(v) == "table" and v or {}
+                for i = 1, 3 do if type(f[i]) ~= "number" then f[i] = 0; dirty = true end end
+                if f ~= v then dirty = true end
+                st:saveSetting(k, f)
+            end
+        end
+        local sv = st:readSetting("game")
+        if sv ~= nil then
+            local ok, good = pcall(function() return type(sv) == "table" and type(sv.S) == "table" and okState(sv.S) end)
+            if not ok or not good then st:delSetting("game"); dirty = true end
+        end
+        if dirty then st:flush() end
+    end
     D.run{
         app = "chomp", title = "Chomp", color = K.C.brown, on_close = on_close,
         names = { "Blue", "Red" }, ai = ai,
