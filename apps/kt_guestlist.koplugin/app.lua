@@ -1,6 +1,17 @@
 -- Guest List: Plan a party: invite guests, track RSVPs (yes / maybe / no), plus-ones and dietary needs in colour
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     local st = K.settings("guestlist")
     local s = st:readSetting("s") or { event = "My party", guests = {} }
     local ST = { { "invited", K.LIGHT }, { "yes", K.C.green }, { "maybe", K.C.yellow }, { "no", K.C.red } }
@@ -37,7 +48,7 @@ return function(on_close)
         if not g or ty < 136 then return end
         K.choose(g.name, { "RSVP: yes", "RSVP: maybe", "RSVP: no", "Edit", "Remove" }, function(j)
             if j <= 3 then g.st = j + 1
-            elseif j == 4 then K.form("Guest", { { "Name", g.name }, { "Plus-ones", g.plus or 0, num = true }, { "Dietary needs", g.diet or "" } }, function(v) g.name, g.plus, g.diet = v[1], tonumber(v[2]) or 0, v[3]; save(); G.redraw() end) return
+            elseif j == 4 then K.form("Guest", { { "Name", g.name }, { "Plus-ones", g.plus or 0, num = true }, { "Dietary needs", g.diet or "" } }, function(v) local plus, bad = typed(v[2], "Plus-ones", true); if bad then return end g.name, g.plus, g.diet = v[1], plus or 0, v[3]; save(); G.redraw() end) return
             else table.remove(s.guests, idx) end
             save(); G.redraw()
         end)

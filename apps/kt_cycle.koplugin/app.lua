@@ -1,6 +1,17 @@
 -- Cycle Tracker: Log period start days; predicts the next period and fertile window on a colour calendar
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     local st = K.settings("cycle")
     local starts = st:readSetting("starts") or {}
     local plen = st:readSetting("plen", 5)
@@ -86,6 +97,6 @@ return function(on_close)
         { { text = "◀ Month", callback = function() local yr, mo = ymOf(month); month = K.dayNum(string.format("%04d-%02d-15", mo == 1 and yr - 1 or yr, mo == 1 and 12 or mo - 1)); G.redraw() end },
           { text = "Today", callback = function() month = K.dayNum(K.today()); G.redraw() end },
           { text = "Month ▶", callback = function() local yr, mo = ymOf(month); month = K.dayNum(string.format("%04d-%02d-15", mo == 12 and yr + 1 or yr, mo == 12 and 1 or mo + 1)); G.redraw() end },
-          { text = "Period length", callback = function() K.input("Typical period length (days)", "", function(t) local n = tonumber(t); if n and n >= 1 and n <= 10 then plen = math.floor(n); save(); G.redraw() end end, tostring(plen), true) end } } } }
+          { text = "Period length", callback = function() K.input("Typical period length (days)", "", function(t) local n = typed(t, "Typical period length (days)", true); if n and n >= 1 and n <= 10 then plen = math.floor(n); save(); G.redraw() end end, tostring(plen), true) end } } } }
     G.set("Tap a day to log a period start"); G.show()
 end

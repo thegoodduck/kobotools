@@ -1,6 +1,17 @@
 -- Star Chart: A colourful weekly reward chart for kids: tap to give stars, set a goal and see the totals
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     local st = K.settings("starchart")
     local kids = st:readSetting("kids") or { "Alex", "Sam" }
     local stars = st:readSetting("stars") or {}
@@ -61,6 +72,6 @@ return function(on_close)
     G = K.game{ title = "Star Chart", color = K.C.orange, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "◀ Week", callback = function() week = week - 1; G.redraw() end }, { text = "This week", callback = function() week = 0; G.redraw() end }, { text = "Week ▶", callback = function() week = week + 1; G.redraw() end } },
         { { text = "Children…", callback = function() K.input("Names, separated by commas (up to 6)", "", function(t) local n = {} for p in t:gmatch("[^,]+") do p = p:gsub("^%s+", ""):gsub("%s+$", ""); if p ~= "" and #n < 6 then n[#n + 1] = p end end if #n > 0 then kids = n; save(); G.redraw(true) end end, table.concat(kids, ", ")) end },
-          { text = "Weekly goal", callback = function() K.input("Stars needed for the weekly reward", "", function(t) local v = tonumber(t); if v and v > 0 then goal = math.floor(v); save(); G.redraw() end end, tostring(goal), true) end } } } }
+          { text = "Weekly goal", callback = function() K.input("Stars needed for the weekly reward", "", function(t) local v = typed(t, "Weekly goal", true); if v and v > 0 then goal = math.floor(v); save(); G.redraw() end end, tostring(goal), true) end } } } }
     G.set("Tap a day to add a star (up to 3; a 4th tap clears)"); G.show()
 end

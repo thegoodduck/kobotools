@@ -1,6 +1,17 @@
 -- Triangle Solver: Enter any three sides or angles and see the solved triangle drawn to scale in colour
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     local st = K.settings("triangle")
     local v = st:readSetting("v") or { a = 3, b = 4, c = 5 }
     local sol, err
@@ -105,7 +116,8 @@ return function(on_close)
     end
     local function edit(k, label)
         K.input(label .. " (blank = unknown)", k == k:upper() and "degrees" or "length", function(t)
-            v[k] = tonumber(t)
+            local n, bad = typed(t, label); if bad then return end
+            v[k] = n
             if v[k] and v[k] <= 0 then v[k] = nil end
             st:saveSetting("v", v); st:flush(); recalc(); G.redraw()
         end, v[k] and tostring(v[k]) or "", true)

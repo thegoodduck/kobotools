@@ -1,6 +1,17 @@
 -- Ball Sort: Sort coloured balls into tubes, 30 levels
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     local seed = K.seed()
     local st = K.settings("ballsort")
     local level = st:readSetting("level", 1)
@@ -87,6 +98,6 @@ return function(on_close)
             sel = nil; status(); G.redraw() end },
           { text = "Restart", callback = function() K.seed(seed); setup(); status(); G.redraw(true) end },
           { text = "Next ▶", callback = function() if won() then level = level + 1 end seed = K.seed(); setup(); status(); G.redraw(true) end },
-          { text = "Level…", callback = function() K.input("Level (1–99)", "", function(t) level = K.clamp(tonumber(t) or level, 1, 99); st:saveSetting("level", level); st:flush(); seed = K.seed(); setup(); status(); G.redraw(true) end, tostring(level), true) end } } } }
+          { text = "Level…", callback = function() K.input("Level (1–99)", "", function(t) level = K.clamp(typed(t, "Level", true) or level, 1, 99); st:saveSetting("level", level); st:flush(); seed = K.seed(); setup(); status(); G.redraw(true) end, tostring(level), true) end } } } }
     status(); G.show()
 end

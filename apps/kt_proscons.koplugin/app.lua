@@ -1,6 +1,17 @@
 -- Pros & Cons: Weigh a decision: weighted pros vs cons with a colour balance
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     local st = K.settings("proscons")
     local d = st:readSetting("d") or { q = "Should I…?", pros = {}, cons = {} }
     local G
@@ -29,7 +40,8 @@ return function(on_close)
     local function add(side)
         K.form(side == 1 and "Add a pro" or "Add a con", { { "Reason", "" }, { "Weight 1-5", 2, num = true } }, function(v)
             if v[1] == "" then return end
-            table.insert(side == 1 and d.pros or d.cons, { t = v[1], w = K.clamp(tonumber(v[2]) or 1, 1, 5) }); save(); G.redraw()
+            local w, bad = typed(v[2], "Weight 1-5", true); if bad then return end
+            table.insert(side == 1 and d.pros or d.cons, { t = v[1], w = K.clamp(w or 1, 1, 5) }); save(); G.redraw()
         end)
     end
     G = K.game{ title = "Pros & Cons", color = K.C.green, paint = paint, on_close = on_close,

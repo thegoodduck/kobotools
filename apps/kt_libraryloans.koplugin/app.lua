@@ -1,6 +1,17 @@
 -- Library Loans: Track borrowed library books and due dates; colour warns before fines, renew in one tap
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     local st = K.settings("libraryloans")
     local books = st:readSetting("books") or {}
     local G
@@ -42,7 +53,8 @@ return function(on_close)
     G = K.game{ title = "Library Loans", color = K.C.teal, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "＋ Book", callback = function() K.form("Borrowed book", { { "Title", "" }, { "Library", "" }, { "Loan days", 21, num = true } }, function(v)
               if v[1] == "" then return end
-              books[#books + 1] = { title = v[1], lib = v[2], due = K.ymd(K.dayNum(K.today()) + (tonumber(v[3]) or 21)) }; save(); G.redraw()
+              local days, bad = typed(v[3], "Loan days", true); if bad then return end
+              books[#books + 1] = { title = v[1], lib = v[2], due = K.ymd(K.dayNum(K.today()) + (days or 21)) }; save(); G.redraw()
           end) end },
           { text = "◀", callback = function() page = math.max(1, page - 1); G.redraw() end }, { text = "▶", callback = function() page = page + 1; G.redraw() end } } } }
     G.set("Soonest due at the top · tap a book to renew or return"); G.show()

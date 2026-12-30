@@ -1,6 +1,17 @@
 -- Factor Tree: Break any number into primes as a colourful factor tree, with its divisors listed
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     local st = K.settings("factortree")
     local n = st:readSetting("n", 360)
     local G
@@ -49,7 +60,7 @@ return function(on_close)
     end
     local function set(v) if v and v >= 2 and v < 1e12 then n = math.floor(v); st:saveSetting("n", n); st:flush(); G.redraw(true) end end
     G = K.game{ title = "Factor Tree", color = K.C.green, paint = paint, on_close = on_close, rows = {
-        { { text = "Number…", callback = function() K.input("Number to factor (2 to 10^12)", "", function(t) set(tonumber(t)) end, tostring(n), true) end },
+        { { text = "Number…", callback = function() K.input("Number to factor (2 to 10^12)", "", function(t) set(typed(t, "Number to factor", true)) end, tostring(n), true) end },
           { text = "−1", callback = function() set(n - 1) end }, { text = "+1", callback = function() set(n + 1) end },
           { text = "Random", callback = function() K.seed(); set(math.random(12, 5000)) end } } } }
     G.set("Each prime has its own colour"); G.show()

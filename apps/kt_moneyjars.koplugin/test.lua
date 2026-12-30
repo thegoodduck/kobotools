@@ -1,13 +1,7 @@
--- Money Jars: amounts to the cent. Run from the repo root: luajit apps/kt_moneyjars.koplugin/test.lua
-local E = dofile("tools/lib/engine.lua")("apps/kt_moneyjars.koplugin/app.lua", { "amount", "addMoney", "money", "percent" })
+-- Money Jars: amounts to the cent (typed amounts like "12,50": uitest.lua). Run from the repo root: luajit apps/kt_moneyjars.koplugin/test.lua
+local E = dofile("tools/lib/engine.lua")("apps/kt_moneyjars.koplugin/app.lua", { "addMoney", "money", "percent" })
 local n, bad = 0, 0
 local function eq(a, b, what) n = n + 1; if a ~= b then bad = bad + 1; print("FAIL " .. what .. ": got " .. tostring(a) .. ", want " .. tostring(b)) end end
-eq(E.amount("12.50"), 12.5, "dot")
-eq(E.amount("12,50"), 12.5, "decimal comma")
-eq(E.amount(" 1 000 "), 1000, "spaces")
-eq(E.amount("-20"), -20, "take out")
-eq(E.amount("abc"), nil, "not a number")
-eq(E.amount(""), nil, "empty")
 local h = 0
 for _ = 1, 3 do h = E.addMoney(h, 0.1) end
 eq(h, 0.3, "0.10 three times is exactly 0.30")

@@ -1,6 +1,17 @@
 -- Collatz Explorer: The 3n+1 problem: follow any number down to 1 and compare how long the journeys are
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     local st = K.settings("collatz")
     local n = st:readSetting("n", 27)
     local G
@@ -32,7 +43,7 @@ return function(on_close)
     end
     local function set(v) if v and v >= 1 and v < 1e9 then n = math.floor(v); st:saveSetting("n", n); st:flush(); G.redraw(true) end end
     G = K.game{ title = "Collatz Explorer", color = K.C.orange, paint = paint, on_close = on_close, rows = {
-        { { text = "Number…", callback = function() K.input("Starting number", "", function(t) set(tonumber(t)) end, tostring(n), true) end },
+        { { text = "Number…", callback = function() K.input("Starting number", "", function(t) set(typed(t, "Starting number", true)) end, tostring(n), true) end },
           { text = "−1", callback = function() set(n - 1) end }, { text = "+1", callback = function() set(n + 1) end },
           { text = "Famous: 27", callback = function() set(27) end } } } }
     G.set("If n is even halve it, if odd make it 3n+1 — does it always reach 1?"); G.show()

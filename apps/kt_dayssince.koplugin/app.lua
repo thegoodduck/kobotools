@@ -1,6 +1,17 @@
 -- Days Since: Colourful counters for the last time you did something: watered plants, called home, changed filters
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     local st = K.settings("dayssince")
     local items = st:readSetting("items") or { { name = "Watered plants", d = K.today(), goal = 4 }, { name = "Called family", d = K.today(), goal = 7 }, { name = "Changed bedsheets", d = K.today(), goal = 14 } }
     local G
@@ -38,14 +49,15 @@ return function(on_close)
         K.choose(it.name, { "✓ Did it today (reset)", "Did it on another date…", "Edit", "Delete" }, function(j)
             if j == 1 then it.d = K.today(); save(); G.redraw()
             elseif j == 2 then K.input("Date (YYYY-MM-DD)", "", function(t) if K.dayNum(t) then it.d = t; save(); G.redraw() end end, it.d)
-            elseif j == 3 then K.form("Edit", { { "Name", it.name }, { "Goal: every N days (0 = none)", it.goal, num = true } }, function(v) it.name = v[1]; it.goal = tonumber(v[2]) or 0; save(); G.redraw() end)
+            elseif j == 3 then K.form("Edit", { { "Name", it.name }, { "Goal: every N days (0 = none)", it.goal, num = true } }, function(v) local goal, bad = typed(v[2], "Goal: every N days", true); if bad then return end it.name = v[1]; it.goal = goal or 0; save(); G.redraw() end)
             else K.confirm("Delete \"" .. it.name .. "\"?", function() table.remove(items, i); save(); G.redraw() end, "Delete") end
         end)
     end
     G = K.game{ title = "Days Since", color = K.C.orange, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "＋ Add", callback = function() K.form("New counter", { { "What?", "" }, { "Goal: every N days (0 = none)", 7, num = true } }, function(v)
               if v[1] == "" then return end
-              items[#items + 1] = { name = v[1], d = K.today(), goal = tonumber(v[2]) or 0 }; save(); G.redraw()
+              local goal, bad = typed(v[2], "Goal: every N days", true); if bad then return end
+              items[#items + 1] = { name = v[1], d = K.today(), goal = goal or 0 }; save(); G.redraw()
           end) end },
           { text = "Sort by overdue", callback = function() table.sort(items, function(a, b) return (days(a) - a.goal) > (days(b) - b.goal) end); save(); G.redraw() end } } } }
     G.set("Tap a card to reset it"); G.show()
