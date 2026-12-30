@@ -436,6 +436,7 @@ function D.run(g)
     -- either way the kit tries the state once (turn, moves, result, status, eval and a paint off screen).
     local function usable(s)
         if type(s) ~= "table" or (s.turn ~= 1 and s.turn ~= 2) then return false end
+        S, hist, ui = s, {}, {} -- as when resumed (ctx.state() gives it)
         local ok, why = pcall(function()
             if g.valid and not g.valid(s, opt, ctx) then error("rejected by the game's check") end
             local ms = g.moves(s)
@@ -445,7 +446,7 @@ function D.run(g)
             if g.eval and #ms > 0 then g.eval(s) end
             local Blitbuffer = require("ffi/blitbuffer")
             local bb = Blitbuffer.new(G.bw, G.bh, Blitbuffer.TYPE_BBRGB32)
-            local okp, e = pcall(g.paint, bb, 0, 0, G.bw, G.bh, s, {}, ctx)
+            local okp, e = pcall(g.paint, bb, 0, 0, G.bw, G.bh, s, ui, ctx)
             pcall(function() bb:free() end)
             if not okp then error(e, 0) end
         end)
