@@ -2,7 +2,8 @@
 # Smoke-test every app (or the ones named) under ktmock; prints failures and a summary.
 # Usage: tools/ktmock/run-all.sh [app ...]    (KT_JOBS=4 parallel jobs, KT_TAPS=40 taps per app,
 #                                              KT_MOCK_SEED=n for another random tap sequence,
-#                                              KT_REOPEN=1 to open each app twice on the same data)
+#                                              KT_REOPEN=1 to open each app twice on the same data,
+#                                              KT_MOCK_CLOCK=secs for a mock clock that moves on per tap)
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUTD="${KT_MOCK_OUT:-/tmp/ktmock-results}"
 rm -rf "$OUTD"; mkdir -p "$OUTD/data"

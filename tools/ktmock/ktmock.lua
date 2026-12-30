@@ -6,6 +6,11 @@
 --   luajit tools/ktmock/ktmock.lua <app> [out.ppm] [taps]
 -- Exit status 0 = no errors. This is a smoke test, not KOReader: layouts are approximate and
 -- anything a real widget would do on its own (scrolling, keyboards, real networking) is not run.
+-- Like KOReader, only the top widget (a dialog, when one is up) takes taps; a gesture goes through the
+-- widget tree to the handler whose range holds the point; timers wait for their turn instead of being
+-- dropped. Options: KT_MOCK_SEED, KT_MOCK_SCRIPT, KT_MOCK_GESTURES, KT_MOCK_CLOCK (a mock clock),
+-- KT_MOCK_TIMER_CAP, KT_MOCK_VERBOSE, KT_MOCK_TRACE (see where each is read). NOTE lines in the report
+-- are the mock's warnings (taps that reached a widget under a dialog, a capped timer queue, ...).
 local ROOT = arg[0]:match("^(.*)/tools/ktmock/[^/]*$") or "."
 local APP, OUT, TAPS = arg[1], arg[2] ~= "" and arg[2] or nil, tonumber(arg[3] or "") or 40
 if not APP then io.stderr:write("usage: luajit tools/ktmock/ktmock.lua <app> [out.ppm] [taps]\n") os.exit(2) end
@@ -175,7 +180,19 @@ local function drawTextBar(bb, x, y, w, h, color)
 end
 
 -- ------------------------------------------------------------------ widgets
-local tappables = {}  -- {x,y,w,h, fn, label}
+local tappables = {}  -- {x,y,w,h, fn, label, win}
+-- KOReader's containers move their dimen in place when painted (gesture ranges often hold that very
+-- Geom), so do the same: keep the table, set its position (and size when given).
+local function placeAt(self, x, y, w, h)
+    local d = rawget(self, "dimen")
+    if type(d) == "table" and not rawget(d, "__name") then
+        d.x, d.y = x, y
+        if w then d.w, d.h = w, h end
+    else
+        self.dimen = Geom:new{ x = x, y = y, w = w or (type(d) == "table" and d.w) or 0, h = h or (type(d) == "table" and d.h) or 0 }
+    end
+    return self.dimen
+end
 local shown = {}      -- widget stack (UIManager)
 local Widget = {}
 Widget.__index = Widget
@@ -196,8 +213,7 @@ function Widget:getSize()
     return Geom:new{ w = self.width or 0, h = self.height or 0 }
 end
 function Widget:paintTo(bb, x, y)
-    self.dimen = self.dimen or Geom:new{}
-    self.dimen.x, self.dimen.y = x, y
+    placeAt(self, x, y)
     if self[1] and type(self[1]) == "table" and self[1].paintTo then self[1]:paintTo(bb, x, y) end
 end
 function Widget:free() end
@@ -233,7 +249,7 @@ function FrameContainer:getSize()
 end
 function FrameContainer:paintTo(bb, x, y)
     local s = self:getSize()
-    self.dimen = Geom:new{ x = x, y = y, w = s.w, h = s.h }
+    placeAt(self, x, y, s.w, s.h)
     if self.background then bb:paintRect(x, y, s.w, s.h, self.background) end
     if (self.bordersize or 2) > 0 then bb:paintBorder(x, y, s.w, s.h, self.bordersize or 2, self.color or Blitbuffer.COLOR_BLACK) end
     local off = (self.padding or 5) + (self.margin or 0) + (self.bordersize or 2)
@@ -242,8 +258,7 @@ function FrameContainer:paintTo(bb, x, y)
 end
 local CenterContainer = class("CenterContainer")
 function CenterContainer:paintTo(bb, x, y)
-    local d = self.dimen or Geom:new{}
-    self.dimen = Geom:new{ x = x, y = y, w = d.w, h = d.h }
+    local d = placeAt(self, x, y)
     local c = self[1]
     if c and c.paintTo then
         local s = c:getSize()
@@ -252,22 +267,19 @@ function CenterContainer:paintTo(bb, x, y)
 end
 local LeftContainer = class("LeftContainer")
 function LeftContainer:paintTo(bb, x, y)
-    local d = self.dimen or Geom:new{}
-    self.dimen = Geom:new{ x = x, y = y, w = d.w, h = d.h }
+    local d = placeAt(self, x, y)
     local c = self[1]
     if c and c.paintTo then local s = c:getSize(); c:paintTo(bb, x, y + math.floor(((d.h or s.h) - s.h) / 2)) end
 end
 local RightContainer = class("RightContainer")
 function RightContainer:paintTo(bb, x, y)
-    local d = self.dimen or Geom:new{}
-    self.dimen = Geom:new{ x = x, y = y, w = d.w, h = d.h }
+    local d = placeAt(self, x, y)
     local c = self[1]
     if c and c.paintTo then local s = c:getSize(); c:paintTo(bb, x + (d.w or s.w) - s.w, y + math.floor(((d.h or s.h) - s.h) / 2)) end
 end
 local TopContainer = class("TopContainer")
 function TopContainer:paintTo(bb, x, y)
-    local d = self.dimen or Geom:new{}
-    self.dimen = Geom:new{ x = x, y = y, w = d.w, h = d.h }
+    local d = placeAt(self, x, y)
     local c = self[1]
     if c and c.paintTo then local s = c:getSize(); c:paintTo(bb, x + math.floor(((d.w or s.w) - s.w) / 2), y) end
 end
@@ -372,7 +384,7 @@ function Button:paintTo(bb, x, y)
     local tw = textW(self.text or (self.icon and "ic") or "", { size = self.text_font_size or 20 })
     drawTextBar(bb, x + math.floor((s.w - math.min(tw, s.w)) / 2), y + math.floor(s.h / 2 - 15), math.min(tw, s.w), 30, Blitbuffer.COLOR_BLACK)
     if self.frame and self.frame.invert then bb:invertRect(x, y, s.w, s.h) end
-    if self.callback and self.enabled ~= false then tappables[#tappables + 1] = { x = x, y = y, w = s.w, h = s.h, fn = self.callback, label = "button " .. tostring(self.text or self.icon) } end
+    if self.callback and self.enabled ~= false then tappables[#tappables + 1] = { x = x, y = y, w = s.w, h = s.h, fn = self.callback, hold = self.hold_callback, label = "button " .. tostring(self.text or self.icon) } end
 end
 function Button:setText(t, w) self.text = t; if w then self.width = w end end
 function Button:enable() self.enabled = true end
@@ -408,13 +420,26 @@ function ProgressWidget:getSize() return Geom:new{ w = self.width or 200, h = se
 function ProgressWidget:setPercentage(p) self.percentage = p end
 function ProgressWidget:paintTo(bb, x, y) local s = self:getSize(); bb:paintBorder(x, y, s.w, s.h, 2, Color8(0)); bb:paintRect(x, y, math.floor(s.w * (self.percentage or 0)), s.h, Color8(0x55)) end
 
--- dialogs: shown full-width boxes with their text and buttons
+-- dialogs: shown full-width boxes with their text and buttons. Like KOReader: a ConfirmBox always has
+-- OK and Cancel and closes itself after either (unless keep_dialog_open); an InfoMessage closes on a tap
+-- anywhere (calling dismiss_callback) and, with KT_MOCK_CLOCK, after its timeout; a TextViewer has a Close button; a
+-- Notification is a toast (it takes no input) that goes after its timeout (2 s by default).
+local UIMgr = {} -- UIMgr.m = UIManager, set below
 local function dialogClass(name)
     local c = class(name)
+    if name == "Notification" then c.toast = true end
     function c:init()
         local btns = {}
-        if self.ok_callback or self.ok_text then btns[#btns + 1] = { text = self.ok_text or "OK", callback = function() if self.ok_callback then self.ok_callback() end end } end
-        if self.cancel_callback or self.cancel_text then btns[#btns + 1] = { text = self.cancel_text or "Cancel", callback = function() if self.cancel_callback then self.cancel_callback() end end } end
+        local confirm = name == "ConfirmBox"
+        if confirm then
+            -- KOReader's order of the two buttons: Cancel, then OK
+            btns[#btns + 1] = { text = self.cancel_text or "Cancel", callback = function() if self.cancel_callback then self.cancel_callback() end UIMgr.m:close(self) end }
+            btns[#btns + 1] = { text = self.ok_text or "OK", callback = function() if self.ok_callback then self.ok_callback() end if not self.keep_dialog_open then UIMgr.m:close(self) end end }
+        else
+            if self.ok_callback or self.ok_text then btns[#btns + 1] = { text = self.ok_text or "OK", callback = function() if self.ok_callback then self.ok_callback() end end } end
+            if self.cancel_callback or self.cancel_text then btns[#btns + 1] = { text = self.cancel_text or "Cancel", callback = function() if self.cancel_callback then self.cancel_callback() end end } end
+        end
+        if name == "TextViewer" and not self.buttons_table then btns[#btns + 1] = { text = "Close", callback = function() self:onClose() end } end
         local list = {}
         if type(self.buttons) == "table" then
             for _, row in ipairs(self.buttons) do
@@ -443,8 +468,28 @@ local function dialogClass(name)
     function c:setInputText(t) self.input = t end
     function c:paintTo(bb, x, y)
         local s = self[1]:getSize()
+        if name == "InfoMessage" then
+            local me = self
+            tappables[#tappables + 1] = { x = 0, y = 0, w = W, h = H, label = "infomessage (tap to close)", fn = function() me:onTapClose() end }
+        end
         self[1]:paintTo(bb, math.floor((W - s.w) / 2), math.floor((H - s.h) / 2))
     end
+    if name == "InfoMessage" or name == "Notification" then
+        function c:onShow()
+            local t = self.timeout
+            if name == "Notification" and t == nil then t = 2 end
+            -- only with the mock clock: without it every pending timer runs at the next round, so the
+            -- message would be gone before a test could look at it
+            if t and UIMgr.clock then local me = self UIMgr.m:scheduleIn(t, function() UIMgr.m:close(me) end) end
+            return true
+        end
+        function c:onTapClose()
+            if self.dismiss_callback then self.dismiss_callback() end
+            UIMgr.m:close(self)
+            return true
+        end
+    end
+    if name == "TextViewer" then function c:onClose() UIMgr.m:close(self) if self.close_callback then self.close_callback() end return true end end
     return c
 end
 local InfoMessage = dialogClass("InfoMessage")
@@ -502,11 +547,67 @@ function TitleBar:setSubTitle(t) self.subtitle = t end
 local GestureRange = {}
 GestureRange.__index = GestureRange
 function GestureRange:new(o) return setmetatable(o or {}, GestureRange) end
-function GestureRange:match() return true end
+-- like KOReader's: the gesture kind, the range (a Geom or a function returning one) holding the point,
+-- and the direction must all fit. A range function that returns nothing would crash KOReader.
+function GestureRange:match(ges)
+    if type(ges) ~= "table" then return true end
+    if self.ges and ges.ges and self.ges ~= ges.ges then return false end
+    if self.range and ges.pos then
+        local r = self.range
+        if type(r) == "function" then r = r() end
+        if type(r) ~= "table" then return false, "range" end
+        local x, y = ges.pos.x or 0, ges.pos.y or 0
+        if x < (r.x or 0) or y < (r.y or 0) or x > (r.x or 0) + (r.w or 0) or y > (r.y or 0) + (r.h or 0) then return false end
+    end
+    if self.direction and ges.direction and self.direction ~= ges.direction then return false end
+    return true
+end
 
 -- ------------------------------------------------------------------ UIManager
+-- ------------------------------------------------------------------ clock
+-- KT_MOCK_CLOCK=<seconds>: a mock wall clock, for apps that show rates, history or "today". It starts at
+-- KT_MOCK_CLOCK_START (seconds since the epoch; default: the real time now), moves on that many seconds
+-- at each tap or press, and jumps to a timer's due time when the timer runs. os.time(), os.date(),
+-- socket.gettime(), ffi/util gettime(), ui/time and UIManager:getTime() all read it. Unset: real time.
+local CLOCK_STEP = tonumber(os.getenv("KT_MOCK_CLOCK") or "")
+local clock_now = CLOCK_STEP and (tonumber(os.getenv("KT_MOCK_CLOCK_START") or "") or os.time()) or nil
+local clock_start = clock_now
+local real_time, real_date = os.time, os.date
+if clock_now then
+    os.time = function(t) if t == nil then return math.floor(clock_now) end return real_time(t) end
+    os.date = function(fmt, t) if t == nil then t = math.floor(clock_now) end return real_date(fmt, t) end
+end
+UIMgr.clock = clock_now ~= nil
+-- ui/time: KOReader's fixed-point time (integer microseconds). Monotonic time counts from the mock's
+-- start (CPU time without the mock clock, which is close to wall time for this single-threaded run).
+local uitime = { }
+local function mono_s() if clock_now then return clock_now - clock_start end return os.clock() end
+function uitime.s(x) return math.floor(x * 1e6 + 0.5) end
+function uitime.ms(x) return math.floor(x * 1e3 + 0.5) end
+function uitime.us(x) return math.floor(x + 0.5) end
+function uitime.to_s(f) return f / 1e6 end
+function uitime.to_ms(f) return f / 1e3 end
+function uitime.to_us(f) return f end
+uitime.to_number = uitime.to_s
+function uitime.monotonic() return uitime.s(mono_s()) end
+uitime.now, uitime.boottime, uitime.monotonic_coarse, uitime.boottime_or_realtime_coarse = uitime.monotonic, uitime.monotonic, uitime.monotonic, uitime.monotonic
+function uitime.realtime() return uitime.s(clock_now or real_time()) end
+uitime.realtime_coarse = uitime.realtime
+function uitime.since(f) return uitime.monotonic() - f end
+function uitime.split_s_us(f) local s = math.floor(f / 1e6) return s, f - s * 1e6 end
+function uitime.timeval(tv) return uitime.s((tv.sec or 0) + (tv.usec or 0) / 1e6) end
+function uitime.format_time(f) return string.format("%.3f", f / 1e6) end
+setmetatable(uitime, { __index = function(_, k) addUnknown("time." .. k) return function() return 0 end end })
+
+-- timers: KOReader runs each one at its due time and keeps the ones not due yet. Here a "round" runs
+-- what is due (with the mock clock: everything up to the next due time; without it: every pending
+-- timer, as before). Timers left after a tap's rounds wait for the next tap (they used to be dropped).
 local scheduled = {}
+local timer_seq, timer_vt = 0, 0 -- order of scheduling; virtual time of the queue without the mock clock
+local running_batch = {}
+local TIMER_CAP = tonumber(os.getenv("KT_MOCK_TIMER_CAP") or "") or 1000
 local UIManager = { _now = 0 }
+UIMgr.m = UIManager
 function UIManager:show(w)
     if type(w) ~= "table" then return end
     shown[#shown + 1] = w
@@ -517,11 +618,19 @@ function UIManager:close(w)
     if type(w) == "table" and w.onCloseWidget then pcall(w.onCloseWidget, w) end
 end
 function UIManager:setDirty() end
-function UIManager:scheduleIn(secs, fn, ...) local a = { ... } scheduled[#scheduled + 1] = { t = (secs or 0), fn = function() return fn(table.unpack and table.unpack(a) or unpack(a)) end, orig = fn } end
-UIManager.schedule = UIManager.scheduleIn
+function UIManager:scheduleIn(secs, fn, ...)
+    local n, a = select("#", ...), { ... }
+    timer_seq = timer_seq + 1
+    local due = (clock_now or timer_vt) + math.max(0, tonumber(secs) or 0)
+    scheduled[#scheduled + 1] = { due = due, seq = timer_seq, fn = function() return fn((table.unpack or unpack)(a, 1, n)) end, orig = fn }
+end
+function UIManager:schedule(t, fn, ...) return self:scheduleIn(uitime.to_s((tonumber(t) or 0) - uitime.monotonic()), fn, ...) end -- t: ui/time
 function UIManager:nextTick(fn, ...) return self:scheduleIn(0, fn, ...) end
 function UIManager:tickAfterNext(fn, ...) return self:scheduleIn(0, fn, ...) end
-function UIManager:unschedule(fn) for i = #scheduled, 1, -1 do if scheduled[i].orig == fn then table.remove(scheduled, i) end end end
+function UIManager:unschedule(fn)
+    for i = #scheduled, 1, -1 do if scheduled[i].orig == fn then table.remove(scheduled, i) end end
+    for _, t in ipairs(running_batch) do if t.orig == fn then t.cancelled = true end end -- not run yet in this round
+end
 function UIManager:forceRePaint() end
 function UIManager:waitForVSync() end
 function UIManager:getTopmostVisibleWidget() return shown[#shown] end
@@ -535,8 +644,8 @@ function UIManager:sendEvent() end
 function UIManager:askForRestart() end
 function UIManager:setIgnoreTouchInput() end
 function UIManager:discardEvents() end
-function UIManager:getTime() return 0 end
-function UIManager:getElapsedTimeSinceBoot() return 0 end
+function UIManager:getTime() return uitime.monotonic() end
+function UIManager:getElapsedTimeSinceBoot() return uitime.monotonic() end
 setmetatable(UIManager, { __index = function(_, k) addUnknown("UIManager:" .. k) return function() end end })
 
 -- ------------------------------------------------------------------ device, fonts, settings, storage
@@ -757,14 +866,14 @@ local mods = {
         return c
     end)(), ["ui/widget/menu"] = Menu, ["ui/widget/titlebar"] = TitleBar,
     ["ui/widget/virtualkeyboard"] = WidgetContainer, ["ui/widget/inputtext"] = class("InputText"),
-    ["ui/geometry"] = Geom, ["ui/gesturerange"] = GestureRange, ["ui/uimanager"] = UIManager, ["ui/font"] = Font,
+    ["ui/time"] = uitime, ["ui/geometry"] = Geom, ["ui/gesturerange"] = GestureRange, ["ui/uimanager"] = UIManager, ["ui/font"] = Font,
     ["ffi/blitbuffer"] = Blitbuffer, ["device"] = Device, ["luasettings"] = LuaSettings, ["libs/libkoreader-lfs"] = lfs,
     ["gettext"] = setmetatable({ ngettext = function(a, b, n) return n == 1 and a or b end, pgettext = function(_, s) return s end },
         { __call = function(_, s) return s end }),
     ["logger"] = logger, ["json"] = json, ["rapidjson"] = json, ["socket.http"] = http, ["ssl.https"] = http,
     ["socketutil"] = socketutil, ["ltn12"] = ltn12, ["ui/network/manager"] = NetworkMgr,
     ["datastorage"] = { getDataDir = function() return TMP end, getSettingsDir = function() return TMP end, getHistoryDir = function() return TMP end, getFullDataDir = function() return TMP end, getDocSettingsDir = function() return TMP end },
-    ["socket"] = { gettime = function() return os.time() end, bind = function() return nil, NET_FAIL end, connect = function() return nil, NET_FAIL end, sleep = function() end, select = function() return {}, {}, "timeout" end,
+    ["socket"] = { gettime = function() if clock_now then return clock_now end return os.time() end, bind = function() return nil, NET_FAIL end, connect = function() return nil, NET_FAIL end, sleep = function() end, select = function() return {}, {}, "timeout" end,
         tcp = function() return setmetatable({}, { __index = function(_, k) return function() if k == "settimeout" or k == "close" or k == "setoption" then return 1 end return nil, NET_FAIL end end }) end,
         udp = function() return setmetatable({}, { __index = function(_, k) return function() if k == "settimeout" or k == "close" or k == "setoption" then return 1 end return nil, NET_FAIL end end }) end,
         dns = { toip = function() return nil, NET_FAIL end, gethostname = function() return "kobo" end } },
@@ -822,7 +931,9 @@ p:close()
 package.loaded["kt_common"] = { dataDir = function(app) local d = TMP .. "/" .. app os.execute("mkdir -p '" .. d .. "'") return d end }
 os.getenv = (function(orig) return function(k) if k == "KT_APP" then return APP end return orig(k) end end)(os.getenv)
 
-local plugin = apps_dir .. "/kt_" .. APP .. ".koplugin"
+-- KT_MOCK_PLUGIN=<dir.koplugin>: load the app from there instead of apps/ (the mock's own self-test)
+local plugin = os.getenv("KT_MOCK_PLUGIN") or (apps_dir .. "/kt_" .. APP .. ".koplugin")
+if os.getenv("KT_MOCK_PLUGIN") then package.path = plugin .. "/?.lua;" .. package.path end
 local ok, e = pcall(dofile, plugin .. "/main.lua")
 if not ok then err("main.lua: " .. tostring(e)) end
 local kitok, kite = pcall(dofile, apps_dir .. "/kt_kit.koplugin/main.lua") -- themes title bars, like on the Kobo
@@ -837,19 +948,51 @@ end
 
 -- ------------------------------------------------------------------ drive it
 local frame = newBB(W, H)
+local notes, noted = {}, {} -- mock-level warnings, always printed (no-op taps, timer cap, ...)
+local function note(msg) if not noted[msg] then noted[msg] = true; notes[#notes + 1] = msg end end
+
 local function paint()
     tappables = {}
     frame:paintRect(0, 0, W, H, Color8(255))
     for _, w in ipairs(shown) do
         if type(w) == "table" and w.paintTo then
+            local n0 = #tappables
             local okp, ep = xpcall(function() w:paintTo(frame, 0, 0) end, debug.traceback)
             if not okp then err("paint: " .. tostring(ep)) end
+            for k = n0 + 1, #tappables do tappables[k].win = w end
         end
     end
 end
 
--- gesture-handling widgets (boards): collect after paint, with their dimen
-local function boards()
+-- Which shown widgets get input: like KOReader's UIManager, the topmost one that is not a toast, and
+-- below it only widgets marked is_always_active. (Taps never reach what is under a dialog.)
+local function inputWindows()
+    local out = {}
+    for i = #shown, 1, -1 do
+        local w = shown[i]
+        if type(w) == "table" and not w.toast then
+            out[w] = true
+            for j = i - 1, 1, -1 do if type(shown[j]) == "table" and shown[j].is_always_active then out[shown[j]] = true end end
+            break
+        end
+    end
+    return out
+end
+local function windowOf(target)
+    local seen = {}
+    local function has(w, depth)
+        if type(w) ~= "table" or seen[w] or depth > 40 then return false end
+        if w == target then return true end
+        seen[w] = true
+        for _, c in ipairs(w) do if has(c, depth + 1) then return true end end
+        for _, k in ipairs({ "board", "frame", "vg", "layout", "container", "inner" }) do if has(rawget(w, k), depth + 1) then return true end end
+        return false
+    end
+    for i = #shown, 1, -1 do if has(shown[i], 0) then return shown[i] end end
+end
+
+-- gesture-handling widgets (boards): collect after paint, with their dimen (win = only that window's)
+local function boards(win)
     local out = {}
     local seen = {}
     local function walk(w, depth)
@@ -862,84 +1005,242 @@ local function boards()
             if type(c) == "table" then walk(c, depth + 1) end
         end
     end
-    for _, s in ipairs(shown) do walk(s, 0) end
+    if win then walk(win, 0) else for _, s in ipairs(shown) do walk(s, 0) end end
     return out
+end
+-- does widget b have a handler for gesture kind?
+local function handles(b, kind)
+    if type(b.ges_events) ~= "table" then return false end
+    for ev, spec in pairs(b.ges_events) do
+        if type(spec) == "table" then
+            for _, g in ipairs(spec) do
+                if type(g) == "table" and g.ges == kind and type(b["on" .. (spec.event or ev)]) == "function" then return true end
+            end
+        end
+    end
+    return false
 end
 
 -- KT_MOCK_GESTURES=1: swipes go in all 8 directions (picked from the tap point, so the tap
 -- sequence is unchanged) and boards also get pan / hold-pan drags with their releases.
 local GESTURES = os.getenv("KT_MOCK_GESTURES")
 local DIRS8 = { "west", "east", "north", "south", "northwest", "northeast", "southwest", "southeast" }
-local function fireGesture(b, kind, x, y, dx, dy)
+local function makeGes(kind, x, y, dx, dy)
+    local dir = GESTURES and DIRS8[(x + y) % 8 + 1] or "west"
+    dx, dy = dx or 0, dy or 0
+    local ge = { ges = kind, pos = Geom:new{ x = x, y = y, w = 0, h = 0 }, direction = dir, distance = 200, time = uitime.monotonic() }
+    if GESTURES then
+        ge.start_pos = Geom:new{ x = x - dx, y = y - dy, w = 0, h = 0 }
+        ge.end_pos = Geom:new{ x = x, y = y, w = 0, h = 0 }
+        ge.relative = { x = dx, y = dy }
+    end
+    return ge
+end
+-- one widget's ges_events, like KOReader's InputContainer:onGesture: every range that matches the
+-- gesture (kind, point, direction) calls on<Event>(self, args, ges); a handler returning true stops it.
+-- Returns called (some handler ran), consumed.
+local function widgetGesture(b, ge)
+    local called = false
+    if type(b.ges_events) ~= "table" then return false, false end
     for ev, spec in pairs(b.ges_events) do
-        local g = type(spec) == "table" and spec[1]
-        if g and g.ges == kind then
-            local h = b["on" .. ev]
-            if h then
-                local dir = GESTURES and DIRS8[(x + y) % 8 + 1] or "west"
-                dx, dy = dx or 0, dy or 0
-                local ge = { ges = kind, pos = Geom:new{ x = x, y = y, w = 0, h = 0 }, direction = dir, distance = 200 }
-                if GESTURES then
-                    ge.start_pos = Geom:new{ x = x - dx, y = y - dy, w = 0, h = 0 }
-                    ge.end_pos = Geom:new{ x = x, y = y, w = 0, h = 0 }
-                    ge.relative = { x = dx, y = dy }
+        if type(spec) == "table" then
+            for _, g in ipairs(spec) do
+                if type(g) == "table" and g.ges == ge.ges then
+                    local okm, m, why = pcall(g.match, g, ge)
+                    if okm and why == "range" then err(ge.ges .. " " .. ev .. ": its gesture range function returned nothing (KOReader would crash here)") end
+                    if not okm then m = true end -- a GestureRange the app built itself
+                    local h = m and b["on" .. (spec.event or ev)]
+                    if type(h) == "function" then
+                        called = true
+                        local okg, res = xpcall(function() return h(b, spec.args, ge) end, debug.traceback)
+                        if not okg then err(ge.ges .. " " .. ev .. ": " .. tostring(res)) return true, true end
+                        if res then return true, true end
+                        break -- next event name
+                    end
                 end
-                local okg, eg = xpcall(function() h(b, nil, ge) end, debug.traceback)
-                if not okg then err(kind .. " " .. ev .. ": " .. tostring(eg)) end
+            end
+        end
+    end
+    return called, false
+end
+local function fireGesture(b, kind, x, y, dx, dy)
+    return (widgetGesture(b, makeGes(kind, x, y, dx, dy)))
+end
+-- a gesture at a point, delivered the way KOReader does it: through a window's widget tree, children
+-- (the array part) before their parent, until a handler consumes it. Taps and holds on a button press it.
+local function deliver(win, kind, x, y, dx, dy)
+    local ge = makeGes(kind, x, y, dx, dy)
+    if kind == "tap" or kind == "hold" then
+        for k = #tappables, 1, -1 do
+            local t = tappables[k]
+            if t.win == win and x >= t.x and y >= t.y and x < t.x + t.w and y < t.y + t.h and (kind == "tap" or t.hold) then
+                local okt, et = xpcall(kind == "tap" and t.fn or t.hold, debug.traceback)
+                if not okt then err(kind .. " " .. tostring(t.label) .. ": " .. tostring(et)) end
                 return true
             end
         end
     end
+    local seen, called = {}, false
+    local function walk(w, depth)
+        if type(w) ~= "table" or seen[w] or depth > 60 or rawget(w, "__name") then return false end
+        seen[w] = true
+        for _, c in ipairs(w) do if walk(c, depth + 1) then return true end end
+        local c1, consumed = widgetGesture(w, ge)
+        called = called or c1
+        return consumed
+    end
+    walk(win, 0)
+    return called
 end
-
+local noop_gestures = 0
 local function runTimers(rounds)
     for _ = 1, rounds do
-        local batch = scheduled
-        scheduled = {}
-        if #batch == 0 then return end
-        for _, s in ipairs(batch) do
-            local okt, et = xpcall(s.fn, debug.traceback)
-            if not okt then err("timer: " .. tostring(et)) end
+        if #scheduled == 0 then return true end
+        table.sort(scheduled, function(a, b) if a.due ~= b.due then return a.due < b.due end return a.seq < b.seq end)
+        local batch, rest = scheduled, {}
+        if clock_now then
+            if scheduled[1].due > clock_now then clock_now = scheduled[1].due end
+            batch = {}
+            for _, t in ipairs(scheduled) do if t.due <= clock_now then batch[#batch + 1] = t else rest[#rest + 1] = t end end
+        else
+            timer_vt = math.max(timer_vt, scheduled[#scheduled].due)
+        end
+        scheduled = rest
+        running_batch = batch
+        for _, t in ipairs(batch) do
+            if not t.cancelled then
+                local okt, et = xpcall(t.fn, debug.traceback)
+                if not okt then err("timer: " .. tostring(et)) end
+            end
+        end
+        running_batch = {}
+        if #scheduled > TIMER_CAP then
+            note(string.format("more than %d timers pending (a timer that schedules several more each time?): kept the newest %d", TIMER_CAP, TIMER_CAP))
+            table.sort(scheduled, function(a, b) return a.seq < b.seq end)
+            local keep = {}
+            for k = #scheduled - TIMER_CAP + 1, #scheduled do keep[#keep + 1] = scheduled[k] end
+            scheduled = keep
         end
     end
-    scheduled = {}
+    return #scheduled == 0
+end
+-- with the mock clock: let secs pass, running each timer at its due time (at most cap rounds)
+local function advanceClock(secs, cap)
+    local stop = clock_now + secs
+    for _ = 1, cap or 100 do
+        table.sort(scheduled, function(a, b) if a.due ~= b.due then return a.due < b.due end return a.seq < b.seq end)
+        if not scheduled[1] or scheduled[1].due > stop then clock_now = math.max(clock_now, stop) return true end
+        runTimers(1)
+    end
+    note(string.format("timers still due after %d rounds in %g s of mock time: moved the clock on, they run later", cap or 100, secs))
+    clock_now = math.max(clock_now, stop)
+    return false
+end
+-- after each tap or press: two rounds of timers, or with the mock clock KT_MOCK_CLOCK seconds of time
+local function passTime()
+    if clock_now then advanceClock(CLOCK_STEP) else runTimers(2) end
+end
+-- run timers until none is left, at most cap rounds (a repeating timer never ends: reports the cap)
+local function settle(cap)
+    cap = cap or 50
+    for r = 1, cap do if runTimers(1) then return true, r end end
+    return false, cap
 end
 
 paint()
 runTimers(3)
 paint()
--- Scripted UI test: KT_MOCK_SCRIPT=<file.lua> runs that file instead of random taps. It gets a table
--- `ui` with paint(), press(pattern) (a button / menu item / dialog button whose label matches),
--- tapBoard(fx, fy) (a tap at a fraction of the biggest board widget), timers(n), shown, check(cond, msg).
+-- Scripted UI test: KT_MOCK_SCRIPT=<file.lua> runs that file instead of random taps. It gets a table `ui`:
+--   paint(), labels(), shown, check(cond, msg)
+--   press(pattern): a button / menu item / dialog button whose label matches (Lua pattern), on the
+--     widget that has input (the top one); one only under a dialog is still pressed, with a note
+--   tapBoard(fx, fy[, kind]): a tap (or hold, ...) at a fraction of the board: the biggest widget on the
+--     top screen with a handler for that gesture (one marked kt_board = true wins); a tap that reaches
+--     no handler is an error
+--   tap(x, y[, kind]): a gesture at a screen point, delivered like KOReader does (buttons, then the
+--     widget tree, children first); returns whether anything handled it
+--   timers(n): n rounds of timers (pending ones are kept between calls)
+--   settle(cap): timers until none is left (at most cap rounds, default 50); returns done, rounds
+--   advance(secs): with KT_MOCK_CLOCK, move the clock on and run the timers due by then
+--   now(): the mock clock (nil without KT_MOCK_CLOCK); notes: the mock's warnings so far
 if os.getenv("KT_MOCK_SCRIPT") then
-    local ui = { shown = shown }
+    local ui = { shown = shown, notes = notes }
     function ui.paint() paint() end
     function ui.labels() paint() local t = {} for _, x in ipairs(tappables) do t[#t + 1] = x.label end return t end
     function ui.press(pat)
         paint()
+        local inw, found, below = inputWindows(), nil, nil
         for k = #tappables, 1, -1 do
             local t = tappables[k]
             if t.label and t.label:find(pat) then
-                local okp, ep = xpcall(t.fn, debug.traceback)
-                if not okp then err("press " .. t.label .. ": " .. tostring(ep)) end
-                runTimers(2)
-                return true
+                if inw[t.win] then found = t break end
+                below = below or t
             end
+        end
+        local t = found or below
+        if t then
+            if not found then note("press '" .. pat .. "' found its button only under a dialog: pressed it anyway, though in KOReader that tap would reach the dialog") end
+            local okp, ep = xpcall(t.fn, debug.traceback)
+            if not okp then err("press " .. t.label .. ": " .. tostring(ep)) end
+            passTime()
+            return true
         end
         err("no button matching '" .. pat .. "' (have: " .. table.concat(ui.labels(), " | ") .. ")")
         return false
     end
     function ui.tapBoard(fx, fy, kind)
+        kind = kind or "tap"
         paint()
-        local b -- the biggest board (the header band is a board too)
-        for _, x in ipairs(boards()) do if not b or x.dimen.w * x.dimen.h > b.dimen.w * b.dimen.h then b = x end end
-        if not b then err("no board") return end
+        local inw = inputWindows()
+        local b, marked, under
+        for _, x in ipairs(boards()) do
+            if handles(x, kind) then
+                if inw[windowOf(x)] then
+                    if x.kt_board then if not marked or x.dimen.w * x.dimen.h > marked.dimen.w * marked.dimen.h then marked = x end end
+                    if not b or x.dimen.w * x.dimen.h > b.dimen.w * b.dimen.h then b = x end
+                elseif not under or x.dimen.w * x.dimen.h > under.dimen.w * under.dimen.h then under = x end
+            end
+        end
+        b = marked or b
+        if not b and under then
+            b = under
+            local top = shown[#shown]
+            note("tapBoard reached a board under a dialog (" .. tostring(top and top.__name) .. " '" .. tostring(top and (top.text or top.title) or ""):sub(1, 40):gsub("\n", " ") .. "'): tapped it anyway, though in KOReader that tap would reach the dialog")
+        end
+        if not b then err("tapBoard: no board widget handles a '" .. kind .. "' gesture") return false end
         local d = b.dimen
-        fireGesture(b, kind or "tap", d.x + math.floor(d.w * fx), d.y + math.floor(d.h * fy))
-        runTimers(2)
+        local x, y = d.x + math.floor(d.w * fx), d.y + math.floor(d.h * fy)
+        local called = fireGesture(b, kind, x, y)
+        if not called then err(string.format("tapBoard(%.3g, %.3g): the %s at %d,%d is outside the board's gesture range", fx, fy, kind, x, y)) end
+        passTime()
+        return called
     end
-    function ui.timers(n) runTimers(n or 1) end
+    function ui.tap(x, y, kind)
+        paint()
+        local called = false
+        for w in pairs(inputWindows()) do called = deliver(w, kind or "tap", x, y) or called end
+        passTime()
+        return called
+    end
+    function ui.timers(n) return runTimers(n or 1) end
+    function ui.settle(cap)
+        local done, r = settle(cap)
+        if not done then note("ui.settle: timers still pending after " .. r .. " rounds (a repeating timer?)") end
+        return done, r
+    end
+    function ui.advance(secs, cap)
+        if not clock_now then err("ui.advance needs KT_MOCK_CLOCK") return false end
+        return advanceClock(secs, cap or 10000)
+    end
+    function ui.now() return clock_now end
     function ui.check(c, msg) if not c then err("check: " .. msg) end end
+    -- the newest error must match pat (a test of the mock that expects one): it is taken off the list
+    function ui.expectError(pat, msg)
+        local last = errors[#errors]
+        if last and last:find(pat) then table.remove(errors) return true end
+        err("check: expected an error matching '" .. pat .. "'" .. (msg and (" (" .. msg .. ")") or "") .. ", got " .. tostring(last))
+        return false
+    end
     local fn, e = loadfile(os.getenv("KT_MOCK_SCRIPT"))
     if not fn then err("script: " .. tostring(e)) else
         local oks, es = xpcall(function() fn(ui) end, debug.traceback)
@@ -959,10 +1260,14 @@ for i = 1, TAPS do
         dialogs = dialogs + 1
         UIManager:close(top)
     else
-        local bs = boards()
+        -- only the widget that has input (the top one) can be tapped, as in KOReader
+        local inw = inputWindows()
+        local avail, bs = {}, {}
+        for _, t in ipairs(tappables) do if inw[t.win] then avail[#avail + 1] = t end end
+        for w in pairs(inw) do for _, b in ipairs(boards(w)) do bs[#bs + 1] = b end end
         local pick = rand(3)
-        if pick < 2 and #tappables > 0 then
-            local t = tappables[rand(#tappables) + 1]
+        if pick < 2 and #avail > 0 then
+            local t = avail[rand(#avail) + 1]
             -- don't press the app's own Exit before the other buttons had a go
             if not (t.label and t.label:match("[Ee]xit") and i < TAPS - 2) then
                 if os.getenv("KT_MOCK_TRACE") then io.stderr:write("tap ", i, " ", tostring(t.label), "\n") end
@@ -972,28 +1277,32 @@ for i = 1, TAPS do
             end
         elseif #bs > 0 then
             local b = bs[rand(#bs) + 1]
+            local win = windowOf(b) or top
             local d = b.dimen
             local x, y = d.x + rand(math.max(1, d.w)), d.y + rand(math.max(1, d.h))
             -- keep away from the header's Exit box (top right) until the last taps
             if y < 140 and x > W - 160 and i < TAPS - 2 then x = W - 400 end
             if os.getenv("KT_MOCK_TRACE") then io.stderr:write("board ", i, " ", x, ",", y, "\n") end
-            if not fireGesture(b, rand(4) == 0 and "hold" or "tap", x, y) then fireGesture(b, "touch", x, y) end
-            if rand(5) == 0 then fireGesture(b, "swipe", x, y) end
+            -- delivered at that point through the screen's widgets (a full-screen swipe catcher no longer
+            -- swallows taps meant for the board inside it)
+            local kind = rand(4) == 0 and "hold" or "tap"
+            if not deliver(win, kind, x, y) and not deliver(win, "touch", x, y) then noop_gestures = noop_gestures + 1 end
+            if rand(5) == 0 then deliver(win, "swipe", x, y) end
             if GESTURES and rand(4) == 0 then -- a drag across the board, then its release
                 local hold = rand(2) == 0
                 local x2, y2 = d.x + rand(math.max(1, d.w)), d.y + rand(math.max(1, d.h))
                 for s = 1, 3 do
                     local px, py = x + math.floor((x2 - x) * s / 3), y + math.floor((y2 - y) * s / 3)
-                    fireGesture(b, hold and "hold_pan" or "pan", px, py, px - x, py - y)
+                    deliver(win, hold and "hold_pan" or "pan", px, py, px - x, py - y)
                 end
-                if not fireGesture(b, hold and "hold_pan_release" or "pan_release", x2, y2, x2 - x, y2 - y) and hold then
-                    fireGesture(b, "hold_release", x2, y2)
+                if not deliver(win, hold and "hold_pan_release" or "pan_release", x2, y2, x2 - x, y2 - y) and hold then
+                    deliver(win, "hold_release", x2, y2)
                 end
             end
             tapped = tapped + 1
         end
     end
-    runTimers(2)
+    passTime()
 end
 -- the picture: the app as left, without dialogs still open on top
 while #shown > 1 do UIManager:close(shown[#shown]) end
@@ -1006,6 +1315,8 @@ for k, n in pairs(unknown) do unk[#unk + 1] = k .. " x" .. n end
 table.sort(unk)
 print(string.format("%s: %d errors, %d taps, %d dialogs closed, %d widgets shown%s", APP, #errors, tapped, dialogs, #shown, closed and ", closed" or ""))
 for i, e in ipairs(errors) do if i <= 8 then print("  ERROR " .. e:gsub("\n", "\n        ")) end end
+if noop_gestures > 0 and os.getenv("KT_MOCK_VERBOSE") then note(noop_gestures .. " board gestures reached no handler") end
+for i, n in ipairs(notes) do if i <= 8 then print("  NOTE " .. n) end end
 if os.getenv("KT_MOCK_VERBOSE") then
     for _, w in ipairs(warnings) do print("  warn " .. w) end
     if #unk > 0 then print("  mock gaps: " .. table.concat(unk, ", ")) end
