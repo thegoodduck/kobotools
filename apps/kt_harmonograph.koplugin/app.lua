@@ -26,6 +26,6 @@ return function(on_close)
     end
     pad = K.drawpad(W, H, K.WHITE, { tap = function() make(); pad:refreshAll() end })
     G = K.game{ title = "Harmonograph", color = K.C.teal, board_widget = pad, on_close = on_close, rows = {
-        { { text = "New drawing", bg = K.C.lteal, callback = function() K.work("Swinging pendulums…", make, function() G.redraw(true) end) end }, { text = "Save PNG", callback = function() pad:save("harmonograph") end } } } }
+        { { text = "New drawing", bg = K.C.lteal, callback = function() K.busy("Swinging pendulums…", make, function() G.redraw(true) end) end }, { text = "Save PNG", callback = function() pad:save("harmonograph") end } } } }
     make(); G.set("Tap for a new drawing"); G.show()
 end

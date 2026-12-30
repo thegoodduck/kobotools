@@ -78,7 +78,7 @@ return function(on_close)
         end
     end
     pad = K.drawpad(W, H, K.WHITE, { tap = function() make(); pad:refreshAll() end })
-    local function go() K.work("Generating " .. STY[sty] .. "…", make, function() G.set(STY[sty] .. " — tap for another"); G.redraw(true) end) end
+    local function go() K.busy("Generating " .. STY[sty] .. "…", make, function() G.set(STY[sty] .. " — tap for another"); G.redraw(true) end) end
     G = K.game{ title = "Generative Art", color = K.C.purple, board_widget = pad, on_close = on_close, rows = {
         { { text = "Style", callback = function() sty = sty % #STY + 1; go() end }, { text = "New", bg = K.C.lpurple, callback = go }, { text = "Save PNG", callback = function() pad:save("genart") end } } } }
     make(); G.set(STY[sty] .. " — tap for another"); G.show()

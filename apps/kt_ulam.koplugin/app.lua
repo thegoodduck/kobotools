@@ -29,7 +29,7 @@ return function(on_close)
         end
     end
     pad = K.drawpad(W, H, K.WHITE, {})
-    local function redo() K.work("Finding primes…", draw, function() G.set(string.format("Cell %d px — colours: %s", cs, ({ "by n mod 6", "gold", "by size" })[colorMode])); G.redraw(true) end) end
+    local function redo() K.busy("Finding primes…", draw, function() G.set(string.format("Cell %d px — colours: %s", cs, ({ "by n mod 6", "gold", "by size" })[colorMode])); G.redraw(true) end) end
     G = K.game{ title = "Ulam Spiral", color = K.C.navy, board_widget = pad, on_close = on_close, rows = {
         { { text = "Zoom", callback = function() cs = cs == 6 and 3 or (cs == 3 and 12 or 6); redo() end }, { text = "Colours", callback = function() colorMode = colorMode % 3 + 1; redo() end },
           { text = "Save PNG", callback = function() pad:save("ulam") end } } } }
