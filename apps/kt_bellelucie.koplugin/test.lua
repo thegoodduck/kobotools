@@ -103,6 +103,19 @@ do
                     if not legal then bad = bad + 1 check(false, ("seed %d %s: illegal move of %d/%d"):format(seed, what, m.first.r, m.first.s)) end
                 end
             end
+            -- every fan stays inside its own slot (long fans close up)
+            for _, d in ipairs(A.paint()) do
+                if d[2] + d[4] > A.bh or d[1] + d[3] > A.bw then check(false, "seed " .. seed .. ": a card drawn off the board") return false end
+            end
+            for i = 1, 18 do
+                local n = #s.fans[i]
+                if n > 1 then
+                    local fx = fanXY(i)
+                    local last
+                    for _, d in ipairs(A.drawn) do if d[1] >= fx and d[1] < fx + FW and d[2] == select(2, fanXY(i)) then last = math.max(last or 0, d[1] + d[3]) end end
+                    if last and last > fx + FW - 5 then check(false, "seed " .. seed .. ": fan " .. i .. " of " .. n .. " runs into the next one") return false end
+                end
+            end
             prev = H.copy(s)
         end, { skip = { "Rules" } })
     end
