@@ -83,7 +83,12 @@ return function(on_close)
                 fresh = false
                 result = nil
             end
-            if ins == "Ans" then ins = Parser.format(ans) end
+            if ins == "Ans" then
+                ins = Parser.format(ans)
+                -- after a number, ")" or a constant, Ans multiplies: "2" Ans(=5) is 2(5), not 25
+                local lc = lastChar()
+                if lc:match("^[%d%.%)%%e]$") or lc == "\u{3c0}" then ins = "(" .. ins .. ")" end
+            end
             if isop and expr == "" and key ~= "\u{2212}" then return end
             if isop and OPS[lastChar()] and key ~= "\u{2212}" then
                 expr = expr:gsub("[%z\1-\127\194-\244][\128-\191]*$", "")
@@ -119,7 +124,7 @@ return function(on_close)
             while #t > 3 do
                 local w = UI.text(t, 44, {}):getSize().w
                 if w <= inner then return t end
-                t = "\u{2026}" .. t:sub(#t - math.max(1, #t - 6) + 1)
+                t = "\u{2026}" .. (t:sub(#t - math.max(1, #t - 6) + 1):gsub("^[\128-\191]+", "")) -- never start inside a UTF-8 character
             end
             return t
         end
