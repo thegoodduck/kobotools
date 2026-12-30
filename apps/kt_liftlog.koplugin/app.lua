@@ -1,6 +1,17 @@
 -- Lift Log: Strength training log: sets of weight × reps per exercise, estimated one-rep max and progress charts
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     local st = K.settings("liftlog")
     local s = st:readSetting("s") or { ex = { "Squat", "Bench press", "Deadlift", "Overhead press", "Row" }, cur = 1, sets = {} }
     local G
@@ -33,12 +44,15 @@ return function(on_close)
     G = K.game{ title = "Lift Log", color = K.C.red, paint = paint, on_close = on_close, rows = {
         { { text = "Exercise…", callback = function() local o = {} for i, e in ipairs(s.ex) do o[i] = e end o[#o + 1] = "＋ New exercise" K.choose("Exercise", o, function(i) if s.ex[i] then s.cur = i; save(); G.redraw() else K.input("New exercise", "", function(t) if t ~= "" then s.ex[#s.ex + 1] = t; s.cur = #s.ex; save(); G.redraw() end end) end end) end },
           { text = "＋ Set", callback = function() K.form("Set of " .. s.ex[s.cur], { { "Weight", "", num = true }, { "Reps", 5, num = true } }, function(v)
-              local wt, r = tonumber(v[1]), math.floor(tonumber(v[2]) or 0)
+              local wt, bad = typed(v[1], "Weight"); if bad then return end
+              local r, bad2 = typed(v[2], "Reps", true); if bad2 then return end
+              r = r or 0
               if wt and r > 0 then s.sets[#s.sets + 1] = { ex = s.ex[s.cur], w = wt, r = r, d = K.today() }; save(); G.redraw() end
           end) end },
           { text = "Undo", callback = function() for i = #s.sets, 1, -1 do if s.sets[i].ex == s.ex[s.cur] then table.remove(s.sets, i); break end end save(); G.redraw() end },
           { text = "Plates…", callback = function() K.input("Target bar weight (kg, 20 kg bar)", "", function(t)
-              local wt = tonumber(t); if not wt or wt < 20 then return end
+              local wt = typed(t, "Target bar weight"); if not wt then return end
+              if wt < 20 then K.info("The bar alone weighs 20 kg.") return end
               local per = (wt - 20) / 2
               local out = {}
               for _, p in ipairs({ 25, 20, 15, 10, 5, 2.5, 1.25 }) do while per >= p - 1e-9 do out[#out + 1] = p; per = per - p end end

@@ -1,6 +1,17 @@
 -- Decision Matrix: Score options against weighted criteria to choose objectively
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     local st = K.settings("decision")
     local d = st:readSetting("d") or { options = { "Option A", "Option B" }, criteria = { { name = "Cost", w = 3 }, { name = "Quality", w = 2 } }, scores = {} }
     local m
@@ -24,7 +35,7 @@ return function(on_close)
                 names[#names + 1] = "Rename option"; names[#names + 1] = "Delete option"
                 K.choose("Score " .. d.options[o], names, function(c)
                     if c <= #d.criteria then
-                        K.input(d.criteria[c].name .. " score 0–10", "", function(t) d.scores[o .. "_" .. c] = K.clamp(tonumber(t) or 0, 0, 10); save(); build() end, tostring(d.scores[o .. "_" .. c] or 0), true)
+                        K.input(d.criteria[c].name .. " score 0–10", "", function(t) local n, bad = typed(t, "Score 0–10"); if bad then return end d.scores[o .. "_" .. c] = K.clamp(n or 0, 0, 10); save(); build() end, tostring(d.scores[o .. "_" .. c] or 0), true)
                     elseif c == #d.criteria + 1 then K.input("Option name", "", function(t) d.options[o] = t; save(); build() end, d.options[o])
                     else table.remove(d.options, o); d.scores = {}; save(); build() end
                 end)
@@ -37,9 +48,10 @@ return function(on_close)
             K.choose("Criteria", names, function(i)
                 local c = d.criteria[i]
                 K.form(c and "Edit criterion" or "New criterion", { { "Name (empty = delete)", c and c.name or "" }, { "Weight 1–5", c and c.w or 3, num = true } }, function(v)
+                    local w, bad = typed(v[2], "Weight 1–5", true); if bad then return end
                     if v[1] == "" then if c then table.remove(d.criteria, i); d.scores = {} end
-                    elseif c then c.name = v[1]; c.w = K.clamp(tonumber(v[2]) or 3, 1, 5)
-                    else d.criteria[#d.criteria + 1] = { name = v[1], w = K.clamp(tonumber(v[2]) or 3, 1, 5) } end
+                    elseif c then c.name = v[1]; c.w = K.clamp(w or 3, 1, 5)
+                    else d.criteria[#d.criteria + 1] = { name = v[1], w = K.clamp(w or 3, 1, 5) } end
                     save(); build()
                 end)
             end) end }

@@ -1,6 +1,17 @@
 -- Split Bills: Share trip or household costs: log who paid, see balances in colour and the fewest payments to settle up
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     local st = K.settings("splitbills")
     local s = st:readSetting("s") or { people = { "Ana", "Ben", "Cleo" }, items = {} }
     local G
@@ -65,7 +76,7 @@ return function(on_close)
         K.choose("Who paid?", s.people, function(i)
             local payer = s.people[i]
             K.form("Expense paid by " .. payer, { { "What for", "" }, { "Amount", "", num = true }, { "Shared among (names, blank = everyone)", "" } }, function(v)
-                local amt = tonumber(v[2])
+                local amt, bad = typed(v[2], "Amount"); if bad then return end
                 if not amt or amt <= 0 then K.info("Enter an amount.") return end
                 local among = {}
                 if v[3] ~= "" then for n in v[3]:gmatch("[^,]+") do n = n:gsub("^%s+", ""):gsub("%s+$", ""); for _, p in ipairs(s.people) do if p:lower() == n:lower() then among[#among + 1] = p end end end end

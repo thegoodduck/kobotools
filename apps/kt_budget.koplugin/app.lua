@@ -1,6 +1,17 @@
 -- Budget: Monthly budget envelopes with spending per category
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     local st = K.settings("budget")
     local month = os.date("%Y-%m")
     local cats = st:readSetting("cats") or { { name = "Groceries", limit = 400 }, { name = "Transport", limit = 120 }, { name = "Fun", limit = 150 }, { name = "Bills", limit = 600 } }
@@ -53,7 +64,7 @@ return function(on_close)
         local c = cats[math.floor(ty / rh) + 1]
         if not c then return end
         K.input("Spend in " .. c.name, "amount", function(t)
-            local a = tonumber(t)
+            local a = typed(t, "Spend in " .. c.name)
             if a then spend[#spend + 1] = { month = month, cat = c.name, amount = a, date = K.today() }; save(); status(); G.redraw() end
         end, "", true)
     end
@@ -64,11 +75,12 @@ return function(on_close)
             local t = {}
             for i = #spend, 1, -1 do local e = spend[i]; if e.month == month then t[#t + 1] = string.format("%s  %-12s %.2f", e.date or "", e.cat, e.amount) end end
             K.viewer("Spending " .. month, #t > 0 and table.concat(t, "\n") or "Nothing yet", { mono = true }) end } },
-        { { text = "＋ Category", callback = function() K.form("New category", { { "Name", "" }, { "Monthly limit", 100, num = true } }, function(v) if v[1] ~= "" then cats[#cats + 1] = { name = v[1], limit = tonumber(v[2]) or 100 }; save(); status(); G.redraw() end end) end },
+        { { text = "＋ Category", callback = function() K.form("New category", { { "Name", "" }, { "Monthly limit", 100, num = true } }, function(v) local lim, bad = typed(v[2], "Monthly limit"); if bad then return end if v[1] ~= "" then cats[#cats + 1] = { name = v[1], limit = lim or 100 }; save(); status(); G.redraw() end end) end },
           { text = "Edit limits", callback = function()
             local names = {} for i, c in ipairs(cats) do names[i] = c.name .. " (" .. c.limit .. ")" end
             K.choose("Category", names, function(i) K.form(cats[i].name, { { "Name", cats[i].name }, { "Limit", cats[i].limit, num = true } }, function(v)
-                if v[1] == "" then table.remove(cats, i) else cats[i].name = v[1]; cats[i].limit = tonumber(v[2]) or cats[i].limit end
+                local lim, bad = typed(v[2], "Limit"); if bad then return end
+                if v[1] == "" then table.remove(cats, i) else cats[i].name = v[1]; cats[i].limit = lim or cats[i].limit end
                 save(); status(); G.redraw() end) end) end },
           { text = "Undo last", callback = function() table.remove(spend); save(); status(); G.redraw() end } } } }
     G.set("Tap a category to add spending"); status(); G.show()

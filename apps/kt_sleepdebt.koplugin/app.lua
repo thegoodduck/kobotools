@@ -1,6 +1,17 @@
 -- Sleep Debt: Log hours slept each night; see your sleep debt against your need over the last two weeks
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     local st = K.settings("sleepdebt")
     local s = st:readSetting("s") or { need = 8, log = {} }
     local G
@@ -33,8 +44,8 @@ return function(on_close)
         K.drawWrapped(bb, "Debt adds up the shortfall over the nights you've logged in the last 14 days. Paying it back takes a few early nights, not one long lie-in.", 22, x + 30, cy + chh + 50, w - 60, K.DARK)
     end
     G = K.game{ title = "Sleep Debt", color = K.C.navy, paint = paint, on_close = on_close, rows = {
-        { { text = "Last night…", callback = function() K.input("Hours slept last night", "e.g. 7.5", function(t) local v = tonumber(t); if v then s.log[K.today()] = v; save(); G.redraw() end end, "", true) end },
-          { text = "Other night…", callback = function() K.form("Hours slept", { { "Date (YYYY-MM-DD)", K.ymd(K.dayNum(K.today()) - 1) }, { "Hours", "", num = true } }, function(v) if K.dayNum(v[1]) and tonumber(v[2]) then s.log[v[1]] = tonumber(v[2]); save(); G.redraw() end end) end },
-          { text = "My need…", callback = function() K.input("Hours of sleep you need", "", function(t) local v = tonumber(t); if v then s.need = v; save(); G.redraw() end end, tostring(s.need), true) end } } } }
+        { { text = "Last night…", callback = function() K.input("Hours slept last night", "e.g. 7.5", function(t) local v = typed(t, "Hours slept last night"); if v then s.log[K.today()] = v; save(); G.redraw() end end, "", true) end },
+          { text = "Other night…", callback = function() K.form("Hours slept", { { "Date (YYYY-MM-DD)", K.ymd(K.dayNum(K.today()) - 1) }, { "Hours", "", num = true } }, function(v) local h = typed(v[2], "Hours"); if K.dayNum(v[1]) and h then s.log[v[1]] = h; save(); G.redraw() end end) end },
+          { text = "My need…", callback = function() K.input("Hours of sleep you need", "", function(t) local v = typed(t, "Hours of sleep you need"); if v then s.need = v; save(); G.redraw() end end, tostring(s.need), true) end } } } }
     G.set("Log each morning"); G.show()
 end

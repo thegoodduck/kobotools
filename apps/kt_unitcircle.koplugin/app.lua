@@ -1,6 +1,17 @@
 -- Unit Circle: Explore sine, cosine and tangent: tap an angle on the circle and see the values and waves in colour
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     local st = K.settings("unitcircle")
     local ang = st:readSetting("ang", 30)
     local G
@@ -61,6 +72,6 @@ return function(on_close)
     G = K.game{ title = "Unit Circle", color = K.C.purple, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "−15°", callback = function() ang = (ang - 15) % 360; save(); G.redraw() end }, { text = "−1°", callback = function() ang = (ang - 1) % 360; save(); G.redraw() end },
           { text = "+1°", callback = function() ang = (ang + 1) % 360; save(); G.redraw() end }, { text = "+15°", callback = function() ang = (ang + 15) % 360; save(); G.redraw() end },
-          { text = "Angle…", callback = function() K.input("Angle in degrees", "", function(t) local v = tonumber(t); if v then ang = math.floor(v) % 360; save(); G.redraw() end end, tostring(ang), true) end } } } }
+          { text = "Angle…", callback = function() K.input("Angle in degrees", "", function(t) local v = typed(t, "Angle in degrees"); if v then ang = math.floor(v) % 360; save(); G.redraw() end end, tostring(ang), true) end } } } }
     G.set("Tap the circle to choose an angle (snaps to special angles)"); G.show()
 end

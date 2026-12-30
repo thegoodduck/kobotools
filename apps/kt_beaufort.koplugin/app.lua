@@ -1,6 +1,17 @@
 -- Beaufort Scale: Wind force 0–12 explained: speeds in km/h, mph and knots, sea state and land signs, in colour
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     local B = {
         { 0, "Calm", 0, 1, "Smoke rises vertically.", "Sea like a mirror." }, { 1, "Light air", 1, 5, "Smoke drifts; vanes still.", "Ripples without crests." },
         { 2, "Light breeze", 6, 11, "Wind felt on face; leaves rustle.", "Small wavelets." }, { 3, "Gentle breeze", 12, 19, "Leaves and twigs in motion; flags extend.", "Large wavelets, scattered whitecaps." },
@@ -35,6 +46,6 @@ return function(on_close)
     end
     G = K.game{ title = "Beaufort Scale", color = K.C.cyan, paint = paint, on_close = on_close, tap = function(tx, ty) local rh = math.floor((G.bh - 300) / 13); local i = math.floor(ty / rh) + 1; if B[i] then sel = i; G.redraw() end end, rows = {
         { { text = "Calmer", callback = function() sel = math.max(1, sel - 1); G.redraw() end }, { text = "Windier", callback = function() sel = math.min(13, sel + 1); G.redraw() end },
-          { text = "From speed…", callback = function() K.input("Wind speed in km/h", "", function(t) local v = tonumber(t); if v then for i, b in ipairs(B) do if v >= b[3] and v <= b[4] + 0.99 then sel = i end end G.redraw() end end, "", true) end } } } }
+          { text = "From speed…", callback = function() K.input("Wind speed in km/h", "", function(t) local v = typed(t, "Wind speed in km/h"); if v then for i, b in ipairs(B) do if v >= b[3] and v <= b[4] + 0.99 then sel = i end end G.redraw() end end, "", true) end } } } }
     G.set("Tap a force for details"); G.show()
 end
