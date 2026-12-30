@@ -267,6 +267,62 @@ int main(int argc, char **argv)
         ui.query[0] = 0;
     }
 
+    // search ranking: initials, tie-breaks by use, spaces at the ends, word starts before inside words
+    {
+        const char *ini[][2] = { { "gol", "life" }, { "toh", "hanoi" }, { "potd", "potd" }, { "TOH", "hanoi" } };
+        for (int t = 0; t < 4; t++) {
+            snprintf(ui.query, sizeof ui.query, "%s", ini[t][0]);
+            ui_search(&ui);
+            int want = ui_find_app(&ui, ini[t][1]), at = -1;
+            for (int i = 0; i < ui.nview && i < 5; i++) if (ui.view[i] == want) at = i;
+            // only labels with a word that starts with the letters ("Mini Golf" for gol) come before the initials
+            int ok = at >= 0;
+            for (int i = 0; i < at; i++) {
+                const char *lb = ui.apps[ui.view[i]].label, *f = strcasestr(lb, ini[t][0]);
+                ok &= f && (f == lb || f[-1] == ' ' || f[-1] == '-');
+            }
+            CHECK(want >= 0 && ok, "initials '%s' find %s in the top 5 after label word starts only (at %d)", ini[t][0], ini[t][1], at);
+        }
+        // among equally good matches the app opened most comes first; with no uses, A to Z
+        snprintf(ui.query, sizeof ui.query, "chess");
+        ui_search(&ui);
+        int ich2 = ui_find_app(&ui, "chess"), icd = ui_find_app(&ui, "chessdaily"), icc = ui_find_app(&ui, "chessclock");
+        CHECK(ui.nview > 2 && ui.view[0] == ich2 && ui.view[1] == icc, "chess: Chess, then Chess Clock (A to Z)");
+        ui.apps[icd].uses = 9;
+        ui_search(&ui);
+        CHECK(ui.nview > 2 && ui.view[0] == icd, "chess: the most used of the label matches first (%s)", ui.apps[ui.view[0]].name);
+        int before = -1, after = -1;
+        for (int i = 0; i < ui.nview; i++) { if (ui.view[i] == ich2) before = i; if (!strcasestr(ui.apps[ui.view[i]].label, "chess") && after < 0) after = i; }
+        CHECK(before >= 0 && (after < 0 || before < after), "uses never lift a weaker match above a label match");
+        ui.apps[icd].uses = 0;
+        // spaces at the ends don't change the results
+        snprintf(ui.query, sizeof ui.query, "sudoku");
+        ui_search(&ui);
+        int n1 = ui.nview, first1 = ui.nview ? ui.view[0] : -1;
+        snprintf(ui.query, sizeof ui.query, "sudoku ");
+        ui_search(&ui);
+        CHECK(n1 > 0 && ui.nview == n1 && ui.view[0] == first1, "trailing space: same %d results (%d)", n1, ui.nview);
+        snprintf(ui.query, sizeof ui.query, " ");
+        ui_search(&ui);
+        CHECK(ui.nview == 0, "a lone space finds nothing");
+        // every result of a one-word query: label matches first, then word starts, then the rest
+        snprintf(ui.query, sizeof ui.query, "time");
+        ui_search(&ui);
+        int last = -1, sorted = 1;
+        for (int i = 0; i < ui.nview; i++) {
+            const App *ap = &ui.apps[ui.view[i]];
+            int r = strcasestr(ap->label, "time") ? 0 : 1;
+            if (r < last) sorted = 0;
+            last = r;
+        }
+        CHECK(ui.nview > 5 && sorted, "time: every label match before description matches (%d results)", ui.nview);
+        // "chess clock": both words start label words: Chess Clock before apps that only mention them
+        snprintf(ui.query, sizeof ui.query, "clock chess");
+        ui_search(&ui);
+        CHECK(ui.nview && ui.view[0] == icc, "clock chess: Chess Clock first (%s)", ui.nview ? ui.apps[ui.view[0]].name : "-");
+        ui.query[0] = 0;
+    }
+
     // search ranking
     snprintf(ui.query, sizeof ui.query, "chess");
     ui_search(&ui);

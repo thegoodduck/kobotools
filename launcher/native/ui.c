@@ -965,25 +965,60 @@ static int typo_match(const char *text, const char *q)
     return 0;
 }
 
+// 1 if a word of s starts with w (case-insensitive)
+static int word_start(const char *s, const char *w)
+{
+    for (const char *p = s; (p = stristr(p, w)); p++)
+        if (p == s || !isalnum((unsigned char)p[-1])) return 1;
+    return 0;
+}
+
+// 1 if q (2+ letters or digits, no spaces) is the initials of the label's words: "gol" = Game of Life
+static int initials_match(const char *label, const char *q)
+{
+    size_t lq = strlen(q);
+    if (lq < 2) return 0;
+    char ini[32];
+    size_t n = 0;
+    for (const char *p = label; *p && n < sizeof ini - 1; p++)
+        if (isalnum((unsigned char)*p) && (p == label || !isalnum((unsigned char)p[-1]))) ini[n++] = (char)tolower((unsigned char)*p);
+    ini[n] = 0;
+    if (n != lq || n < 2) return 0;
+    for (size_t i = 0; i < lq; i++) if (ini[i] != tolower((unsigned char)q[i])) return 0;
+    return 1;
+}
+
+// Lower is better; -1 = no match. Within a rank, apps opened more often come first, then A to Z.
+//   0 the label starts with the query      1 a word of the label starts with it (every word, for several)
+//   2 the label's initials ("gol")          3 inside the label
+//   4 a word of the name, description or category starts with it (every word, for several)
+//   5 every word somewhere                   6 a typo in a word of the label
+//   7 inside a word of the description, name or category
 static int search_rank(const App *a, const char *q)
 {
     const char *p = stristr(a->label, q);
-    if (p == a->label) return 0;                       // label starts with it
-    if (p && !isalnum((unsigned char)p[-1])) return 1; // a word of the label starts with it
-    if (p) return 2;
-    if (stristr(a->name, q) || stristr(a->desc, q) || stristr(a->cat, q)) return 3;
-    // several words: each one somewhere in the label, name, description or category
-    if (strchr(q, ' ')) {
+    if (p == a->label) return 0;
+    if (p && !isalnum((unsigned char)p[-1])) return 1;
+    int multi = strchr(q, ' ') != NULL;
+    if (!multi && initials_match(a->label, q)) return 2;
+    if (p) return 3;
+    if (!multi && (word_start(a->name, q) || word_start(a->desc, q) || word_start(a->cat, q))) return 4;
+    if (multi) { // several words: each one somewhere in the label, name, description or category
         char buf[MAX_QUERY];
         snprintf(buf, sizeof buf, "%s", q);
-        int words = 0, found = 0;
+        int words = 0, found = 0, in_label = 0, starts = 0;
         for (char *w = strtok(buf, " "); w; w = strtok(NULL, " ")) {
             words++;
-            if (stristr(a->label, w) || stristr(a->name, w) || stristr(a->desc, w) || stristr(a->cat, w)) found++;
+            int lab = word_start(a->label, w), ws = lab || word_start(a->name, w) || word_start(a->desc, w) || word_start(a->cat, w);
+            in_label += lab;
+            starts += ws;
+            if (ws || stristr(a->label, w) || stristr(a->name, w) || stristr(a->desc, w) || stristr(a->cat, w)) found++;
         }
-        if (words > 1 && found == words) return 3;
+        if (words > 1 && found == words) return in_label == words ? 1 : starts == words ? 4 : 5;
+        return -1;
     }
-    if (!strchr(q, ' ') && typo_match(a->label, q)) return 4; // a typo in the name
+    if (typo_match(a->label, q)) return 6;
+    if (stristr(a->name, q) || stristr(a->desc, q) || stristr(a->cat, q)) return 7;
     return -1;
 }
 
@@ -992,6 +1027,7 @@ static int cmp_rank(const void *a, const void *b)
 {
     int x = *(const int *)a, y = *(const int *)b;
     if (rank_of[x] != rank_of[y]) return rank_of[x] - rank_of[y];
+    if (sort_ui->apps[x].uses != sort_ui->apps[y].uses) return sort_ui->apps[y].uses - sort_ui->apps[x].uses;
     return strcasecmp(sort_ui->apps[x].label, sort_ui->apps[y].label);
 }
 
@@ -999,10 +1035,16 @@ void ui_search(UI *ui)
 {
     ui->nview = 0;
     ui->page = 0;
-    if (!ui->query[0]) return;
+    // spaces at either end don't count ("chess " while starting a second word still finds Chess)
+    char q[MAX_QUERY];
+    const char *qs = ui->query;
+    while (*qs == ' ') qs++;
+    snprintf(q, sizeof q, "%s", qs);
+    for (size_t n = strlen(q); n && q[n - 1] == ' '; n--) q[n - 1] = 0;
+    if (!q[0]) return;
     for (int i = 0; i < ui->napps; i++) {
         if (ui->apps[i].hidden) continue;
-        int r = search_rank(&ui->apps[i], ui->query);
+        int r = search_rank(&ui->apps[i], q);
         if (r < 0) continue;
         rank_of[i] = r;
         ui->view[ui->nview++] = i;
