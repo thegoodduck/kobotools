@@ -47,6 +47,23 @@ do
     tapRow(A, 1); tapFound(A, 2)
     check(#A.o.keep.get().r[1] == 1, "9♥ can't go home on the 3♥")
 end
+-- the win counts once: Undo of the winning move takes it back, and winning again (now or after reopening)
+-- adds it once more
+do
+    local A = board({ { c(13, 1) } }, { 12, 13, 13, 13 })
+    local w0 = A.setting("wins") or 0
+    local function win(X) tapRow(X, 1); tapFound(X, 1) end
+    win(A)
+    check((A.status or ""):find("Castle taken") ~= nil and A.setting("wins") == w0 + 1, "the last King home wins and counts: " .. tostring(A.status))
+    A.press("Undo")
+    check(A.setting("wins") == w0 and #A.o.keep.get().r[1] == 1, "Undo puts the King back and takes the win back")
+    win(A)
+    check(A.setting("wins") == w0 + 1, "winning again after Undo counts the deal once (won " .. (A.setting("wins") - w0) .. " times)")
+    A.press("Undo")
+    local B = H.open("castle", { seed = 2, store = A.store })
+    win(B)
+    check(B.setting("wins") == w0 + 1, "undo, reopen and win again: still counted once (won " .. (B.setting("wins") - w0) .. " times)")
+end
 do
     local bad = 0
     for seed = 1, 30 do

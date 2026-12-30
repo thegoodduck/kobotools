@@ -79,6 +79,17 @@ do
     check((A.status or ""):find("won") ~= nil, "four suits K..A win: " .. tostring(A.status))
     for k = 1, 6 do A.tap(colX(k % 4 + 1), 30); A.tap(colX((k + 1) % 4 + 1), 600) end
     check(A.setting("stats").won == before + 1, "a win is counted once (counted " .. A.setting("stats").won - before .. " times)")
+    -- Undo takes the win back, so winning the deal again (now or after reopening) still counts it once
+    local function win(X) X.tap(colX(5), cardY(X.o.keep.get().cols, 5, 1)); X.tap(colX(4), 400) end
+    A.press("Undo")
+    check(A.setting("stats").won == before and #A.o.keep.get().cols[5] == 1, "Undo puts the A♣ back and takes the win back")
+    check(not (A.status or ""):find("won Scorpion"), "after Undo the status no longer says won: " .. tostring(A.status))
+    win(A)
+    check(A.setting("stats").won == before + 1, "winning again after Undo counts the deal once (won " .. A.setting("stats").won - before .. " times)")
+    A.press("Undo")
+    local B = H.open("scorpion", { seed = 2, store = A.store })
+    win(B)
+    check(B.setting("stats").won == before + 1, "undo, reopen and win again: still counted once (won " .. B.setting("stats").won - before .. " times)")
 end
 
 do

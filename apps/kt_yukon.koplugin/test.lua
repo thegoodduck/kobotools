@@ -99,6 +99,23 @@ do
     check(A.setting("stats").won == before + 1, "a win is counted once (won " .. A.setting("stats").won - before .. " times)")
 end
 
+-- Undo after a win takes the win back, so winning the same deal again (now or after reopening) counts once
+do
+    local A = board({ {}, {}, {}, {}, {}, {}, { c(13, 1) } }, { 12, 13, 13, 13 })
+    local before = A.setting("stats").won
+    local function win(X) X.tap(colX(7), cardY(X.o.keep.get().cols, 7, 1)); X.tap(colX(7), 20) end
+    win(A)
+    check(A.setting("stats").won == before + 1, "the win is counted")
+    A.press("Undo")
+    check(A.setting("stats").won == before and A.o.keep.get().found[1] == 12, "Undo puts the King back and takes the win back")
+    win(A)
+    check(A.setting("stats").won == before + 1, "winning again after Undo counts the deal once (won " .. A.setting("stats").won - before .. " times)")
+    A.press("Undo")
+    local B = H.open("yukon", { seed = 2, store = A.store })
+    win(B)
+    check(B.setting("stats").won == before + 1, "undo, reopen and win again: still counted once (won " .. B.setting("stats").won - before .. " times)")
+end
+
 -- a picked card that "Auto → foundations" sends home is no longer picked (tapping on used to crash)
 do
     local A = board({ { c(1, 1) }, { c(9, 4) }, {}, {}, {}, {}, {} })

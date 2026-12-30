@@ -122,7 +122,13 @@ return function(on_close)
             cols, found, sel = t.cols, t.found, nil; stats.played = math.max(stats.won or 0, stats.played - 1); st:saveSetting("stats", stats); st:flush() end },
         title = "Yukon", color = K.C.felt, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "New deal", callback = function() U.reset(); setup(); status(); G.redraw(true) end },
-          { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },
+          { text = "↶ Undo", callback = function()
+            local wasWon = won() and counted
+            if U.pop() then
+                -- undoing a win takes it back off the score, so winning the deal again counts it once
+                if wasWon and not won() then counted = false; stats.won = math.max(0, stats.won - 1); st:saveSetting("stats", stats); st:flush() end
+                status(); G.redraw()
+            else G.set("Nothing to undo"); G.redraw() end end },
           { text = "Auto → foundations", callback = U.wrap(function()
             local moved = true
             while moved do moved = false for i = 1, 7 do if #cols[i] > 0 and toFound(i, #cols[i]) then moved = true end end end

@@ -93,7 +93,9 @@ return function(on_close)
         local _, _, _, ch, band = geom(w, h)
         local n = #cols[i]
         if n <= 1 then return 0 end
-        return math.max(24, math.min(math.floor(ch * 0.3), math.floor((band - ch - 10) / (n - 1))))
+        -- a long column closes up to stay inside its band (a column holds at most 15 cards: 3 dealt
+        -- plus a run of 12 in one suit), so the top band never runs onto the lower one
+        return math.max(8, math.min(math.floor(ch * 0.3), math.floor((band - ch - 10) / (n - 1))))
     end
     local SUITCH = { "♠", "♥", "♦", "♣" }
     local function paint(bb, x, y, w, h)

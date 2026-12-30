@@ -58,6 +58,22 @@ do
     tapStock(A)
     check(#A.o.keep.get().stock == 0 and A.o.keep.get().waste[3].r == 9, "the stock turns a card onto the waste")
 end
+-- the win counts once: Undo of the last card takes the win back, and winning again (now or after
+-- reopening) adds it once more
+do
+    local A = board({ {}, {}, {}, { [1] = c(2, 2) } }, { c(9, 4) }, { c(1, 1) })
+    local w0 = A.setting("stats").won
+    tapCard(A, 4, 1)
+    check((A.status or ""):find("cleared") ~= nil and A.setting("stats").won == w0 + 1, "the last card clears the peaks and counts: " .. tostring(A.status))
+    A.press("Undo")
+    check(A.setting("stats").won == w0 and A.o.keep.get().cards[4][1] ~= nil, "Undo puts the card back and takes the win back")
+    tapCard(A, 4, 1)
+    check(A.setting("stats").won == w0 + 1, "winning again after Undo counts the deal once (won " .. (A.setting("stats").won - w0) .. " times)")
+    A.press("Undo")
+    local B = H.open("tripeaks", { seed = 2, store = A.store })
+    tapCard(B, 4, 1)
+    check(B.setting("stats").won == w0 + 1, "undo, reopen and win again: still counted once (won " .. (B.setting("stats").won - w0) .. " times)")
+end
 do
     local bad = 0
     for seed = 1, 40 do

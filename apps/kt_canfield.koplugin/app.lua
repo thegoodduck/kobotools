@@ -279,6 +279,8 @@ return function(on_close)
           { text = "Undo", callback = function()
             local s = table.remove(hist)
             if not s then return end
+            -- undoing the winning move takes the win back, so winning the deal again counts it once
+            if over then stats.wins = math.max(0, stats.wins - 1); st:saveSetting("stats", stats); st:flush() end
             restore(s); sel = nil; over = false
             save(); status(); G.redraw()
           end },

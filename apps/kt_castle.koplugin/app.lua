@@ -114,7 +114,13 @@ return function(on_close)
             rows, found, moves, sel, hist, over = t.r, t.f, okn(t.m, 0, 1e9) and t.m or 0, nil, {}, false
         end },
         title = "Beleaguered Castle", color = K.C.blue, paint = paint, tap = tap, on_close = on_close, rows = {
-        { { text = "Undo", callback = function() local h = table.remove(hist); if h then rows, found, moves = h[1], h[2], h[3]; over = false; sel = nil; status(); G.redraw() end end },
+        { { text = "Undo", callback = function()
+              local h = table.remove(hist)
+              if not h then return end
+              -- undoing the winning move takes the win back, so winning the deal again counts it once
+              if over then wins = math.max(0, wins - 1); st:saveSetting("wins", wins); st:flush() end
+              rows, found, moves = h[1], h[2], h[3]; over = false; sel = nil; status(); G.redraw()
+          end },
           { text = "New deal", callback = function() deal(); autoplay(); status(); G.redraw(true) end },
           { text = "Rules", callback = function() K.viewer("Beleaguered Castle", "The four aces start on the foundations at the top. Build each up by suit to the King.\n\nAll cards are dealt face up in eight rows. Only the outer card of each row (nearest the middle) can move: onto a foundation, onto a row whose outer card is one rank higher (any suit), or into an empty row.\n\nTap a row to pick its outer card, then tap where it goes. Tap the same row twice to send a card home. Safe cards go home automatically.") end } } } }
     status(); G.show()

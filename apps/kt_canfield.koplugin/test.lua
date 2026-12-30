@@ -32,6 +32,23 @@ for seed = 1, 10 do
     check(four and count(s), "seed " .. seed .. ": four tableau cards, 52 different cards")
 end
 
+-- the win counts once: Undo of the winning move takes it back, and winning again (now or after
+-- reopening) adds it once more
+do
+    local game = { base = 1, reserve = {}, stock = {}, waste = {}, tab = { { { r = 13, s = 1 } }, {}, {}, {} },
+        found = { { s = 1, r = 12 }, { s = 2, r = 13 }, { s = 3, r = 13 }, { s = 4, r = 13 } }, passes = 0 }
+    local A = H.open("canfield", { seed = 1, store = { ["canfield/settings.lua"] = { game = game, stats = { games = 5, wins = 2 } } } })
+    A.press("Home")
+    check((A.status or ""):find("win") ~= nil and A.setting("stats").wins == 3, "the last King home wins and counts: " .. tostring(A.status))
+    A.press("Undo")
+    check(A.setting("stats").wins == 2 and A.saved() and #A.saved().tab[1] == 1, "Undo puts the King back and takes the win back")
+    A.press("Home")
+    check(A.setting("stats").wins == 3, "winning again after Undo counts the deal once (wins " .. A.setting("stats").wins .. ")")
+    A.press("Undo")
+    local B = H.open("canfield", { seed = 2, store = A.store })
+    B.press("Home")
+    check(B.setting("stats").wins == 3, "undo, reopen and win again: still counted once (wins " .. B.setting("stats").wins .. ")")
+end
 do
     local bad = 0
     for _, draw in ipairs({ 3, 1 }) do
