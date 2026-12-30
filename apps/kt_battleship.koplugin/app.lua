@@ -344,14 +344,18 @@ local __kt_app = function(on_close)
         local v = st:readSetting("tally"); if type(v) == "table" and #v == 2 then tally = v end
         v = st:readSetting("save")
         if type(v) == "table" and v.me_ships and v.en_ships and v.me_shots and v.en_shots then
-            me_ships, en_ships, me_shots, en_shots = v.me_ships, v.en_ships, v.me_shots, v.en_shots
-            me_grid, en_grid = {}, {}
-            for i = 1, N * N do me_grid[i], en_grid[i] = 0, 0 end
-            for s, sh in ipairs(me_ships) do for _, i in ipairs(sh.cells) do me_grid[i] = s end end
-            for s, sh in ipairs(en_ships) do for _, i in ipairs(sh.cells) do en_grid[i] = s end end
-            started, over, won = v.started, v.over, v.won
-            last_en, last_me, msg = v.last_en, v.last_me, v.msg
-            nshots, nhits = v.nshots or 0, v.nhits or 0
+            -- a damaged saved game must not stop the app from opening: drop it and start fresh
+            local ok = pcall(function()
+                me_ships, en_ships, me_shots, en_shots = v.me_ships, v.en_ships, v.me_shots, v.en_shots
+                me_grid, en_grid = {}, {}
+                for i = 1, N * N do me_grid[i], en_grid[i] = 0, 0 end
+                for s, sh in ipairs(me_ships) do for _, i in ipairs(sh.cells) do me_grid[i] = s end end
+                for s, sh in ipairs(en_ships) do for _, i in ipairs(sh.cells) do en_grid[i] = s end end
+                started, over, won = v.started, v.over, v.won
+                last_en, last_me, msg = v.last_en, v.last_me, v.msg
+                nshots, nhits = v.nshots or 0, v.nhits or 0
+            end)
+            if not ok then me_ships, me_grid, en_ships, en_grid, me_shots, en_shots = nil, nil, nil, nil, nil, nil end
         end
     end
     local function save()
