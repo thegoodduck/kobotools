@@ -19,6 +19,45 @@ return function(on_close)
         end
     end
     local function sameWall(a, b) return a and b and a.kind == b.kind and a.r == b.r and a.c == b.c end
+    -- a damaged saved file must not stop the app from opening: ktduel resumes whatever it reads, so a bad
+    -- saved game is dropped here for a new one, bad settings go back to defaults, the score keeps its readable counts
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    local function okGrid(b, R, C, okv)
+        if type(b) ~= "table" then return false end
+        for r = 1, R do
+            if type(b[r]) ~= "table" then return false end
+            for c = 1, C do if not okv(b[r][c]) then return false end end
+        end
+        return true
+    end
+    local function fixSave(app, okGame)
+        local st, bad = K.settings(app), false
+        local function chk(k, ok) local v = st:readSetting(k) if v ~= nil and not ok(v) then st:delSetting(k); bad = true end end
+        chk("mode", function(v) return okn(v, 1, 3) end)
+        chk("level", function(v) return okn(v, 1, 3) end)
+        for _, k in ipairs({ "score_cpu", "score_2p" }) do
+            local v = st:readSetting(k)
+            if v ~= nil then
+                local t = type(v) == "table" and v or {}
+                local f = { 0, 0, 0 }
+                for i = 1, 3 do if okn(t[i], 0, 1e9) then f[i] = t[i] end end
+                if type(v) ~= "table" or f[1] ~= v[1] or f[2] ~= v[2] or f[3] ~= v[3] then st:saveSetting(k, f); bad = true end
+            end
+        end
+        chk("game", function(v) if type(v) ~= "table" or type(v.S) ~= "table" then return false end local ok, r = pcall(okGame, v.S) return ok and r end)
+        if bad then st:flush() end
+    end
+    fixSave("quoridor", function(s)
+        local N = Q.N
+        local function pt(p) return type(p) == "table" and okn(p[1], 1, N) and okn(p[2], 1, N) end
+        if type(s.pos) ~= "table" or not pt(s.pos[1]) or not pt(s.pos[2]) or not okn(s.turn, 1, 2) or not okn(s.ply, 0, 1e6) then return false end
+        if type(s.walls) ~= "table" or not okn(s.walls[1], 0, 10) or not okn(s.walls[2], 0, 10) then return false end
+        for _, w in ipairs({ s.h, s.v }) do
+            if type(w) ~= "table" then return false end
+            for k, x in pairs(w) do if not okn(k, 1, 64) or not (x == 1 or x == 2 or x == true) then return false end end
+        end
+        return true
+    end)
     D.run{
         app = "quoridor", title = "Quoridor", color = K.rgb(0x5A, 0x44, 0x2E), on_close = on_close,
         names = { "Blue", "Red" }, ai = "ab", ai_time = { 0.5, 1.5, 3.5 }, ai_depth = { 1, 3, 30 }, noise = 120,
