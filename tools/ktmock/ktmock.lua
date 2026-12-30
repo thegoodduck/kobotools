@@ -878,9 +878,12 @@ local function fireGesture(b, kind, x, y, dx, dy)
             if h then
                 local dir = GESTURES and DIRS8[(x + y) % 8 + 1] or "west"
                 dx, dy = dx or 0, dy or 0
-                local ge = { ges = kind, pos = Geom:new{ x = x, y = y, w = 0, h = 0 }, direction = dir, distance = 200,
-                    start_pos = Geom:new{ x = x - dx, y = y - dy, w = 0, h = 0 }, end_pos = Geom:new{ x = x, y = y, w = 0, h = 0 },
-                    relative = { x = dx, y = dy } }
+                local ge = { ges = kind, pos = Geom:new{ x = x, y = y, w = 0, h = 0 }, direction = dir, distance = 200 }
+                if GESTURES then
+                    ge.start_pos = Geom:new{ x = x - dx, y = y - dy, w = 0, h = 0 }
+                    ge.end_pos = Geom:new{ x = x, y = y, w = 0, h = 0 }
+                    ge.relative = { x = dx, y = dy }
+                end
                 local okg, eg = xpcall(function() h(b, nil, ge) end, debug.traceback)
                 if not okg then err(kind .. " " .. ev .. ": " .. tostring(eg)) end
                 return true
