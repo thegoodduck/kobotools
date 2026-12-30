@@ -204,6 +204,7 @@ function K.root(L, o)
 end
 -- ===== end kit =====
 
+-- ENGINE START (card kit + Klondike rules; the kit needs a Blitbuffer stub in tests)
 -- ===== card kit (shared by the solitaire games; keep in sync) =====
 local C = {}
 C.RANKS = { "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K" }
@@ -372,6 +373,56 @@ end
 -- ===== end card kit =====
 
 -- ===== Klondike =====
+local function newGameState(draw3)
+    local deck = {}
+    for s = 1, 4 do for r = 1, 13 do deck[#deck + 1] = C.mk(s, r) end end
+    C.shuffle(deck)
+    local st = { cols = {}, dn = {}, stock = {}, waste = {}, found = { 0, 0, 0, 0 },
+        moves = 0, over = false, draw3 = draw3 and true or false }
+    local p = 1
+    for c = 1, 7 do
+        st.cols[c] = {}
+        for _ = 1, c do st.cols[c][#st.cols[c] + 1] = deck[p]; p = p + 1 end
+        st.dn[c] = c - 1
+    end
+    while p <= 52 do st.stock[#st.stock + 1] = deck[p]; p = p + 1 end
+    return st
+end
+local function validState(t)
+    if type(t) ~= "table" or type(t.cols) ~= "table" or #t.cols ~= 7 then return false end
+    if type(t.dn) ~= "table" or type(t.stock) ~= "table" or type(t.waste) ~= "table" then return false end
+    if type(t.found) ~= "table" or #t.found ~= 4 then return false end
+    local n = #t.stock + #t.waste + t.found[1] + t.found[2] + t.found[3] + t.found[4]
+    for c = 1, 7 do
+        if type(t.cols[c]) ~= "table" or type(t.dn[c]) ~= "number" then return false end
+        n = n + #t.cols[c]
+    end
+    return n == 52
+end
+-- a card (or the bottom card of a run) may go on a column
+local function canPlace(id, dest)
+    if #dest == 0 then return C.rank(id) == 13 end
+    local top = dest[#dest]
+    return C.rank(top) == C.rank(id) + 1 and C.isRed(top) ~= C.isRed(id)
+end
+-- turn n cards from the stock onto the waste (the last one turned is on top);
+-- with the stock empty, turn the waste back over to make a new stock
+local function turnStock(g, n)
+    if #g.stock > 0 then
+        for _ = 1, n do
+            if #g.stock == 0 then break end
+            g.waste[#g.waste + 1] = g.stock[#g.stock]
+            g.stock[#g.stock] = nil
+        end
+    else
+        for i = #g.waste, 1, -1 do
+            g.stock[#g.stock + 1] = g.waste[i]
+            g.waste[i] = nil
+        end
+    end
+end
+-- ENGINE END
+
 _G.KT_APPS = rawget(_G, "KT_APPS") or {}
 local __kt_app = function(on_close)
     math.randomseed(os.time())
@@ -383,32 +434,6 @@ local __kt_app = function(on_close)
     local sel, msg = nil, ""
     local g = S:load()
 
-    local function newGameState(draw3)
-        local deck = {}
-        for s = 1, 4 do for r = 1, 13 do deck[#deck + 1] = C.mk(s, r) end end
-        C.shuffle(deck)
-        local st = { cols = {}, dn = {}, stock = {}, waste = {}, found = { 0, 0, 0, 0 },
-            moves = 0, over = false, draw3 = draw3 and true or false }
-        local p = 1
-        for c = 1, 7 do
-            st.cols[c] = {}
-            for _ = 1, c do st.cols[c][#st.cols[c] + 1] = deck[p]; p = p + 1 end
-            st.dn[c] = c - 1
-        end
-        while p <= 52 do st.stock[#st.stock + 1] = deck[p]; p = p + 1 end
-        return st
-    end
-    local function validState(t)
-        if type(t) ~= "table" or type(t.cols) ~= "table" or #t.cols ~= 7 then return false end
-        if type(t.dn) ~= "table" or type(t.stock) ~= "table" or type(t.waste) ~= "table" then return false end
-        if type(t.found) ~= "table" or #t.found ~= 4 then return false end
-        local n = #t.stock + #t.waste + t.found[1] + t.found[2] + t.found[3] + t.found[4]
-        for c = 1, 7 do
-            if type(t.cols[c]) ~= "table" or type(t.dn[c]) ~= "number" then return false end
-            n = n + #t.cols[c]
-        end
-        return n == 52
-    end
     if not validState(g) then
         g = newGameState(false)
         S:clear()
@@ -449,11 +474,6 @@ local __kt_app = function(on_close)
     end
 
     -- rules
-    local function canPlace(id, dest)
-        if #dest == 0 then return C.rank(id) == 13 end
-        local top = dest[#dest]
-        return C.rank(top) == C.rank(id) + 1 and C.isRed(top) ~= C.isRed(id)
-    end
     local function totalFound()
         return g.found[1] + g.found[2] + g.found[3] + g.found[4]
     end
@@ -539,18 +559,7 @@ local __kt_app = function(on_close)
         local n = g.draw3 and 3 or 1
         if #g.stock == 0 and #g.waste == 0 then return end
         S:push(g)
-        if #g.stock > 0 then
-            for _ = 1, n do
-                if #g.stock == 0 then break end
-                g.waste[#g.waste + 1] = g.stock[#g.stock]
-                g.stock[#g.stock] = nil
-            end
-        else
-            for i = #g.waste, 1, -1 do
-                g.stock[#g.stock + 1] = g.waste[i]
-                g.waste[i] = nil
-            end
-        end
+        turnStock(g, n)
         g.moves = g.moves + 1
         afterMove()
     end
