@@ -60,6 +60,26 @@ do
     local s = B.saved()
     check(s and (s.up[2] == 7 or s.down[2] == 7), "the 7♥ closes the gap")
 end
+-- long columns close up inside their band: a top-band column of 12 to 15 cards ends above the lower band,
+-- a lower-band one above the bottom of the board, and a tap on the last card still picks that column
+do
+    for n = 12, 15 do
+        local long = { c(12, 2), c(11, 3), c(10, 4) }
+        for r = 2, n - 2 do long[#long + 1] = c(r, 1) end
+        local A = board({ long, {}, { c(2, 4) }, {}, {}, {}, {}, H.copy(long) }) -- the 2♣ can go home: not stuck
+        local lowTop = FH + 24 + BAND
+        local top, low = 0, 0
+        for _, d in ipairs(A.paint()) do
+            if d[1] == GAP and d[2] >= FH + 24 and d[2] < lowTop then top = math.max(top, d[2] + d[4]) end
+            if d[2] >= lowTop then low = math.max(low, d[2] + d[4]) end
+        end
+        check(top > 0 and top <= lowTop, n .. " cards in column 1 end at y " .. top .. ", above the lower band at " .. lowTop)
+        check(low > 0 and low <= 1098, n .. " cards in column 8 end at y " .. low .. ", on the board")
+        -- tap the last (fully shown) card of column 1 and send it to column 2: refused (empty), still picked
+        A.tap(GAP + 20, top - 20)
+        check((A.status or ""):find("tap where it goes") ~= nil, n .. " cards: the last card of a long column can be picked")
+    end
+end
 do
     local bad = 0
     for seed = 1, 30 do
