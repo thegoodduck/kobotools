@@ -1,6 +1,7 @@
 -- Ataxx: clone or jump onto empty squares and flip every enemy piece around where you land
 return function(on_close)
     local K = require("ktkit")
+    -- ENGINE START
     local D = require("ktduel")
     local N = 7
     local LAYOUTS = {
@@ -53,15 +54,18 @@ return function(on_close)
             local rr, cc = m[3] + dr, m[4] + dc
             if on(rr, cc) and b[rr][cc] == 3 - p then b[rr][cc] = p; flipped[#flipped + 1] = { rr, cc } end
         end end
-        return { b = b, turn = 3 - p, ply = s.ply + 1, passes = 0, flipped = flipped }
+        -- quiet counts half-moves since the last clone (jumps alone can go round for ever)
+        return { b = b, turn = 3 - p, ply = s.ply + 1, passes = 0, flipped = flipped, quiet = m.jump and (s.quiet or 0) + 1 or 0 }
     end
     local function pass(s)
-        return { b = s.b, turn = 3 - s.turn, ply = s.ply + 1, passes = (s.passes or 0) + 1, flipped = {} }
+        return { b = s.b, turn = 3 - s.turn, ply = s.ply + 1, passes = (s.passes or 0) + 1, flipped = {}, quiet = (s.quiet or 0) + 1 }
     end
+    local QUIET = 100 -- 50 moves each with no clone: draw (the usual Ataxx 50-move rule)
     local function over(s)
         local n, empty = counts(s.b)
         if n[1] == 0 then return 2 end
         if n[2] == 0 then return 1 end
+        if (s.quiet or 0) >= QUIET then return 0 end
         if empty == 0 or (s.passes or 0) >= 2 then
             if n[1] == n[2] then return 0 end
             return n[1] > n[2] and 1 or 2
@@ -71,6 +75,13 @@ return function(on_close)
         local n = counts(s.b)
         return (n[1] - n[2]) * 100
     end
+    local function newState(opt)
+        local b = D.grid(N, N, 0)
+        b[1][1], b[N][N], b[1][N], b[N][1] = 1, 1, 2, 2
+        for _, q in ipairs(LAYOUTS[opt and opt.layout or "open"] or {}) do b[q[1]][q[2]] = BLOCK end
+        return { b = b, turn = 1, ply = 0, passes = 0, flipped = {}, quiet = 0 }
+    end
+    -- ENGINE END
     local function geom(w, h)
         local cell = math.floor(math.min(w - 30, h - 30) / N)
         return cell, math.floor((w - cell * N) / 2), math.floor((h - cell * N) / 2)
@@ -81,17 +92,15 @@ return function(on_close)
         names = { "Blue", "Red" }, ai = "ab", ai_time = { 0.4, 1.2, 3 }, ai_depth = { 1, 3, 30 }, noise = 60, pass = pass,
         options = { { key = "layout", label = "Board", choices = { "Open", "Cross in the middle", "Four pillars", "Wall with a gap" },
             values = { "open", "cross", "pillars", "wall" }, default = 1 } },
-        rules = "A 7×7 board. Blue starts in the top-left and bottom-right corners, Red in the other two.\n\nOn your turn move one of your pieces to an empty square:\n• Clone: to a square right next to it (sideways or diagonally). The piece stays where it was too, so you gain a piece.\n• Jump: to a square exactly two away. The piece leaves its old square.\n\nThen every enemy piece touching the square you landed on (all 8 around it) turns into yours.\n\nIf you can't move, you pass. The game ends when the board is full, one side has no pieces left, or neither side can move. Whoever has more pieces wins.\n\nTap an empty square next to your pieces to clone there straight away. To jump, tap your piece first (its targets show: green dots for clones, orange rings for jumps), then the square.",
-        new = function(opt)
-            local b = D.grid(N, N, 0)
-            b[1][1], b[N][N], b[1][N], b[N][1] = 1, 1, 2, 2
-            for _, q in ipairs(LAYOUTS[opt and opt.layout or "open"] or {}) do b[q[1]][q[2]] = BLOCK end
-            return { b = b, turn = 1, ply = 0, passes = 0, flipped = {} }
-        end,
+        rules = "A 7×7 board. Blue starts in the top-left and bottom-right corners, Red in the other two.\n\nOn your turn move one of your pieces to an empty square:\n• Clone: to a square right next to it (sideways or diagonally). The piece stays where it was too, so you gain a piece.\n• Jump: to a square exactly two away. The piece leaves its old square.\n\nThen every enemy piece touching the square you landed on (all 8 around it) turns into yours.\n\nIf you can't move, you pass. The game ends when the board is full, one side has no pieces left, or neither side can move. Whoever has more pieces wins. After 50 moves each with only jumps and no clone, the game is a draw.\n\nTap an empty square next to your pieces to clone there straight away. To jump, tap your piece first (its targets show: green dots for clones, orange rings for jumps), then the square.",
+        new = newState,
         moves = moves, play = play, over = over, eval = eval,
         status = function(s)
             local n, empty = counts(s.b)
-            return string.format("Blue %d · Red %d · %d empty", n[1], n[2], empty)
+            local t = string.format("Blue %d · Red %d · %d empty", n[1], n[2], empty)
+            local q = s.quiet or 0
+            if q >= QUIET - 20 and q < QUIET then t = t .. string.format(" · draw in %d without a clone", QUIET - q) end
+            return t
         end,
         result_text = function(s, r, ctx)
             local n = counts(s.b)
