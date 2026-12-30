@@ -205,6 +205,7 @@ end
 -- ===== end kit =====
 
 -- ===== Lights Out =====
+-- ENGINE START
 local N = 5
 local MAXLEVEL = 20
 
@@ -312,6 +313,8 @@ local function scramble(level)
         if countOn(g) >= 2 then return g end
     end
 end
+
+-- ENGINE END
 
 _G.KT_APPS = rawget(_G, "KT_APPS") or {}
 local __kt_app = function(on_close)
