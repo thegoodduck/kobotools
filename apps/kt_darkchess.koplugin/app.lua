@@ -1,6 +1,7 @@
 -- Dark Chess (Banqi): all 32 Chinese chess pieces start face down. Flip, fight, and let the cannons jump.
 return function(on_close)
     local K = require("ktkit")
+    -- ENGINE START
     local D = require("ktduel")
     local R, C = 4, 8
     -- piece = colour*10 + rank; colour 1 red, 2 black; rank 7 general .. 1 soldier, cannon = 2
@@ -131,19 +132,21 @@ return function(on_close)
         end
         return best
     end
+    local function newState()
+        local bag = {}
+        for p = 1, 2 do for k = 1, 7 do for _ = 1, COUNT[k] do bag[#bag + 1] = -(p * 10 + k) end end end
+        D.shuffle(bag)
+        local b = D.grid(R, C, nil)
+        local i = 0
+        for r = 1, R do for c = 1, C do i = i + 1; b[r][c] = bag[i] end end
+        return { b = b, turn = 1, quiet = 0, ply = 0, lost = {} }
+    end
+    -- ENGINE END
     D.run{
         app = "darkchess", title = "Dark Chess", color = K.C.brown, on_close = on_close, square = false,
         names = { "Player 1", "Player 2" }, ai = ai, version = 1,
         rules = "Banqi, the Chinese 'half chess'. All 32 pieces start face down on half a Chinese chess board, shuffled. On your turn either FLIP a face-down piece, or MOVE one of your face-up pieces one square up, down or sideways (onto an empty square or to capture).\n\nYour colour is the colour of the first piece you flip. Whoever loses all their pieces (or can't move) loses; 50 moves without a flip or capture is a draw.\n\nRanks: General 7 › Advisor 6 › Elephant 5 › Chariot 4 › Horse 3 › Cannon 2 › Soldier 1. A piece captures equal or lower ranks — but the Soldier captures the General, and the General can't capture Soldiers.\n\nCannons capture differently: they jump over exactly one piece (face up or down) in a straight line, any distance, and can then take ANY enemy piece. They still move one step when not capturing.\n\nRed: 帥仕相俥傌炮兵 · Black: 將士象車馬砲卒",
-        new = function()
-            local bag = {}
-            for p = 1, 2 do for k = 1, 7 do for _ = 1, COUNT[k] do bag[#bag + 1] = -(p * 10 + k) end end end
-            D.shuffle(bag)
-            local b = D.grid(R, C, nil)
-            local i = 0
-            for r = 1, R do for c = 1, C do i = i + 1; b[r][c] = bag[i] end end
-            return { b = b, turn = 1, quiet = 0, ply = 0, lost = {} }
-        end,
+        new = newState,
         moves = moves, play = play, over = over,
         status = function(s)
             if not s.col then return "flip a piece to get your colour" end
