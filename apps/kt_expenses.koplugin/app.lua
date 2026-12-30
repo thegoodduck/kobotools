@@ -2,6 +2,12 @@
 -- State (expenses, currency, custom categories) lives in KT.dataDir("expenses")/state.lua.
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local plugin_dir = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or "."
+-- first n bytes of s, never ending inside a UTF-8 character
+local function ucut(s, n)
+    if #s <= n then return s end
+    while n > 0 and (s:byte(n + 1) or 0) >= 0x80 and (s:byte(n + 1) or 0) < 0xC0 do n = n - 1 end
+    return s:sub(1, n)
+end
 
 -- ENGINE START
 local function trim(t) return ((t or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
@@ -151,7 +157,7 @@ return function(on_close)
             UI.input{ title = "New category", hint = "Category name", ok = "Use", cb = function(t)
                 t = trim(t)
                 if t == "" then return end
-                if #t > 24 then t = t:sub(1, 24) end
+                if #t > 24 then t = ucut(t, 24) end
                 rememberCategory(t)
                 cb(t)
             end }

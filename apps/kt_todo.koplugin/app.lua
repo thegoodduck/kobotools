@@ -133,13 +133,13 @@ return function(on_close)
         local rows = {}
         for i = (page - 1) * per + 1, math.min(#data, page * per) do
             local it = data[i]
-            local box = UI.btn{ text = it.done and "\u{2713}" or "", w = 76, h = 76, size = 44, border = 4,
+            local box = UI.btn{ text = it.done and "\u{2713}" or "", w = 84, h = 84, size = 44, border = 4,
                 radius = 8, cb = function() it.done = not it.done; save(); app:rebuild() end }
-            local label = UI.text(it.text, 32, { max_width = inner - 76 - 130 - 40, bold = false,
+            local label = UI.text(it.text, 32, { max_width = inner - 84 - 130 - 40, bold = false,
                 fg = it.done and Blitbuffer.COLOR_GRAY_7 or UI.BLACK })
-            local text_btn = UI.tappable(label, inner - 76 - 130 - 30, row_h - 6, function() itemSheet(it) end,
+            local text_btn = UI.tappable(label, inner - 84 - 130 - 30, row_h - 6, function() itemSheet(it) end,
                 function() itemSheet(it) end)
-            local more = UI.btn{ text = "...", w = 110, h = 76, size = 30, cb = function() itemSheet(it) end }
+            local more = UI.btn{ text = "...", w = 110, h = 84, size = 30, cb = function() itemSheet(it) end }
             table.insert(rows, UI.vcol({
                 UI.hrow({ box, UI.hspace(14), text_btn, more }, 0),
                 UI.vspace(4),
@@ -198,7 +198,7 @@ return function(on_close)
                 UI.hrow({
                     UI.tappable(label, inner - 140, row_h - 8, function()
                         current = i; view = "items"; page = 1; save(); app:rebuild() end),
-                    UI.btn{ text = "...", w = 110, h = 76, size = 30, cb = function() listSheet(i) end },
+                    UI.btn{ text = "...", w = 110, h = 84, size = 30, cb = function() listSheet(i) end },
                 }, 0),
                 UI.hline(inner),
             }, 0))
