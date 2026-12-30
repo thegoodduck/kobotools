@@ -233,6 +233,10 @@ return function(on_close)
         G.runners = G.runners or 0
         dice, opts, phase, busy, winner = nil, nil, "roll", false, nil
         msg = "Your turn: tap Roll"
+        -- a damaged saved game (missing fields, wrong types) is dropped for a new one instead of crashing
+        if type(nOpp) ~= "number" or nOpp % 1 ~= 0 or nOpp < 1 or nOpp > 3 then nOpp = 1 end
+        if not LEVELS[level] then level = 2 end
+        if not pcall(status) then newGame() end
     else
         newGame()
     end
