@@ -205,6 +205,7 @@ function K.root(L, o)
 end
 -- ===== end kit =====
 -- ===== Hex logic =====
+-- ENGINE START
 -- cell index = r * N + c + 1 (r,c 0-based). player 1 (Black) connects top (r=0) to bottom (r=N-1);
 -- player 2 (White) connects left (c=0) to right (c=N-1).
 local N = 11
@@ -367,6 +368,7 @@ local function wantSwap(cell)
     local r, c = math.floor((cell - 1) / N), (cell - 1) % N
     return r >= 2 and r <= N - 3 and c >= 2 and c <= N - 3
 end
+-- ENGINE END
 -- ===== end logic =====
 -- ===== Hex UI =====
 local GRAY_9, GRAY_B, GRAY_D, GRAY_E = Blitbuffer.COLOR_GRAY_9, Blitbuffer.COLOR_GRAY_B, Blitbuffer.COLOR_GRAY_D, Blitbuffer.COLOR_GRAY_E

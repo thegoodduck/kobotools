@@ -205,7 +205,6 @@ end
 -- ===== end kit =====
 
 -- ===== 2048 =====
-local N = 4
 local GREYS = { -- by tile level (log2): fill colour, white text?
     [1] = { Blitbuffer.COLOR_GRAY_E, false }, [2] = { Blitbuffer.COLOR_GRAY_D, false },
     [3] = { Blitbuffer.COLOR_LIGHT_GRAY, false }, [4] = { Blitbuffer.COLOR_GRAY_B, false },
@@ -215,6 +214,8 @@ local GREYS = { -- by tile level (log2): fill colour, white text?
     [11] = { Blitbuffer.COLOR_BLACK, true },
 }
 
+-- ENGINE START
+local N = 4
 local function lineIndices(dir)
     local L = {}
     for i = 0, N - 1 do
@@ -290,6 +291,8 @@ local function maxTile(g)
     for i = 1, N * N do if g[i] > m then m = g[i] end end
     return m
 end
+
+-- ENGINE END
 
 _G.KT_APPS = rawget(_G, "KT_APPS") or {}
 local __kt_app = function(on_close)
