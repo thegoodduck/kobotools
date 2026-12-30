@@ -465,8 +465,11 @@ return function(on_close)
     if G.resumed then
         G.set("Welcome back. " .. prompt())
     else
-        newGame(today())
-        G.set(rec.played == 0 and "Set coloured glass by the dice. New here? Tap How to play." or ("Today's window. " .. prompt()))
+        -- today's window first; once it is done, a random one (New can still replay today's)
+        local done = rec.dayDate == today()
+        newGame(not done and today() or nil)
+        G.set(rec.played == 0 and "Set coloured glass by the dice. New here? Tap How to play."
+            or (done and "A fresh window (today's is done). Tap a die for the colour." or ("Today's window. " .. prompt())))
     end
     G.show()
 end
