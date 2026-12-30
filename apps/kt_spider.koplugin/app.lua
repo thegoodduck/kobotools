@@ -204,6 +204,7 @@ function K.root(L, o)
 end
 -- ===== end kit =====
 
+-- ENGINE START (card kit + Spider rules; the kit needs a Blitbuffer stub in tests)
 -- ===== card kit (shared by the solitaire games; keep in sync) =====
 local C = {}
 C.RANKS = { "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K" }
@@ -372,6 +373,65 @@ end
 -- ===== end card kit =====
 
 -- ===== Spider =====
+local function newGameState(nsuits)
+    local deck = {}
+    local order = { 1, 2, 3, 4 }
+    local used = nsuits == 1 and { 1 } or (nsuits == 2 and { 1, 2 } or { 1, 2, 3, 4 })
+    local copies = 8 / #used
+    for _, s in ipairs(used) do
+        for _ = 1, copies do
+            for r = 1, 13 do deck[#deck + 1] = C.mk(s, r) end
+        end
+    end
+    C.shuffle(deck)
+    local st = { suits = nsuits, cols = {}, down = {}, stock = {}, done = 0, moves = 0, over = false }
+    for c = 1, 10 do
+        local n = c <= 4 and 6 or 5
+        st.cols[c] = {}
+        for _ = 1, n do st.cols[c][#st.cols[c] + 1] = table.remove(deck) end
+        st.down[c] = n - 1
+    end
+    st.stock = deck
+    return st
+end
+
+-- a run may start at face-up card i and must be one suit, descending
+local function spiderValidRun(g, c, i)
+    local col = g.cols[c]
+    if i <= g.down[c] or i > #col then return false end
+    for k = i, #col - 1 do
+        if C.suit(col[k]) ~= C.suit(col[k + 1]) or C.rank(col[k]) ~= C.rank(col[k + 1]) + 1 then
+            return false
+        end
+    end
+    return true
+end
+-- turn the top card face up when no face-up card is left
+local function spiderReveal(g, c)
+    local n = #g.cols[c]
+    if g.down[c] >= n then g.down[c] = math.max(0, n - 1) end
+end
+-- remove a finished King-to-Ace run of one suit from the top of column c
+local function spiderComplete(g, c)
+    local col = g.cols[c]
+    local n = #col
+    if n < 13 then return end
+    if n - 12 <= g.down[c] then return end -- every card of the run must be face up
+    local s = C.suit(col[n])
+    for k = 0, 12 do
+        local id = col[n - k]
+        if C.suit(id) ~= s or C.rank(id) ~= k + 1 then return end
+    end
+    for _ = 1, 13 do col[#col] = nil end
+    g.done = g.done + 1
+    spiderReveal(g, c)
+end
+local function spiderCanDrop(g, id, c)
+    local col = g.cols[c]
+    return #col == 0 or C.rank(col[#col]) == C.rank(id) + 1
+end
+-- ENGINE END
+
 _G.KT_APPS = rawget(_G, "KT_APPS") or {}
 local __kt_app = function(on_close)
     math.randomseed(os.time())
@@ -383,27 +443,6 @@ local __kt_app = function(on_close)
     local sel, msg = nil, ""
     local g = S:load()
 
-    local function newGameState(nsuits)
-        local deck = {}
-        local order = { 1, 2, 3, 4 }
-        local used = nsuits == 1 and { 1 } or (nsuits == 2 and { 1, 2 } or { 1, 2, 3, 4 })
-        local copies = 8 / #used
-        for _, s in ipairs(used) do
-            for _ = 1, copies do
-                for r = 1, 13 do deck[#deck + 1] = C.mk(s, r) end
-            end
-        end
-        C.shuffle(deck)
-        local st = { suits = nsuits, cols = {}, down = {}, stock = {}, done = 0, moves = 0, over = false }
-        for c = 1, 10 do
-            local n = c <= 4 and 6 or 5
-            st.cols[c] = {}
-            for _ = 1, n do st.cols[c][#st.cols[c] + 1] = table.remove(deck) end
-            st.down[c] = n - 1
-        end
-        st.stock = deck
-        return st
-    end
     if type(g) ~= "table" or type(g.cols) ~= "table" or #g.cols ~= 10 or not g.suits then
         g = newGameState(1)
         S:clear()
@@ -450,38 +489,11 @@ local __kt_app = function(on_close)
         return nil
     end
 
-    -- rules
-    local function validRun(c, i)
-        local col = g.cols[c]
-        if i <= g.down[c] or i > #col then return false end
-        for k = i, #col - 1 do
-            if C.suit(col[k]) ~= C.suit(col[k + 1]) or C.rank(col[k]) ~= C.rank(col[k + 1]) + 1 then
-                return false
-            end
-        end
-        return true
-    end
-    local function reveal(c)
-        local n = #g.cols[c]
-        if g.down[c] >= n then g.down[c] = math.max(0, n - 1) end
-    end
-    local function checkComplete(c)
-        local col = g.cols[c]
-        local n = #col
-        if n < 13 then return end
-        local s = C.suit(col[n])
-        for k = 0, 12 do
-            local id = col[n - k]
-            if C.suit(id) ~= s or C.rank(id) ~= k + 1 then return end
-        end
-        for _ = 1, 13 do col[#col] = nil end
-        g.done = g.done + 1
-        reveal(c)
-    end
-    local function canDrop(id, c)
-        local col = g.cols[c]
-        return #col == 0 or C.rank(col[#col]) == C.rank(id) + 1
-    end
+    -- rules (pure functions above the app, in the ENGINE section)
+    local function validRun(c, i) return spiderValidRun(g, c, i) end
+    local function reveal(c) return spiderReveal(g, c) end
+    local function checkComplete(c) return spiderComplete(g, c) end
+    local function canDrop(id, c) return spiderCanDrop(g, id, c) end
 
     local function statusText()
         if msg ~= "" then return msg end

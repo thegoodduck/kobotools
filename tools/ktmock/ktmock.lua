@@ -866,13 +866,25 @@ local function boards()
     return out
 end
 
-local function fireGesture(b, kind, x, y)
+-- KT_MOCK_GESTURES=1: swipes go in all 8 directions (picked from the tap point, so the tap
+-- sequence is unchanged) and boards also get pan / hold-pan drags with their releases.
+local GESTURES = os.getenv("KT_MOCK_GESTURES")
+local DIRS8 = { "west", "east", "north", "south", "northwest", "northeast", "southwest", "southeast" }
+local function fireGesture(b, kind, x, y, dx, dy)
     for ev, spec in pairs(b.ges_events) do
         local g = type(spec) == "table" and spec[1]
         if g and g.ges == kind then
             local h = b["on" .. ev]
             if h then
-                local okg, eg = xpcall(function() h(b, nil, { ges = kind, pos = Geom:new{ x = x, y = y, w = 0, h = 0 }, direction = "west", distance = 200 }) end, debug.traceback)
+                local dir = GESTURES and DIRS8[(x + y) % 8 + 1] or "west"
+                dx, dy = dx or 0, dy or 0
+                local ge = { ges = kind, pos = Geom:new{ x = x, y = y, w = 0, h = 0 }, direction = dir, distance = 200 }
+                if GESTURES then
+                    ge.start_pos = Geom:new{ x = x - dx, y = y - dy, w = 0, h = 0 }
+                    ge.end_pos = Geom:new{ x = x, y = y, w = 0, h = 0 }
+                    ge.relative = { x = dx, y = dy }
+                end
+                local okg, eg = xpcall(function() h(b, nil, ge) end, debug.traceback)
                 if not okg then err(kind .. " " .. ev .. ": " .. tostring(eg)) end
                 return true
             end
@@ -967,6 +979,17 @@ for i = 1, TAPS do
             if os.getenv("KT_MOCK_TRACE") then io.stderr:write("board ", i, " ", x, ",", y, "\n") end
             if not fireGesture(b, rand(4) == 0 and "hold" or "tap", x, y) then fireGesture(b, "touch", x, y) end
             if rand(5) == 0 then fireGesture(b, "swipe", x, y) end
+            if GESTURES and rand(4) == 0 then -- a drag across the board, then its release
+                local hold = rand(2) == 0
+                local x2, y2 = d.x + rand(math.max(1, d.w)), d.y + rand(math.max(1, d.h))
+                for s = 1, 3 do
+                    local px, py = x + math.floor((x2 - x) * s / 3), y + math.floor((y2 - y) * s / 3)
+                    fireGesture(b, hold and "hold_pan" or "pan", px, py, px - x, py - y)
+                end
+                if not fireGesture(b, hold and "hold_pan_release" or "pan_release", x2, y2, x2 - x, y2 - y) and hold then
+                    fireGesture(b, "hold_release", x2, y2)
+                end
+            end
             tapped = tapped + 1
         end
     end

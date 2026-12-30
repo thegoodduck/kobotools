@@ -12,8 +12,8 @@ return function(on_close)
     local settings = UI.settings(KT, "units")
     local st = settings:readSetting("state")
     if type(st) ~= "table" then st = {} end
-    st.pick = st.pick or {}   -- per category: { from = idx, to = idx }
-    st.value = st.value or "1"
+    if type(st.pick) ~= "table" then st.pick = {} end   -- per category: { from = idx, to = idx }
+    if type(st.value) ~= "string" then st.value = "1" end
     local view = st.cat and "conv" or "cats"
     local picking, page = nil, 1
     local app
@@ -23,9 +23,10 @@ return function(on_close)
     local function cat() for _, c in ipairs(CATS) do if c.id == st.cat then return c end end end
     local function sel(c)
         local p = st.pick[c.id]
-        if not p then p = { from = 1, to = math.min(2, #c.units) }; st.pick[c.id] = p end
-        if p.from > #c.units then p.from = 1 end
-        if p.to > #c.units then p.to = 1 end
+        if type(p) ~= "table" then p = { from = 1, to = math.min(2, #c.units) }; st.pick[c.id] = p end
+        local function bad(i) return type(i) ~= "number" or i % 1 ~= 0 or i < 1 or i > #c.units end
+        if bad(p.from) then p.from = 1 end
+        if bad(p.to) then p.to = 1 end
         return p
     end
 

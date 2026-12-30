@@ -205,6 +205,7 @@ end
 -- ===== end kit =====
 
 -- ===== Yahtzee (solo) =====
+-- ENGINE START
 local TURNS = 13
 local FACE = { ones = 1, twos = 2, threes = 3, fours = 4, fives = 5, sixes = 6 }
 
@@ -227,8 +228,21 @@ local PIPS = { [1] = { 5 }, [2] = { 1, 9 }, [3] = { 1, 5, 9 }, [4] = { 1, 3, 7, 
     [5] = { 1, 3, 5, 7, 9 }, [6] = { 1, 3, 4, 6, 7, 9 } }
 local PIP_X = { 0.27, 0.5, 0.73 }
 
--- score for category `key` with dice values v[1..5]
-local function compute(key, v)
+local UPPER = { "ones", "twos", "threes", "fours", "fives", "sixes" }
+local LOWER = { "three", "four", "full", "small", "large", "yahtzee", "chance" }
+local function isYahtzee(v)
+    return v[1] >= 1 and v[1] == v[2] and v[1] == v[3] and v[1] == v[4] and v[1] == v[5]
+end
+-- the Joker rule: a Yahtzee rolled after the Yahtzee box is filled (with 50 or 0)
+local function joker(v, sc)
+    return sc ~= nil and sc.yahtzee ~= nil and isYahtzee(v)
+end
+
+-- score for category `key` with dice values v[1..5]; sc (the scorecard) turns on the Joker rule
+local function compute(key, v, sc)
+    if joker(v, sc) then
+        if key == "full" then return 25 elseif key == "small" then return 30 elseif key == "large" then return 40 end
+    end
     local cnt, sum = { 0, 0, 0, 0, 0, 0 }, 0
     for i = 1, 5 do
         cnt[v[i]] = cnt[v[i]] + 1
@@ -268,6 +282,25 @@ local function compute(key, v)
     return 0
 end
 
+-- may box `key` take these dice? Under the Joker rule (official, "forced"): the matching upper box
+-- if it is open, else any open lower box, else any open upper box.
+local function canScore(key, v, sc)
+    if sc[key] ~= nil then return false end
+    if not joker(v, sc) then return true end
+    local up = UPPER[v[1]]
+    if sc[up] == nil then return key == up end
+    for _, k in ipairs(LOWER) do
+        if sc[k] == nil then return not FACE[key] end
+    end
+    return true
+end
+
+-- 100 bonus points for each extra Yahtzee once the Yahtzee box holds 50
+local function yahtzeeBonus(v, sc)
+    return (isYahtzee(v) and sc.yahtzee == 50) and 100 or 0
+end
+-- ENGINE END
+
 _G.KT_APPS = rawget(_G, "KT_APPS") or {}
 local __kt_app = function(on_close)
     math.randomseed(os.time())
@@ -296,6 +329,7 @@ local __kt_app = function(on_close)
         for _, r in ipairs(RIGHT) do
             if r.key ~= "total" and scores[r.key] then lower = lower + scores[r.key] end
         end
+        lower = lower + (tonumber(scores.ybonus) or 0)
         return usum + bonus + lower, usum, bonus
     end
 
@@ -378,7 +412,13 @@ local __kt_app = function(on_close)
             return
         end
         if scores[key] ~= nil then return end
-        scores[key] = compute(key, vals)
+        if not canScore(key, vals, scores) then
+            status.set(FACE[key] and "Joker: score this Yahtzee in a lower box" or ("Joker: score this Yahtzee in " .. UPPER[vals[1]]:gsub("^%l", string.upper)))
+            return
+        end
+        local extra = yahtzeeBonus(vals, scores)
+        scores[key] = compute(key, vals, scores)
+        if extra > 0 then scores.ybonus = (tonumber(scores.ybonus) or 0) + extra end
         turn = turn + 1
         if turn > TURNS then
             over = true
@@ -464,11 +504,13 @@ local __kt_app = function(on_close)
                     val = bonus > 0 and "35" or (usum .. "/63")
                 elseif r.key == "total" then
                     val = tostring((totals()))
+                elseif r.key == "yahtzee" and scores.yahtzee ~= nil and (tonumber(scores.ybonus) or 0) > 0 then
+                    val = scores.yahtzee .. "+" .. scores.ybonus
                 elseif scores[r.key] ~= nil then
                     val = tostring(scores[r.key])
-                elseif rolled and not over then
+                elseif rolled and not over and canScore(r.key, vals, scores) then
                     -- preview of what this box would score with the dice on the table
-                    val = tostring(compute(r.key, vals))
+                    val = tostring(compute(r.key, vals, scores))
                     vcolor = Blitbuffer.COLOR_GRAY_7
                     vbold = false
                 end

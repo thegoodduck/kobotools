@@ -164,6 +164,7 @@ function SZ:save()
     self.set:flush()
 end
 
+-- ENGINE START (methods on SZ; tests supply their own SZ table)
 function SZ:solved()
     local n2 = self.n * self.n
     for i = 1, n2 - 1 do if self.t[i] ~= i then return false end end
@@ -231,6 +232,8 @@ function SZ:tapCell(cx, cy)   -- 0-based col,row
     self:save()
     self:refresh((won or self.moves % 10 == 0) and "full" or "ui")
 end
+
+-- ENGINE END
 
 function SZ:drawGame(bb)
     local n = self.n

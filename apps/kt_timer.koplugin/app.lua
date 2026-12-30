@@ -19,10 +19,13 @@ return function(on_close)
     local settings = UI.settings(KT, "timer")
     local st = settings:readSetting("state")
     if type(st) ~= "table" then st = {} end
-    st.sw = st.sw or { acc = 0, laps = {} }
-    st.cd = st.cd or { total = 300, left = 300 }
-    st.pomo = st.pomo or { work = 25, brk = 5, phase = "work", done = 0 }
-    st.pomo.left = st.pomo.left or st.pomo.work * 60
+    -- a damaged state file falls back to the defaults instead of stopping the app from opening
+    if type(st.sw) ~= "table" or type(st.sw.acc) ~= "number" or type(st.sw.laps) ~= "table" then st.sw = { acc = 0, laps = {} } end
+    if type(st.cd) ~= "table" or type(st.cd.total) ~= "number" or type(st.cd.left) ~= "number" then st.cd = { total = 300, left = 300 } end
+    if type(st.pomo) ~= "table" or type(st.pomo.work) ~= "number" or type(st.pomo.brk) ~= "number" or type(st.pomo.done) ~= "number" then
+        st.pomo = { work = 25, brk = 5, phase = "work", done = 0 }
+    end
+    if type(st.pomo.left) ~= "number" then st.pomo.left = st.pomo.work * 60 end
     st.tab = st.tab or "sw"
     local app
 

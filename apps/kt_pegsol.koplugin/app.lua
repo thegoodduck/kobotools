@@ -204,6 +204,7 @@ function K.root(L, o)
 end
 -- ===== end kit =====
 -- ===== Peg Solitaire =====
+-- ENGINE START
 local N = 7
 local DIRS = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } }
 
@@ -218,14 +219,26 @@ local function valid(v, r, c)
     return not ((r <= 2 or r >= 6) and (c <= 2 or c >= 6))
 end
 
+-- the empty hole at the start, and the hole a perfect game ends in. The English board starts and
+-- ends in the centre. On the European board a centre start can never come down to one peg (the
+-- mod-3 colouring argument), so it starts two holes above the centre and ends two below it.
+local START = { english = { 4, 4 }, european = { 2, 4 } }
+local FINISH = { english = { 4, 4 }, european = { 6, 4 } }
+
 local function newBoard(v)
     local g = {}
     for r = 1, N do
         g[r] = {}
         for c = 1, N do g[r][c] = valid(v, r, c) and 1 or 0 end
     end
-    g[4][4] = 2 -- centre starts empty
+    local s = START[v] or START.english
+    g[s[1]][s[2]] = 2
     return g
+end
+
+local function perfect(v, g)
+    local f = FINISH[v] or FINISH.english
+    return g[f[1]][f[2]] == 1
 end
 
 local function copyBoard(g)
@@ -286,6 +299,8 @@ end
 
 local function num(x) return type(x) == "number" and x or 0 end
 
+-- ENGINE END
+
 _G.KT_APPS = rawget(_G, "KT_APPS") or {}
 local __kt_app = function(on_close)
     local st = K.settings("pegsol")
@@ -339,7 +354,11 @@ local __kt_app = function(on_close)
         local t
         local pegs = countPegs(g)
         if over == "won" then
-            t = g[4][4] == 1 and "PERFECT! Last peg in the centre" or "Solved - 1 peg left, not the centre"
+            if variant == "european" then
+                t = perfect(variant, g) and "PERFECT! Last peg opposite the start" or "Solved - 1 peg left, not opposite the start"
+            else
+                t = perfect(variant, g) and "PERFECT! Last peg in the centre" or "Solved - 1 peg left, not the centre"
+            end
         elseif over == "stuck" then
             t = string.format("No moves left - %d pegs remain", pegs)
         elseif sel then
@@ -393,7 +412,7 @@ local __kt_app = function(on_close)
                     if countPegs(g) == 1 then
                         over = "won"
                         stats.wins[variant] = num(stats.wins[variant]) + 1
-                        if g[4][4] == 1 then
+                        if perfect(variant, g) then
                             stats.perfect[variant] = num(stats.perfect[variant]) + 1
                         end
                     elseif not anyMoves(variant, g) then

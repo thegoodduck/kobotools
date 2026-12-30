@@ -5,6 +5,22 @@ return function(on_close)
     local month = os.date("%Y-%m")
     local cats = st:readSetting("cats") or { { name = "Groceries", limit = 400 }, { name = "Transport", limit = 120 }, { name = "Fun", limit = 150 }, { name = "Bills", limit = 600 } }
     local spend = st:readSetting("spend") or {}
+    -- repair a damaged file, keeping every entry that is still readable
+    if type(cats) ~= "table" then cats = {} end
+    if type(spend) ~= "table" then spend = {} end
+    for i = #cats, 1, -1 do
+        local c = cats[i]
+        if type(c) ~= "table" or type(c.name) ~= "string" then table.remove(cats, i)
+        elseif type(c.limit) ~= "number" then c.limit = 0 end
+    end
+    for i = #spend, 1, -1 do
+        local e = spend[i]
+        if type(e) ~= "table" or type(e.amount) ~= "number" then table.remove(spend, i)
+        else
+            if type(e.cat) ~= "string" then e.cat = "?" end
+            if type(e.date) ~= "string" then e.date = nil end
+        end
+    end
     local G
     local function save() st:saveSetting("cats", cats); st:saveSetting("spend", spend); st:flush() end
     local function spent(cat)

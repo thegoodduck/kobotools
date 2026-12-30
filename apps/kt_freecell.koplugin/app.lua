@@ -204,6 +204,7 @@ function K.root(L, o)
 end
 -- ===== end kit =====
 
+-- ENGINE START (card kit + FreeCell rules; the kit needs a Blitbuffer stub in tests)
 -- ===== card kit (shared by the solitaire games; keep in sync) =====
 local C = {}
 C.RANKS = { "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K" }
@@ -399,6 +400,21 @@ local function msDeal(num)
     return cols
 end
 
+local function sameRunStep(a, b) -- b may sit on a
+    return C.rank(a) == C.rank(b) + 1 and C.isRed(a) ~= C.isRed(b)
+end
+local function validRun(col, i)
+    for k = i, #col - 1 do
+        if not sameRunStep(col[k], col[k + 1]) then return false end
+    end
+    return true
+end
+-- how many cards can move at once: (free cells + 1) * 2 ^ (empty columns not counting the target)
+local function maxMove(free_cells, empty_cols)
+    return (free_cells + 1) * 2 ^ empty_cols
+end
+-- ENGINE END
+
 _G.KT_APPS = rawget(_G, "KT_APPS") or {}
 local __kt_app = function(on_close)
     math.randomseed(os.time())
@@ -435,16 +451,7 @@ local __kt_app = function(on_close)
         return math.max(math.floor(36 * u), math.min(off, math.floor(CH * 0.40)))
     end
 
-    -- rules
-    local function sameRunStep(a, b) -- b may sit on a
-        return C.rank(a) == C.rank(b) + 1 and C.isRed(a) ~= C.isRed(b)
-    end
-    local function validRun(col, i)
-        for k = i, #col - 1 do
-            if not sameRunStep(col[k], col[k + 1]) then return false end
-        end
-        return true
-    end
+    -- rules (sameRunStep, validRun: in the ENGINE section above the app)
     local function freeCells()
         local n = 0
         for k = 1, 4 do if g.cells[k] == 0 then n = n + 1 end end
@@ -523,7 +530,7 @@ local __kt_app = function(on_close)
         if #ids == 0 then return false end
         local dest = g.cols[c]
         if #dest > 0 and not sameRunStep(dest[#dest], ids[1]) then return false end
-        local maxm = (freeCells() + 1) * 2 ^ emptyCols(#dest == 0 and c or nil)
+        local maxm = maxMove(freeCells(), emptyCols(#dest == 0 and c or nil))
         if sel.kind == "col" and sel.c ~= c and #dest == 0 then
             -- moving to an empty column: the destination does not count as helper (already excluded)
         end

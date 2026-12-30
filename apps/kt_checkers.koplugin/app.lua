@@ -398,9 +398,11 @@ local __kt_app = function(on_close)
     if st then
         local v = st:readSetting("vs_ai"); if v ~= nil then vs_ai = v end
         v = st:readSetting("level"); if LEVELS[v or 0] then level = v end
-        v = st:readSetting("tally"); if type(v) == "table" and v.ai and v.p2 then tally = v end
+        v = st:readSetting("tally"); if type(v) == "table" and type(v.ai) == "table" and type(v.p2) == "table" then tally = v end
         v = st:readSetting("board")
-        if type(v) == "table" and #v == 64 then
+        local okb = type(v) == "table" and #v == 64
+        if okb then for i = 1, 64 do if type(v[i]) ~= "number" or not (v[i] >= 0 and v[i] <= 4) or v[i] % 1 ~= 0 then okb = false end end end
+        if okb then
             B = v
             turn = st:readSetting("turn") or 1
             over = st:readSetting("over") or false

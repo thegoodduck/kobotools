@@ -230,6 +230,8 @@ return function(on_close)
                 K.confirm("Give up this game and start a new one?", function() busy = false; newGame() end)
             end },
         } } }
+    -- a damaged saved game (missing piles, wrong types) is dropped for a new one instead of crashing
+    if G and not pcall(status) then G = nil end
     if not G then
         G = nil
         newGame()

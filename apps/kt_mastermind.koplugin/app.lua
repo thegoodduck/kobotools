@@ -143,6 +143,7 @@ local function ktSettings(app)
 end
 -- ===== end kit =====
 -- ===== Mastermind =====
+-- ENGINE START
 local NPEG, NSYM, MAXG = 4, 6, 10
 local LETTERS = { "A", "B", "C", "D", "E", "F" }
 
@@ -186,6 +187,8 @@ local function score(secret, guess)
     for i = 1, NSYM do white = white + math.min(sc[i], gc[i]) end
     return black, white
 end
+
+-- ENGINE END
 
 local MM = Game:extend{ name = "kt_mastermind_screen" }
 

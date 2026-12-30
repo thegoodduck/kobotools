@@ -1,10 +1,11 @@
 // PC test driver for the Claude Apps launcher: renders to PNG and replays taps.
 // Usage: kt-home-host <apps.txt> <regular.ttf> <bold.ttf> <out-prefix> [step ...]
-// Steps: "x,y" taps, "Lx,y" long-presses (pin / unpin). Writes <out-prefix>-0.png, then one PNG per
+// Steps: "x,y" taps, "Lx,y" long-presses (the app menu: Open, Pin, Hide). Writes <out-prefix>-0.png, then one PNG per
 // step; prints "launch <app>" / "exit".
 // Preview knobs (environment):
 //   KT_DATA=<dir>          mark games in progress (<dir>/<app>/game.lua)
-//   KT_RECENT=a,b,c        recently opened apps          KT_FAVS=a,b   pinned apps
+//   KT_RECENT=a,b,c        recently opened apps          KT_FAVS=a,b   pinned apps   KT_HIDDEN=a,b hidden apps
+//   KT_USES="chess 5;sudoku 2"  times opened                KT_MENU=<app> open that app's menu (press and hold)
 //   KT_TODAY=YYYY-MM-DD    "New" tags                    KT_NOW="YYYY-MM-DD HH:MM" clock
 //   KT_SET="theme=Night;layout=Grid"  settings
 //   KT_STATUS=batt,charging,mem_total,mem_avail,disk_total,disk_free,temp,cpu,wifi,wifi_q,light,light_max
@@ -56,6 +57,13 @@ int main(int argc, char **argv)
     if (getenv("KT_RECENT")) ui_set_recent(&ui, names, split(getenv("KT_RECENT"), names, MAX_RECENT));
     ui_set_favs(&ui, names, getenv("KT_FAVS") ? split(getenv("KT_FAVS"), names, MAX_APPS) : 0);
     if (getenv("KT_TODAY")) ui_mark_new(&ui, getenv("KT_TODAY"), NULL);
+    if (getenv("KT_HIDDEN")) ui_set_hidden(&ui, names, split(getenv("KT_HIDDEN"), names, MAX_APPS));
+    if (getenv("KT_USES")) {
+        char buf[4096];
+        snprintf(buf, sizeof buf, "%s", getenv("KT_USES"));
+        for (char *p = buf; *p; p++) if (*p == ';') *p = '\n';
+        ui_set_uses(&ui, buf);
+    }
     if (getenv("KT_SET")) {
         char buf[512];
         snprintf(buf, sizeof buf, "%s", getenv("KT_SET"));
@@ -88,6 +96,7 @@ int main(int argc, char **argv)
         ui_set_mode(&ui, !strcmp(m, "apps") ? MODE_APPS : !strcmp(m, "search") ? MODE_SEARCH : !strcmp(m, "settings") ? MODE_SETTINGS : MODE_HOME);
         if (getenv("KT_QUERY")) { snprintf(ui.query, sizeof ui.query, "%s", getenv("KT_QUERY")); ui_search(&ui); }
     }
+    if (getenv("KT_MENU")) { int i = ui_find_app(&ui, getenv("KT_MENU")); if (i >= 0) ui.menu = i + 1; }
     int W = getenv("KT_W") ? atoi(getenv("KT_W")) : 1072, H = getenv("KT_H") ? atoi(getenv("KT_H")) : 1448;
     Canvas c = { W, H, malloc((size_t)W * H * CANVAS_BPP) };
     for (int pass = 0; pass < (getenv("KT_TIMING") ? 2 : 1); pass++) { // second pass: warm glyph cache
@@ -109,6 +118,13 @@ int main(int argc, char **argv)
             for (int k = 0; k < n; k++) printf(" %s", names[k]);
             puts("");
             ui.dirty_favs = 0;
+        }
+        if (ui.dirty_hidden) {
+            int n = ui_hidden_names(&ui, names, MAX_APPS);
+            printf("hidden:");
+            for (int k = 0; k < n; k++) printf(" %s", names[k]);
+            puts("");
+            ui.dirty_hidden = 0;
         }
         if (ui.dirty_settings) {
             char buf[256];
