@@ -51,4 +51,3 @@ end
 ui.check(turns >= 20, "played at least 20 turns (" .. turns .. ")")
 ui.check(moved >= 40, "made at least 40 moves by tapping (" .. moved .. ")")
 ui.check(wrong == 0, "every legal move tapped was taken (" .. wrong .. " missed)")
-do local ok, t = pcall(dofile, path) if ok and t then print("turns", turns, "moves", moved, "stats", t.stats and t.stats.w, t.stats and t.stats.l) end end
