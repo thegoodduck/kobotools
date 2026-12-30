@@ -31,6 +31,168 @@ if type(ui) == "table" and ui.check then
         return
     end
     if step == "none" then return end
+    if step == "dates" then -- day numbers under the time zone in TZ
+        local tz = os.getenv("TZ") or "(local)"
+        local n0, n1 = K.dayNum("1990-01-01"), K.dayNum("2040-12-31")
+        check(n0 == 7305 and n1 == 25932, tz .. ": 1990-01-01 and 2040-12-31 are days 7305 and 25932 (" .. tostring(n0) .. ", " .. tostring(n1) .. ")")
+        local bad, prev = 0, nil
+        for n = n0, n1 do
+            local s = K.ymd(n)
+            local ok = K.dayNum(s) == n and s == os.date("!%Y-%m-%d", n * 86400) -- round trip; the calendar date of day n
+                and os.date("%Y-%m-%d", K.dayTime(n)) == s -- local os.date agrees: noon of day n is on day n
+                and K.dayDate("%Y-%m-%d", n) == s and (prev == nil or s > prev)
+            if not ok then
+                bad = bad + 1
+                if bad <= 3 then check(false, tz .. ": day " .. n .. " = " .. s .. " (back " .. tostring(K.dayNum(s)) .. ", local noon " .. os.date("%Y-%m-%d %H:%M", K.dayTime(n)) .. ")") end
+            end
+            prev = s
+        end
+        check(bad == 0, tz .. ": every day 1990-2040 round-trips and agrees with os.date (" .. bad .. " wrong)")
+        -- walk local time in 5-hour steps (every hour of the day, both sides of each DST change): the local
+        -- date's day number never skips or goes back
+        local t, last, jumps = os.time{ year = 1990, month = 1, day = 1, hour = 0 }, nil, 0
+        local stop = os.time{ year = 2040, month = 12, day = 31, hour = 23 }
+        while t <= stop do
+            local dn = K.dayNum(os.date("%Y-%m-%d", t))
+            if last and dn ~= last and dn ~= last + 1 then jumps = jumps + 1 end
+            last, t = dn, t + 5 * 3600
+        end
+        check(jumps == 0, tz .. ": the local date's day number steps by 0 or 1 every 5 hours (" .. jumps .. " jumps)")
+        check(K.dayNum(K.today()) == K.dayNum(os.date("%Y-%m-%d")) and K.ymd(K.dayNum(K.today())) == K.today(), tz .. ": today round-trips")
+        check(K.dayNum("2026-02-30") == K.dayNum("2026-03-02") and K.dayNum("2026-13-01") == K.dayNum("2027-01-01")
+            and K.dayNum("2026-03-00") == K.dayNum("2026-02-28") and K.dayNum("2024-1-5") == K.dayNum("2024-01-05"), tz .. ": run-over dates count on like os.time")
+        check(K.dayNum("x") == nil and K.dayNum(nil) == nil and K.dayNum("2026/01/02") == nil, tz .. ": not a date -> nil")
+        check(K.ymd(0) == "1970-01-01" and K.ymd(-1) == "1969-12-31" and K.ymd(11016) == "2000-02-29" and K.ymd(K.dayNum("2100-03-01") - 1) == "2100-02-28",
+            tz .. ": epoch, before it, leap days")
+        check(K.dayDate("%w %a", K.dayNum("2026-12-30")) == "3 Wed", tz .. ": dayDate weekday")
+        -- apps that draw day n with os.date(fmt, n * 86400 + 43200) in local time get the next day east of UTC+12
+        local off = 0
+        for n = n0, n1, 7 do if os.date("%Y-%m-%d", n * 86400 + 43200) ~= K.ymd(n) then off = off + 1 end end
+        if off > 0 then print("NOTE " .. tz .. ": os.date(fmt, n * 86400 + 43200) shows another day for " .. off .. " of " .. math.floor((n1 - n0) / 7) + 1 .. " sampled days; use K.dayDate") end
+        print("kit date checks done " .. tz)
+        return
+    end
+
+    -- K.num ----------------------------------------------------------------------
+    local numCases = {
+        { "12.50", 12.5 }, { "12,50", 12.5 }, { " 12,5 ", 12.5 }, { "1 234,50", 1234.5 }, { "1,234.50", 1234.5 },
+        { "1.234,50", 1234.5 }, { "1,234,567", 1234567 }, { "1.234.567", 1234567 }, { "1\194\160234,50", 1234.5 },
+        { "1\226\128\175234,5", 1234.5 }, { "1'234.5", 1234.5 }, { "-3", -3 }, { "\226\136\1463,5", -3.5 }, { "+7", 7 },
+        { "$12.50", 12.5 }, { "12,50 $", 12.5 }, { "-$4", -4 }, { "€ 3,20", 3.2 }, { "1e3", 1000 }, { ",5", 0.5 }, { "5.", 5 },
+        { "0", 0 }, { "007", 7 }, { "1,234", 1.234 }, { 42, 42 }, { "1 234 567,89", 1234567.89 },
+        { "", nil }, { "  ", nil }, { "abc", nil }, { "12abc", nil }, { "1,2,3", nil }, { "12.5.6", nil }, { "1,23.4", nil },
+        { "0x10", nil }, { "inf", nil }, { "nan", nil }, { "1e999", nil }, { "1 2", nil }, { ".", nil }, { ",", nil }, { "--3", nil },
+        { "1,234,5", nil }, { "12,34,56.7", nil }, { "$", nil }, { {}, nil }, { true, nil }, { 0 / 0, nil }, { math.huge, nil }, { "12 $ 5", nil },
+    }
+    for _, c in ipairs(numCases) do
+        local got = K.num(c[1])
+        check(got == c[2] or (got and c[2] and math.abs(got - c[2]) < 1e-9), "K.num(" .. tostring(c[1]) .. ") = " .. tostring(got) .. ", want " .. tostring(c[2]))
+    end
+
+    -- K.records: numbers typed with a comma; unreadable ones refused -------------
+    do
+        local of = { { key = "what", label = "What", default = "" }, { key = "amount", label = "Amount", num = true, default = 0 },
+            { key = "qty", label = "Qty", num = true } }
+        local mr = K.records{ app = "kittest_num", title = "Num", fields = of, text = function(r) return r.what .. " " .. r.amount end }
+        local function saved() return K.settings("kittest_num"):readSetting("records") or {} end
+        local function form() local top = ui.shown[#ui.shown] return top and top.fields and top end
+        ui.press("＋ Add")
+        local f = form()
+        check(f ~= nil, "records: the add form opens")
+        if f then
+            f.fields[1].text, f.fields[2].text, f.fields[3].text = "lunch", "12,50", ""
+            ui.press("Save$")
+            local r = saved()[1]
+            check(r and r.amount == 12.5 and r.qty == 0, "records: \"12,50\" saved as 12.5, a blank number as 0 (" .. tostring(r and r.amount) .. ", " .. tostring(r and r.qty) .. ")")
+        end
+        ui.press("＋ Add")
+        f = form()
+        if f then
+            f.fields[1].text, f.fields[2].text, f.fields[3].text = "rent", "1 234,50", "2"
+            ui.press("Save$")
+            local r = saved()[2]
+            check(r and r.amount == 1234.5 and r.qty == 2, "records: \"1 234,50\" saved as 1234.5")
+        end
+        ui.press("＋ Add")
+        f = form()
+        if f then
+            f.fields[1].text, f.fields[2].text, f.fields[3].text = "oops", "12,5,0", "3"
+            ui.press("Save$")
+            check(#saved() == 2, "records: an unreadable number saves nothing (" .. #saved() .. " entries)")
+            local top = ui.shown[#ui.shown]
+            check(top and top.__name == "InfoMessage" and tostring(top.text):find("Amount", 1, true) ~= nil, "records: a message names the field (" .. tostring(top and top.text) .. ")")
+            if top and top.__name == "InfoMessage" then require("ui/uimanager"):close(top) end
+            local f2 = form()
+            check(f2 and f2 ~= f and f2.fields[1].text == "oops" and f2.fields[2].text == "12,5,0", "records: the form comes back with what was typed")
+            if f2 then f2.fields[2].text = "12,05"; ui.press("Save$") end
+            local r = saved()[3]
+            check(#saved() == 3 and r and r.what == "oops" and r.amount == 12.05 and r.qty == 3, "records: fixed and saved after the message")
+        end
+        -- editing an entry: a bad number leaves the entry as it was
+        ui.press("item lunch ")
+        ui.press("Edit$")
+        f = form()
+        if f then
+            f.fields[2].text = "twelve"
+            ui.press("Save$")
+            local top = ui.shown[#ui.shown]
+            if top and top.__name == "InfoMessage" then require("ui/uimanager"):close(top) end
+            check(saved()[1].amount == 12.5, "records: a bad edit leaves the entry unchanged")
+            f = form()
+            if f then ui.press("Cancel") end
+        end
+        -- a number field saved as text by another version is read with K.num
+        local cl = K._cleanRecords({ fields = of, text = function(r) return r.what end }, { { what = "a", amount = "12,50", qty = "x" } })
+        check(cl[1] and cl[1].amount == 12.5 and cl[1].qty == 0, "records: a saved \"12,50\" is read as 12.5")
+        K.close(mr)
+    end
+
+    -- K.calcApp: comma decimals, unreadable input says so -------------------------
+    do
+        local got
+        local mc = K.calcApp{ app = "kittest_calc", title = "Calc", inputs = { { key = "a", label = "Price", num = true, default = 2 } },
+            compute = function(v) got = v.a return { { "Twice", K.fmt(v.a * 2) } } end }
+        local function typeIn(t)
+            ui.press("Price")
+            local top = ui.shown[#ui.shown]
+            if top and top.setInputText then top:setInputText(t) end
+            ui.press("button OK$")
+        end
+        typeIn("3,25")
+        check(got == 3.25, "calc: \"3,25\" is 3.25 (" .. tostring(got) .. ")")
+        typeIn("abc")
+        local top = ui.shown[#ui.shown]
+        check(got == 3.25 and top and top.__name == "InfoMessage" and tostring(top.text):find("Price", 1, true), "calc: unreadable input keeps the value and says so")
+        if top and top.__name == "InfoMessage" then require("ui/uimanager"):close(top) end
+        typeIn("")
+        top = ui.shown[#ui.shown]
+        check(got == 3.25 and not (top and top.__name == "InfoMessage"), "calc: a blank keeps the value, no message")
+        K.close(mc)
+    end
+
+    -- K.work / K.busy: only K.work goes through runWhenOnline ---------------------
+    do
+        local NM = require("ui/network/manager")
+        local real, calls = NM.runWhenOnline, 0
+        NM.runWhenOnline = function(self, f) calls = calls + 1 return real(self, f) end
+        local res
+        K.busy("Making…", function() return 1, nil, 3 end, function(a, b, c) res = { a, b, c } end)
+        check(calls == 0 and res and res[1] == 1 and res[2] == nil and res[3] == 3, "busy: runs with no network call, done gets every result")
+        res = nil
+        K.work("Making…", function() return 5 end, function(a) res = a end, { offline = true })
+        check(calls == 0 and res == 5, "work offline=true: no network call")
+        res = nil
+        K.work("Loading…", function() return 6 end, function(a) res = a end)
+        check(calls == 1 and res == 6, "work: still goes through runWhenOnline")
+        K.busy("Making…", function() error("boom") end, function() res = "done ran" end)
+        local top = ui.shown[#ui.shown]
+        check(calls == 1 and res == 6 and top and top.__name == "InfoMessage" and tostring(top.text) == "Error: boom", "busy: an error is a message, done not run (" .. tostring(top and top.text) .. ")")
+        if top and top.__name == "InfoMessage" then require("ui/uimanager"):close(top) end
+        local open = 0
+        for _, w in ipairs(ui.shown) do if w.__name == "InfoMessage" and tostring(w.text) == "Making…" then open = open + 1 end end
+        check(open == 0, "busy: the working message is closed")
+        NM.runWhenOnline = real
+    end
 
     -- K.records cleaning --------------------------------------------------------
     local o = { fields = { { key = "date", label = "Date", default = "2026-01-01" }, { key = "odo", label = "Odo", num = true, default = 0 },
@@ -242,6 +404,14 @@ do
     local d = tmp()
     local out = mock("carlog", d, 0, "KT_MOCK_SCRIPT=apps/kt_kit.koplugin/test.lua")
     check(errorsOf(out) == 0 and out:find("kit unit checks done", 1, true), "kit unit checks in ktmock:\n" .. out)
+    sh("rm -rf '" .. d .. "'")
+end
+
+-- 1b) day numbers under far-apart time zones
+for _, tz in ipairs({ "UTC", "Etc/GMT+12", "Etc/GMT-14", "America/Montreal", "Europe/London", "Australia/Sydney" }) do
+    local d = tmp()
+    local out = mock("carlog", d, 0, "TZ=" .. tz .. " KT_MOCK_SCRIPT=apps/kt_kit.koplugin/test.lua KT_KIT_STEP=dates")
+    check(errorsOf(out) == 0 and out:find("kit date checks done " .. tz, 1, true), "date checks under TZ=" .. tz .. ":\n" .. out)
     sh("rm -rf '" .. d .. "'")
 end
 
