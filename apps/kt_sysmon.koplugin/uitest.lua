@@ -2,40 +2,41 @@
 -- pause and the interval button.
 local ui = ...
 local function has(pat) return table.concat(ui.labels(), "|"):find(pat, 1, true) ~= nil end
--- ui.tapBoard picks the biggest gesture widget, which here is the whole screen (it takes the page
--- swipes); so find the page board (the one with a tap handler) and tap it directly
-local function board()
-    local seen = {}
-    local function walk(w, depth)
-        if type(w) ~= "table" or seen[w] or depth > 40 then return nil end
-        seen[w] = true
-        local g = rawget(w, "ges_events")
-        if g and g.TapBoard and w.dimen and (w.dimen.h or 0) > 400 then return w end
-        for _, c in ipairs(w) do local r = walk(c, depth + 1) if r then return r end end
-        for _, k in ipairs({ "board", "frame", "vg", "layout", "container", "inner" }) do
-            local r = walk(rawget(w, k), depth + 1) if r then return r end
-        end
+-- the dialog a user sees on top (a toast takes no taps), and closing it the way they would:
+-- tap an InfoMessage, Close a viewer, Cancel a confirm box or a choice list
+local DLG = { InfoMessage = "^infomessage", TextViewer = "^button Close$", ConfirmBox = "^button Cancel$", ButtonDialog = "^button Cancel$" }
+local function topDialog()
+    for i = #ui.shown, 1, -1 do
+        local w = ui.shown[i]
+        if type(w) == "table" and not w.toast then return DLG[w.__name] and w or nil end
     end
-    return walk(ui.shown[1], 0)
 end
+local function closeDialogs()
+    for _ = 1, 8 do
+        local w = topDialog()
+        if not w then return end
+        ui.press(DLG[w.__name])
+    end
+end
+-- ui.tapBoard reaches the page board (the widget with the tap handler; the whole screen takes only
+-- swipes). It is 976 px high on the 1072 x 1448 screen: the rows below are placed in board pixels.
+local BOARD_H = 976
 local function tap(fx, fy)
-    ui.paint()
-    local b = board()
-    ui.check(b ~= nil, "page board found")
-    if not b then return end
-    local d = b.dimen
-    b:onTapBoard(nil, { ges = "tap", pos = { x = d.x + math.floor(d.w * fx), y = d.y + math.floor(d.h * fy) } })
+    ui.tapBoard(fx, fy)
     ui.timers(1)
 end
 for _, b in ipairs({ "Overview", "Processes", "History", "Storage", "Launches", "Pause", "Every 2 s" }) do ui.check(has(b), "button " .. b) end
 ui.timers(4) -- a few samples: CPU shares and the session series need two
 ui.press("Processes")
+-- pause sampling: every sample re-sorts the live processes, and this busy PC changes their CPU shares
+-- between two taps; the column headers re-sort the last sample
+ui.press("Pause")
 -- the details of row i (rows are 66 px from 124 px down the board), closed again
 local function details(i)
-    local b = board()
-    tap(0.30, (124 + 33 + (i - 1) * 66) / b.dimen.h)
-    local t = ui.shown[2] and ui.shown[2].text
-    if ui.shown[2] then require("ui/uimanager"):close(ui.shown[2]) end
+    tap(0.30, (124 + 33 + (i - 1) * 66) / BOARD_H)
+    local d = topDialog()
+    local t = d and d.text
+    closeDialogs() -- the details stay up until tapped
     return t or ""
 end
 local function ramPct(t) return tonumber(t:match("%(([%d%.]+)%% of RAM%)")) or -1 end
@@ -47,12 +48,16 @@ tap(0.55, 0.09) -- the CPU column header: back to CPU
 local c1, c2 = cpuNow(details(1)), cpuNow(details(2))
 ui.check(c1 >= 0 and c1 >= c2, "sorted by CPU: " .. c1 .. " " .. c2)
 tap(0.30, 0.16) -- the first process: its details
-ui.check(#ui.shown == 2, "tapping a process shows its details")
-ui.check(type(ui.shown[2].text) == "string" and ui.shown[2].text:find("Process %d+") ~= nil, "details name the process: " .. tostring(ui.shown[2].text))
-require("ui/uimanager"):close(ui.shown[2])
-ui.check(#ui.shown == 1, "details closed")
+local d = topDialog()
+ui.check(#ui.shown == 2 and d and d.__name == "InfoMessage", "tapping a process shows its details")
+ui.check(d and type(d.text) == "string" and d.text:find("Process %d+") ~= nil, "details name the process: " .. tostring(d and d.text))
+local pid = d and type(d.text) == "string" and d.text:match("Process (%d+)")
+closeDialogs()
+ui.check(#ui.shown == 1, "details closed by a tap")
+ui.check(pid and details(1):match("Process (%d+)") == pid, "a tap at 0.16 of the board is on the first process row")
 tap(0.5, 0.03) -- the title line: nothing
 ui.check(#ui.shown == 1, "a tap outside the rows opens nothing")
+ui.press("Resume")
 ui.press("History")
 ui.timers(3)
 tap(0.5, 0.5) -- taps on a page without tappable areas do nothing
