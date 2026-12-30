@@ -68,6 +68,8 @@ return function(on_close)
         if groups(s.b, mover) == 1 then return mover end
         if groups(s.b, s.turn) == 1 then return s.turn end
         if s.ply >= 300 then return 0 end
+        -- a player who can't move passes; if the other side then can't move either, it's a draw
+        if s.passed and #moves(s) == 0 then return 0 end
     end
     local function eval(s)
         local g1, n1 = groups(s.b, 1)
@@ -113,7 +115,7 @@ return function(on_close)
     D.run{
         app = "loa", title = "Lines of Action", color = K.C.navy, on_close = on_close,
         names = { "Black", "White" }, ai = "ab", ai_time = { 0.3, 1.2, 3 }, ai_depth = { 1, 3, 30 }, noise = 12,
-        rules = "Goal: join ALL your pieces into one connected group (touching sideways or diagonally). Black moves first.\n\nA piece moves in a straight line (sideways, up/down or diagonally) EXACTLY as many squares as there are pieces — of both colours — on that whole line. It may jump over its own pieces but not over enemy pieces. Landing on an enemy piece captures it.\n\nCapturing helps the opponent too: fewer pieces are easier to connect! If a move connects both sides at once, the mover wins.\n\nTap a piece to see where it can go (green dots, red rings = captures), then tap the target.",
+        rules = "Goal: join ALL your pieces into one connected group (touching sideways or diagonally). Black moves first.\n\nA piece moves in a straight line (sideways, up/down or diagonally) EXACTLY as many squares as there are pieces — of both colours — on that whole line. It may jump over its own pieces but not over enemy pieces. Landing on an enemy piece captures it.\n\nCapturing helps the opponent too: fewer pieces are easier to connect! If a move connects both sides at once, the mover wins. A player who has no legal move passes.\n\nTap a piece to see where it can go (green dots, red rings = captures), then tap the target.",
         new = function()
             local b = D.grid(N, N, nil)
             for c = 2, N - 1 do b[1][c] = 1; b[N][c] = 1 end
@@ -126,6 +128,8 @@ return function(on_close)
             b[m[3]][m[4]] = b[m[1]][m[2]]; b[m[1]][m[2]] = nil
             return { b = b, turn = 3 - s.turn, ply = s.ply + 1 }
         end,
+        -- standard rule: a player with no legal move passes (instead of losing)
+        pass = function(s) return { b = D.copy(s.b), turn = 3 - s.turn, ply = s.ply + 1, passed = true } end,
         over = over, eval = eval,
         order = function(s, m) return m.cap and 1 or 0 end,
         status = function(s)
