@@ -24,7 +24,8 @@ local function inBlock(s, p, q)
     if not R.at(s, p, q) then return false end
     local a, b = q, q
     while R.at(s, p, a - 1) do a = a - 1 end
-    while R.at(s, p, b + 1) do b = b + 1 end
+    -- pawns already borne off (31) are not on the path and make no wall
+    while b + 1 < R.OFF and R.at(s, p, b + 1) do b = b + 1 end
     return b - a + 1 >= 3
 end
 R.inBlock = inBlock

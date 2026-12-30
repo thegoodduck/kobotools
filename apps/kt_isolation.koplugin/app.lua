@@ -7,6 +7,7 @@ return function(on_close)
     local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
     local depth = st:readSetting("depth", 2)
     if not okn(depth, 1, 3) then depth = 2 end -- a damaged setting goes back to the default
+    -- ENGINE START
     local N = 7
     local B, pos, turn, G, over
     local DIRS = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 } }
@@ -38,6 +39,7 @@ return function(on_close)
         end
         return best
     end
+    -- ENGINE END
     local function checkEnd()
         local p = turn
         if #moves(B, pos[p], pos[3 - p]) == 0 then over = p == 1 and "You're trapped — the computer wins." or "The computer is trapped — you win! ★" end
