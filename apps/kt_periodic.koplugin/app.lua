@@ -206,6 +206,7 @@ end
 
 -- ===== Periodic Table =====
 local TextBoxWidget = require("ui/widget/textboxwidget")
+-- ENGINE START
 -- One line per element, index = atomic number.
 -- symbol|name|mass (standard atomic weight, or mass number if no stable isotope)|category|ground-state configuration|discovery year
 local DATA = {
@@ -315,7 +316,7 @@ local DATA = {
 "Rf|Rutherfordium|267|tm|[Rn] 5f14 6d2 7s2|1964",
 "Db|Dubnium|268|tm|[Rn] 5f14 6d3 7s2|1968",
 "Sg|Seaborgium|269|tm|[Rn] 5f14 6d4 7s2|1974",
-"Bh|Bohrium|270|tm|[Rn] 5f14 6d5 7s2|1976",
+"Bh|Bohrium|270|tm|[Rn] 5f14 6d5 7s2|1981",
 "Hs|Hassium|269|tm|[Rn] 5f14 6d6 7s2|1984",
 "Mt|Meitnerium|278|tm|[Rn] 5f14 6d7 7s2|1982",
 "Ds|Darmstadtium|281|tm|[Rn] 5f14 6d8 7s2|1994",
@@ -328,25 +329,6 @@ local DATA = {
 "Ts|Tennessine|294|hl|[Rn] 5f14 6d10 7s2 7p5|2010",
 "Og|Oganesson|294|ng|[Rn] 5f14 6d10 7s2 7p6|2002",
 }
-
--- category: fill colour, text colour (white on dark fills), label
-local CATS = {
-    al = { name = "Alkali metal", fill = Blitbuffer.COLOR_GRAY_3, white = false, rgb = { 250, 120, 120 } },
-    ae = { name = "Alkaline earth metal", fill = Blitbuffer.COLOR_GRAY_3, white = false, rgb = { 250, 190, 110 } },
-    tm = { name = "Transition metal", fill = Blitbuffer.COLOR_GRAY_9, white = false, rgb = { 250, 205, 205 } },
-    pm = { name = "Post-transition metal", fill = Blitbuffer.COLOR_GRAY_B, white = false, rgb = { 190, 215, 190 } },
-    mm = { name = "Metalloid", fill = Blitbuffer.COLOR_GRAY_D, white = false, rgb = { 140, 210, 200 } },
-    nm = { name = "Nonmetal", fill = Blitbuffer.COLOR_WHITE, white = false, rgb = { 200, 240, 140 } },
-    hl = { name = "Halogen", fill = Blitbuffer.COLOR_GRAY_E, white = false, rgb = { 250, 240, 110 } },
-    ng = { name = "Noble gas", fill = Blitbuffer.COLOR_GRAY_E, white = false, rgb = { 160, 200, 250 } },
-    ln = { name = "Lanthanide", fill = Blitbuffer.COLOR_GRAY_5, white = false, rgb = { 250, 170, 230 } },
-    ac = { name = "Actinide", fill = Blitbuffer.COLOR_GRAY_5, white = false, rgb = { 215, 170, 250 } },
-}
--- paint a category swatch in colour when the screen buffer supports RGB
-local function catRect(bb, x, y, w, h, c)
-    if c.rgb and bb.paintRectRGB32 then bb:paintRectRGB32(x, y, w, h, Blitbuffer.ColorRGB32(c.rgb[1], c.rgb[2], c.rgb[3], 0xFF))
-    else bb:paintRect(x, y, w, h, c.fill) end
-end
 
 -- Periodic table position: returns period, grid column (1..18), grid row
 -- (1..7 main table, 8 = lanthanides, 9 = actinides).
@@ -384,6 +366,26 @@ for z, line in ipairs(DATA) do
         period = p, col = col, row = row }
 end
 local NEL = #DATA
+-- ENGINE END
+
+-- category: fill colour, text colour (white on dark fills), label
+local CATS = {
+    al = { name = "Alkali metal", fill = Blitbuffer.COLOR_GRAY_3, white = false, rgb = { 250, 120, 120 } },
+    ae = { name = "Alkaline earth metal", fill = Blitbuffer.COLOR_GRAY_3, white = false, rgb = { 250, 190, 110 } },
+    tm = { name = "Transition metal", fill = Blitbuffer.COLOR_GRAY_9, white = false, rgb = { 250, 205, 205 } },
+    pm = { name = "Post-transition metal", fill = Blitbuffer.COLOR_GRAY_B, white = false, rgb = { 190, 215, 190 } },
+    mm = { name = "Metalloid", fill = Blitbuffer.COLOR_GRAY_D, white = false, rgb = { 140, 210, 200 } },
+    nm = { name = "Nonmetal", fill = Blitbuffer.COLOR_WHITE, white = false, rgb = { 200, 240, 140 } },
+    hl = { name = "Halogen", fill = Blitbuffer.COLOR_GRAY_E, white = false, rgb = { 250, 240, 110 } },
+    ng = { name = "Noble gas", fill = Blitbuffer.COLOR_GRAY_E, white = false, rgb = { 160, 200, 250 } },
+    ln = { name = "Lanthanide", fill = Blitbuffer.COLOR_GRAY_5, white = false, rgb = { 250, 170, 230 } },
+    ac = { name = "Actinide", fill = Blitbuffer.COLOR_GRAY_5, white = false, rgb = { 215, 170, 250 } },
+}
+-- paint a category swatch in colour when the screen buffer supports RGB
+local function catRect(bb, x, y, w, h, c)
+    if c.rgb and bb.paintRectRGB32 then bb:paintRectRGB32(x, y, w, h, Blitbuffer.ColorRGB32(c.rgb[1], c.rgb[2], c.rgb[3], 0xFF))
+    else bb:paintRect(x, y, w, h, c.fill) end
+end
 
 local function groupLabel(e)
     if e.row == 8 then return "f-block (lanthanide)" end
@@ -444,7 +446,7 @@ local __kt_app = function(on_close)
             K.drawText(bb, e.sym, px, cx + 2, cy + 2, CW - 4, CH - 4, c.white, true)
         end
         -- placeholders for the f-block rows in the main table
-        for _, ph in ipairs({ { 8, "57-71" }, { 9, "89-103" } }) do
+        for _, ph in ipairs({ { 8, "58-71" }, { 9, "90-103" } }) do -- La 57 and Ac 89 sit in group 3 above
             local cx, cy = x + 2 * CW, y + rowY(ph[1])
             K.drawText(bb, ph[2], 15, cx, cy, CW, CH, false, false)
         end
