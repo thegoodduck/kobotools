@@ -205,6 +205,7 @@ end
 -- ===== end kit =====
 
 -- ===== Math Drill =====
+-- ENGINE START
 local ROUND = 20
 local OPS = {
     { k = "+", name = "Addition", sym = "+" },
@@ -237,6 +238,17 @@ local function gen(op, lvl)
     end
     return { a = a, b = b, ans = ans, sym = OPS[op].sym }
 end
+
+-- next question, never the same as the one just asked (a repeat came up about 1 in 80 at level 1)
+local function nextQ(op, lvl, prev)
+    local q
+    for _ = 1, 8 do
+        q = gen(op, lvl)
+        if not prev or q.a ~= prev.a or q.b ~= prev.b then break end
+    end
+    return q
+end
+-- ENGINE END
 
 local function fmtTime(s)
     return string.format("%d:%02d", math.floor(s / 60), s % 60)
@@ -302,7 +314,7 @@ local __kt_app = function(on_close)
         local lvlInfo = ({
             "Level 1: numbers up to 50 (tables 2-10)",
             "Level 2: numbers up to 200 (tables 6-15)",
-            "Level 3: numbers up to 999 (2-digit x 1-digit)",
+            "Level 3: numbers up to 999 (2-digit x 3-12)",
         })[S.lvl]
         local head = TextWidget:new{ text = lvlInfo, face = Font:getFace("cfont", K.fs(30)), max_width = W - 2 * L.side }
         local rowH = math.floor((bh - 60 * L.u) / 4)
@@ -432,7 +444,7 @@ local __kt_app = function(on_close)
                 finish()
                 return
             end
-            R.q = gen(R.op, R.lvl)
+            R.q = nextQ(R.op, R.lvl, R.q)
             updateStatus()
             R.root:refresh()
         end

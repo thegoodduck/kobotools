@@ -1,4 +1,16 @@
 -- Goals: Track goals with colour progress bars, steps and deadlines
+
+-- ENGINE START
+-- deadline text from day numbers (a past deadline used to read "-3 days left")
+local function dueText(due, today)
+    if not due or not today then return nil end
+    local d = due - today
+    if d < 0 then return (-d) .. (d == -1 and " day" or " days") .. " overdue" end
+    if d == 0 then return "due today" end
+    return d .. (d == 1 and " day left" or " days left")
+end
+-- ENGINE END
+
 return function(on_close)
     local K = require("ktkit")
     local st = K.settings("goals")
@@ -20,7 +32,7 @@ return function(on_close)
             local info = string.format("%s / %s %s", K.fmt(g.done), K.fmt(g.target), g.unit or "")
             if g.due and g.due ~= "" then
                 local d = K.dayNum(g.due)
-                if d then info = info .. string.format("  ·  %d days left", d - K.dayNum(K.today())) end
+                if d then info = info .. "  ·  " .. (g.done >= g.target and g.target > 0 and "done" or dueText(d, K.dayNum(K.today()))) end
             end
             K.drawTextL(bb, info, 24, x + 20, yy + 58, K.DARK)
             K.fill(bb, x + 20, yy + rh - 46, w - 40, 26, K.GRAY_E)

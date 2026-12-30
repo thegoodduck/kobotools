@@ -206,6 +206,7 @@ end
 
 -- ===== Flashcards (Leitner boxes) =====
 local BLACK, WHITE = Blitbuffer.COLOR_BLACK, Blitbuffer.COLOR_WHITE
+-- ENGINE START
 local NBOX = 5
 
 -- from / to: labels shown above the front and back of each card
@@ -341,6 +342,8 @@ local function buildQueue(d, p)
     end
     return {}
 end
+
+-- ENGINE END
 
 -- number of characters (UTF-8 aware), used to pick a font size for the card
 local function charCount(s)

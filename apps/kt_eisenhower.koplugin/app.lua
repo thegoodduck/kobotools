@@ -1,4 +1,20 @@
 -- Priority Matrix: Eisenhower matrix: sort tasks into urgent/important colour quadrants
+
+-- ENGINE START
+-- first n characters of a UTF-8 string, with … when cut. Tasks were cut at 26 bytes, which split
+-- accented letters (é, ü, Cyrillic) in half and drew a broken glyph, and gave no sign of the cut.
+local function clip(s, n)
+    s = tostring(s or "")
+    local out, count = {}, 0
+    for ch in s:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+        count = count + 1
+        if count > n then return table.concat(out) .. "…" end
+        out[#out + 1] = ch
+    end
+    return s
+end
+-- ENGINE END
+
 return function(on_close)
     local K = require("ktkit")
     local st = K.settings("eisenhower")
@@ -19,7 +35,7 @@ return function(on_close)
             for k, i in ipairs(list) do
                 local ty = qy + 80 + (k - 1) * 46
                 if ty + 46 > qy + qh - 8 then K.drawTextL(bb, "+" .. (#list - k + 1) .. " more", 22, qx + 20, ty, K.DARK) break end
-                K.drawTextL(bb, (tasks[i].done and "☑ " or "☐ ") .. tasks[i].t:sub(1, 26), 26, qx + 20, ty, K.BLACK)
+                K.drawTextL(bb, (tasks[i].done and "☑ " or "☐ ") .. clip(tasks[i].t, 25), 26, qx + 20, ty, K.BLACK)
             end
         end
     end

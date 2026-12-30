@@ -1,4 +1,17 @@
 -- Gratitude Journal: Three good things each day, with a random memory from the past
+
+-- ENGINE START
+-- streak of consecutive days with an entry, ending today, or yesterday while today's entry
+-- is not written yet (it used to read 0 every morning until you wrote today's).
+-- have = { ["YYYY-MM-DD"] = true }, today = day number, ymd(n) -> "YYYY-MM-DD"
+local function streak(have, today, ymd)
+    local s, d = 0, today
+    if not have[ymd(d)] then d = d - 1 end
+    while have[ymd(d)] do s = s + 1; d = d - 1 end
+    return s
+end
+-- ENGINE END
+
 return function(on_close)
     local K = require("ktkit")
     K.records{ app = "gratitude", title = "Gratitude Journal", noun = "entry", on_close = on_close,
@@ -7,10 +20,8 @@ return function(on_close)
         sort = function(a, b) return (a.date or "") > (b.date or "") end,
         summary = function(recs)
             if #recs == 0 then return "Write three good things about today" end
-            local streak, d = 0, K.dayNum(K.today())
             local have = {} for _, r in ipairs(recs) do have[r.date] = true end
-            while have[K.ymd(d)] do streak = streak + 1; d = d - 1 end
-            return #recs .. " entries · streak " .. streak .. " days · tap for a random memory"
+            return #recs .. " entries · streak " .. streak(have, K.dayNum(K.today()), K.ymd) .. " days · tap for a random memory"
         end,
         on_summary = function(recs)
             if #recs == 0 then return end
