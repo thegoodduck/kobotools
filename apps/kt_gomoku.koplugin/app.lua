@@ -205,9 +205,10 @@ end
 -- ===== end kit =====
 
 -- ===== Gomoku =====
+local GRAY_9, GRAY_D = Blitbuffer.COLOR_GRAY_9, Blitbuffer.COLOR_GRAY_D
+-- ENGINE START
 local N = 15
 local DIRS = { { 1, 0 }, { 0, 1 }, { 1, 1 }, { 1, -1 } }
-local GRAY_9, GRAY_D = Blitbuffer.COLOR_GRAY_9, Blitbuffer.COLOR_GRAY_D
 
 -- pattern scores for a 9-cell line string centred on the candidate (index 5), x = mover's stones
 local PATS = {
@@ -312,6 +313,8 @@ local function winLine(b, x, y)
     end
     return nil
 end
+
+-- ENGINE END
 
 _G.KT_APPS = rawget(_G, "KT_APPS") or {}
 local __kt_app = function(on_close)
