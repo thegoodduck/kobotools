@@ -308,6 +308,7 @@ return function(on_close)
             if bat.temp then d[#d + 1] = string.format("%.0f°C", bat.temp) end
             if bat.health then d[#d + 1] = bat.health end
             if bat.cycles then d[#d + 1] = bat.cycles .. " cycles" end
+            if bat.wear then d[#d + 1] = bat.wear .. "% of new capacity" end
             K.drawTextL(bb, fit(table.concat(d, " · "), 18, sx - x - 40), 18, x + 26, Y + hh - 70, K.DARK)
             bar(bb, x + 26, Y + hh - 38, sx - x - 40, 20, bat.pct / 100, bc)
             local bh2 = M.history(60)
