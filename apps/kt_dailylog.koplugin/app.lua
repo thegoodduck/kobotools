@@ -13,11 +13,11 @@ return function(on_close)
         local streak, d = 0, K.dayNum(today)
         if not log[today] then d = d - 1 end
         while log[K.ymd(d)] do streak = streak + 1; d = d - 1 end
-        items[#items + 1] = { text = "Streak: " .. streak .. " days" }
-        local md = today:sub(6)
-        for k, v in pairs(log) do
-            if k:sub(6) == md and k ~= today then items[#items + 1] = { text = "On this day " .. k:sub(1, 4) .. ": " .. v } end
-        end
+        items[#items + 1] = { text = "Streak: " .. streak .. (streak == 1 and " day" or " days") }
+        local md, otd = today:sub(6), {}
+        for k in pairs(log) do if k:sub(6) == md and k ~= today then otd[#otd + 1] = k end end
+        table.sort(otd, function(a, b) return a > b end) -- newest year first (was in random order)
+        for _, k in ipairs(otd) do items[#items + 1] = { text = "On this day " .. k:sub(1, 4) .. ": " .. log[k] } end
         local keys = {} for k in pairs(log) do keys[#keys + 1] = k end
         table.sort(keys, function(a, b) return a > b end)
         for _, k in ipairs(keys) do
