@@ -148,7 +148,19 @@ return function(on_close)
     setup(2, true)
     G = K.game{ keep = { app = "ludo",
         get = function() if turn == 0 then return nil end if players[turn].cpu then return false end return { players = players, tok = tok, turn = turn, die = die, rolled = rolled, msg = msg } end,
-        set = function(t) if type(t.players) ~= "table" or #t.players ~= 4 or type(t.tok) ~= "table" or #t.tok ~= 4 or not t.players[t.turn] then return false end players, tok, turn, die, rolled, msg = t.players, t.tok, t.turn, t.die, t.rolled == true, t.msg end },
+        set = function(t)
+            -- a damaged saved game is checked whole before use (ktkit then starts a new one)
+            local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+            if type(t.players) ~= "table" or #t.players ~= 4 or type(t.tok) ~= "table" or #t.tok ~= 4 or not okn(t.turn, 1, 4) then return false end
+            for p = 1, 4 do
+                local pl, tk = t.players[p], t.tok[p]
+                if type(pl) ~= "table" or type(pl.on) ~= "boolean" or (pl.cpu ~= nil and type(pl.cpu) ~= "boolean") or type(tk) ~= "table" then return false end
+                for u = 1, 4 do if not okn(tk[u], -1, 56) then return false end end
+            end
+            if not t.players[t.turn].on or t.players[t.turn].cpu then return false end
+            if (t.die ~= nil and not okn(t.die, 1, 6)) or (t.rolled == true and t.die == nil) or (t.msg ~= nil and type(t.msg) ~= "string") then return false end
+            players, tok, turn, die, rolled, msg = t.players, t.tok, t.turn, t.die, t.rolled == true, t.msg
+        end },
         title = "Ludo", color = K.C.red, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "Roll", bg = K.C.lyellow, callback = function() if turn > 0 and not players[turn].cpu and not rolled then roll() end end },
           { text = "New game", callback = function() K.choose("Players", { "You vs 1 computer", "You vs 3 computers", "2 players", "4 players" }, function(i)

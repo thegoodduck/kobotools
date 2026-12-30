@@ -3,7 +3,26 @@ return function(on_close)
     local K = require("ktkit")
     K.seed()
     local st = K.settings("bracket")
-    local s = st:readSetting("s") or { names = { "Ana", "Ben", "Cleo", "Dev", "Eli", "Fay", "Gus", "Hana" }, wins = {} }
+    -- a damaged file is repaired in place: every readable name and result is kept, the field is padded with byes
+    local function repair(t)
+        if type(t) ~= "table" then t = {} end
+        local n, w = {}, {}
+        if type(t.names) == "table" then
+            for i = 1, 16 do
+                local p = t.names[i]
+                if type(p) == "number" then p = tostring(p) end
+                if type(p) == "string" and p ~= "" then n[#n + 1] = p end
+            end
+        end
+        if #n == 0 then n = { "Ana", "Ben", "Cleo", "Dev", "Eli", "Fay", "Gus", "Hana" } end
+        local size = #n <= 4 and 4 or (#n <= 8 and 8 or 16)
+        while #n < size do n[#n + 1] = "(bye)" end
+        if type(t.wins) == "table" then
+            for k, v in pairs(t.wins) do if type(k) == "string" and k:match("^%d+:%d+$") and type(v) == "string" then w[k] = v end end
+        end
+        return { names = n, wins = w }
+    end
+    local s = repair(st:readSetting("s"))
     local G
     local function save() st:saveSetting("s", s); st:flush() end
     local function rounds() local n = #s.names; local r = 0; while n > 1 do n = n / 2; r = r + 1 end return r end

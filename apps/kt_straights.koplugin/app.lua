@@ -11,8 +11,14 @@ return function(on_close)
     local SIZES = { 6, 7, 8, 9 }
     local EXTRA = { 4, 3, 3, 2 } -- given numbers added back on top of the minimum
     local LEVELS = { "Easy 6×6", "Medium 7×7", "Hard 8×8", "Expert 9×9" }
-    local level = st:readSetting("level") or 1
-    local solved = st:readSetting("solved") or { 0, 0, 0, 0 }
+    -- a damaged file must not stop the app from opening: bad settings go back to defaults, the solved
+    -- counts keep every readable number, and a bad saved puzzle is dropped for a new one (checked below)
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    local level = st:readSetting("level")
+    if not okn(level, 1, #SIZES) then level = 1 end
+    local solved = st:readSetting("solved")
+    if type(solved) ~= "table" then solved = {} end
+    for i = 1, #SIZES do if not okn(solved[i], 0, 1e9) then solved[i] = 0 end end
     local N, P, comps, of, val, notes, sel, done, undo
     local notesMode = false
     local G, build
@@ -162,8 +168,18 @@ return function(on_close)
         if checkSolved() then done = true; sel = nil; solved[level] = solved[level] + 1 end
         save(); status(); G.redraw(done)
     end
+    local function okSaved(t)
+        if type(t) ~= "table" or t.level ~= level or t.N ~= SIZES[level] then return false end
+        local N = t.N
+        for _, k in ipairs({ "black", "bnum", "giv", "sol", "val", "notes" }) do if type(t[k]) ~= "table" then return false end end
+        for i = 1, N * N do
+            if (t.black[i] ~= 0 and t.black[i] ~= 1) or not okn(t.bnum[i], 0, N) or not okn(t.giv[i], 0, N) or not okn(t.sol[i], 0, N)
+                or not okn(t.val[i], 0, N) or not okn(t.notes[i], 0, 2 ^ N - 1) then return false end
+        end
+        return true
+    end
     local saved = st:readSetting("game")
-    if type(saved) == "table" and tonumber(saved.N) and type(saved.black) == "table" and type(saved.sol) == "table" and saved.level == level then
+    if okSaved(saved) then
         N = saved.N
         P = { N = N, black = {}, bnum = {}, giv = {}, sol = {} }
         for i = 1, N * N do

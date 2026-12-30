@@ -3,7 +3,9 @@ return function(on_close)
     local K = require("ktkit")
     K.seed()
     local st = K.settings("kakurasu")
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
     local level = st:readSetting("level", 1)
+    if not okn(level, 1, 1e6) then level = 1 end -- a damaged level starts again at 1
     local N, sol, g, G
     local function setup()
         N = math.min(8, 3 + math.ceil(level / 3))
@@ -57,7 +59,15 @@ return function(on_close)
     local U = K.undo(function() return { g } end)
     G = K.game{ keep = { app = "kakurasu",
         get = function() if solved() then return nil end return { level = level, N = N, sol = sol, g = g } end,
-        set = function(t) if t.level ~= level or type(t.g) ~= "table" or type(t.sol) ~= "table" or #t.g ~= t.N then return false end N, sol, g = t.N, t.sol, t.g end },
+        set = function(t)
+            -- a damaged saved puzzle is checked whole before use (ktkit then makes a new one)
+            if t.level ~= level or type(t.g) ~= "table" or type(t.sol) ~= "table" or t.N ~= math.min(8, 3 + math.ceil(level / 3)) then return false end
+            for r = 1, t.N do
+                if type(t.g[r]) ~= "table" or type(t.sol[r]) ~= "table" then return false end
+                for c = 1, t.N do if not okn(t.g[r][c], 0, 2) or type(t.sol[r][c]) ~= "boolean" then return false end end
+            end
+            N, sol, g = t.N, t.sol, t.g
+        end },
         title = "Kakurasu", color = K.C.blue, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "Next ▶", callback = function() U.reset(); if solved() then level = level + 1 end setup(); status(); G.redraw(true) end },
           { text = "Clear", callback = U.wrap(function() for r = 1, N do for c = 1, N do g[r][c] = 0 end end status(); G.redraw() end) },

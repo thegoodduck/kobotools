@@ -3,7 +3,12 @@ return function(on_close)
     local K = require("ktkit")
     K.seed()
     local st = K.settings("bellelucie")
-    local stats = st:readSetting("stats", { games = 0, wins = 0 })
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    -- the tally survives a damaged file: unreadable counts restart at 0
+    local stats = st:readSetting("stats")
+    if type(stats) ~= "table" then stats = {} end
+    stats.games = okn(stats.games, 0, 1e9) and stats.games or 0
+    stats.wins = okn(stats.wins, 0, 1e9) and stats.wins or 0
     local NF = 18
     local fans, found, redeals, merci, mercyMode, sel, hist, over, G
     local RN = { "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K" }
@@ -163,10 +168,21 @@ return function(on_close)
         after()
     end
 
+    -- a damaged saved deal is replaced by a new one instead of stopping the app from opening
+    local function okSaved(t)
+        if type(t) ~= "table" or type(t.fans) ~= "table" or type(t.found) ~= "table" then return false end
+        if not okn(t.redeals, 0, 2) or type(t.merci) ~= "boolean" then return false end
+        for i = 1, 4 do if not okn(t.found[i], 0, 13) then return false end end
+        for i = 1, NF do
+            if type(t.fans[i]) ~= "table" then return false end
+            for _, c in ipairs(t.fans[i]) do if type(c) ~= "table" or not okn(c.r, 1, 13) or not okn(c.s, 1, 4) then return false end end
+        end
+        return true
+    end
     local saved = st:readSetting("game")
-    if type(saved) == "table" and type(saved.fans) == "table" and type(saved.found) == "table" then
-        local ok = pcall(restore, saved)
-        if ok then mercyMode, sel, hist, over = false, nil, {}, false else deal() end
+    if okSaved(saved) then
+        restore(saved)
+        mercyMode, sel, hist, over = false, nil, {}, false
     else deal() end
     G = K.game{ title = "La Belle Lucie", color = K.rgb(0x2E, 0x5E, 0x8E), paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "New", callback = function() deal(); save(); status(); G.redraw(true) end },

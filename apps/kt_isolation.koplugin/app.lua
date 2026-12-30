@@ -4,7 +4,9 @@ return function(on_close)
     local UIManager = require("ui/uimanager")
     K.seed()
     local st = K.settings("isolation")
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
     local depth = st:readSetting("depth", 2)
+    if not okn(depth, 1, 3) then depth = 2 end -- a damaged setting goes back to the default
     local N = 7
     local B, pos, turn, G, over
     local DIRS = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 } }
@@ -85,7 +87,16 @@ return function(on_close)
     reset = (function(f) return function(...) U.reset(); return f(...) end end)(reset)
     G = K.game{ keep = { app = "isolation",
         get = function() if over then return nil end if turn ~= 1 then return false end return { B = B, pos = pos } end,
-        set = function(t) if type(t.B) ~= "table" or #t.B ~= N or type(t.pos) ~= "table" then return false end B, pos, turn, over = t.B, t.pos, 1, false end },
+        set = function(t)
+            -- a damaged saved game is checked whole before use (ktkit then starts a new one)
+            if type(t.B) ~= "table" or #t.B ~= N or type(t.pos) ~= "table" then return false end
+            for r = 1, N do
+                if type(t.B[r]) ~= "table" then return false end
+                for c = 1, N do if type(t.B[r][c]) ~= "boolean" then return false end end
+            end
+            for p = 1, 2 do local q = t.pos[p] if type(q) ~= "table" or not okn(q[1], 1, N) or not okn(q[2], 1, N) then return false end end
+            B, pos, turn, over = t.B, t.pos, 1, false
+        end },
         title = "Isolation", color = K.C.blue, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
         { { text = "↶ Take back", callback = function() if turn == 2 then G.set("Wait for the computer…"); return G.redraw() end if U.pop() then status(); G.redraw() else G.set("Nothing to take back"); G.redraw() end end }, { text = "New game", callback = function() reset(); status(); G.redraw(true) end },
           { text = "Level…", callback = function() K.choose("Computer strength", { "Easy", "Medium", "Hard" }, function(i) depth = i; st:saveSetting("depth", i); st:flush(); status() end) end },

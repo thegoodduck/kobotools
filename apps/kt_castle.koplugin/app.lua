@@ -3,7 +3,9 @@ return function(on_close)
     local K = require("ktkit")
     K.seed()
     local st = K.settings("castle")
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
     local wins = st:readSetting("wins", 0)
+    if not okn(wins, 0, 1e9) then wins = 0 end -- a damaged count restarts at 0
     local rows, found, sel, moves, hist, G, over
     local function deal()
         local deck = {}
@@ -101,7 +103,16 @@ return function(on_close)
     deal(); autoplay()
     G = K.game{ keep = { app = "castle",
         get = function() if over then return nil end return { r = rows, f = found, m = moves } end,
-        set = function(t) if type(t.r) ~= "table" or #t.r ~= 8 or type(t.f) ~= "table" or #t.f ~= 4 then return false end rows, found, moves, sel, hist, over = t.r, t.f, tonumber(t.m) or 0, nil, {}, false end },
+        set = function(t)
+            -- a damaged saved deal is checked whole before use (ktkit then deals a new one)
+            if type(t.r) ~= "table" or #t.r ~= 8 or type(t.f) ~= "table" or #t.f ~= 4 then return false end
+            for i = 1, 4 do if not okn(t.f[i], 1, 13) then return false end end
+            for i = 1, 8 do
+                if type(t.r[i]) ~= "table" then return false end
+                for _, c in ipairs(t.r[i]) do if type(c) ~= "table" or not okn(c.r, 2, 13) or not okn(c.s, 1, 4) then return false end end
+            end
+            rows, found, moves, sel, hist, over = t.r, t.f, okn(t.m, 0, 1e9) and t.m or 0, nil, {}, false
+        end },
         title = "Beleaguered Castle", color = K.C.blue, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "Undo", callback = function() local h = table.remove(hist); if h then rows, found, moves = h[1], h[2], h[3]; over = false; sel = nil; status(); G.redraw() end end },
           { text = "New deal", callback = function() deal(); autoplay(); status(); G.redraw(true) end },

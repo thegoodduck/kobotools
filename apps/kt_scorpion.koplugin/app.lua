@@ -3,7 +3,12 @@ return function(on_close)
     local K = require("ktkit")
     K.seed()
     local st = K.settings("scorpion")
-    local stats = st:readSetting("stats", { played = 0, won = 0 })
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    -- the tally survives a damaged file: unreadable counts restart at 0
+    local stats = st:readSetting("stats")
+    if type(stats) ~= "table" then stats = {} end
+    stats.played = okn(stats.played, 0, 1e9) and stats.played or 0
+    stats.won = okn(stats.won, 0, 1e9) and stats.won or 0
     local cols, reserve, sel, G
     local function setup()
         local d = {}
@@ -76,7 +81,17 @@ return function(on_close)
     local U = K.undo(function() return { cols = cols, reserve = reserve } end, 300, function(t) cols, reserve, sel = t.cols, t.reserve, nil end)
     G = K.game{ keep = { app = "scorpion",
         get = function() if won() then return nil end return { cols = cols, reserve = reserve } end,
-        set = function(t) if type(t.cols) ~= "table" or #t.cols ~= 7 or type(t.reserve) ~= "table" then return false end cols, reserve, sel = t.cols, t.reserve, nil; stats.played = math.max(stats.won or 0, stats.played - 1); st:saveSetting("stats", stats); st:flush() end },
+        set = function(t)
+            -- a damaged saved deal is checked whole before use (ktkit then keeps the new deal)
+            local function okCards(l)
+                if type(l) ~= "table" then return false end
+                for _, c in ipairs(l) do if type(c) ~= "table" or not okn(c.r, 1, 13) or not okn(c.s, 1, 4) or type(c.up) ~= "boolean" then return false end end
+                return true
+            end
+            if type(t.cols) ~= "table" or #t.cols ~= 7 or not okCards(t.reserve) then return false end
+            for i = 1, 7 do if not okCards(t.cols[i]) then return false end end
+            cols, reserve, sel = t.cols, t.reserve, nil; stats.played = math.max(stats.won or 0, stats.played - 1); st:saveSetting("stats", stats); st:flush()
+        end },
         title = "Scorpion", color = K.C.felt, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "New deal", callback = function() U.reset(); setup(); G.set("Won " .. stats.won .. " of " .. stats.played); G.redraw(true) end },
           { text = "↶ Undo", callback = function() if U.pop() then G.redraw() else G.set("Nothing to undo"); G.redraw() end end },

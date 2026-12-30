@@ -3,7 +3,9 @@ return function(on_close)
     local K = require("ktkit")
     K.seed()
     local st = K.settings("slitherlink")
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
     local level = st:readSetting("level", 1)
+    if not okn(level, 1, 1e6) then level = 1 end -- a damaged level starts again at 1
     local R, C, region, clue, H, V, G, won
     local function inR(r, c) return r >= 1 and r <= R and c >= 1 and c <= C and region[r][c] end
     local function outsideConnected()
@@ -99,6 +101,17 @@ return function(on_close)
     local function restore()
         local g = st:readSetting("game")
         if type(g) ~= "table" or g.level ~= level or type(g.H) ~= "table" or type(g.V) ~= "table" or type(g.clue) ~= "table" then return false end
+        -- a damaged saved puzzle is checked whole before use (a new one is made instead)
+        if not okn(g.R, 2, 20) or not okn(g.C, 2, 20) or (g.region ~= nil and type(g.region) ~= "table") then return false end
+        local function rows(t, r0, r1, c0, c1, lo, hi)
+            for r = r0, r1 do
+                if type(t[r]) ~= "table" then return false end
+                for c = c0, c1 do if not okn(t[r][c], lo, hi) then return false end end
+            end
+            return true
+        end
+        if not rows(g.clue, 1, g.R, 1, g.C, -1, 4) or not rows(g.H, 0, g.R, 0, g.C - 1, 0, 2) or not rows(g.V, 0, g.R - 1, 0, g.C, 0, 2) then return false end
+        for r = 1, g.R do if g.region and g.region[r] ~= nil and type(g.region[r]) ~= "table" then return false end end
         R, C, region, clue, H, V, won = g.R, g.C, g.region or {}, g.clue, g.H, g.V, false
         for r = 1, R do region[r] = region[r] or {} end
         return true

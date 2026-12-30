@@ -11,8 +11,14 @@ return function(on_close)
     local EXTRA = { 0.12, 0.04, 0 }
     local BUDGET = { 1.5, 3, 5 }
     local LEVELS = { "Easy 6×6", "Medium 7×7", "Hard 8×8" }
-    local level = st:readSetting("level") or 1
-    local solved = st:readSetting("solved") or { 0, 0, 0 }
+    -- a damaged file must not stop the app from opening: bad settings go back to defaults, the solved
+    -- counts keep every readable number, and a bad saved puzzle is dropped for a new one (checked below)
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    local level = st:readSetting("level")
+    if not okn(level, 1, #SIZES) then level = 1 end
+    local solved = st:readSetting("solved")
+    if type(solved) ~= "table" then solved = {} end
+    for i = 1, #SIZES do if not okn(solved[i], 0, 1e9) then solved[i] = 0 end end
     local N, B, giv, sol, val, notes, sel, done, undo
     local notesMode = false
     local G
@@ -153,9 +159,21 @@ return function(on_close)
         if checkSolved() then done = true; sel = nil; solved[level] = solved[level] + 1 end
         save(); status(); G.redraw(done)
     end
+    local function okSaved(t)
+        if type(t) ~= "table" or type(t.reg) ~= "table" or type(t.giv) ~= "table" or type(t.sol) ~= "table" then return false end
+        local okN = false
+        for _, n in ipairs(SIZES) do if t.N == n then okN = true end end
+        if not okN or #t.reg ~= t.N * t.N then return false end
+        if (t.val ~= nil and type(t.val) ~= "table") or (t.notes ~= nil and type(t.notes) ~= "table") then return false end
+        for i = 1, t.N * t.N do
+            if not okn(t.reg[i], 1, t.N * t.N) or not okn(t.giv[i], 0, 5) or not okn(t.sol[i], 0, 5) then return false end
+            if t.val and t.val[i] ~= nil and not okn(t.val[i], 0, 5) then return false end
+            if t.notes and t.notes[i] ~= nil and not okn(t.notes[i], 0, 31) then return false end
+        end
+        return true
+    end
     local saved = st:readSetting("game")
-    if type(saved) == "table" and tonumber(saved.N) and type(saved.reg) == "table" and type(saved.giv) == "table"
-        and type(saved.sol) == "table" and #saved.reg == saved.N * saved.N then
+    if okSaved(saved) then
         N = saved.N
         B = E.prepare(N, saved.reg)
         giv, sol, val, notes, undo = saved.giv, saved.sol, saved.val or {}, saved.notes or {}, {}

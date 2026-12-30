@@ -7,9 +7,18 @@ return function(on_close)
     local st = K.settings("crossword")
     local SIZES = { { 7, 9 }, { 8, 11 }, { 9, 13 } }
     local LEVELS = { "Small 9×7", "Medium 11×8", "Large 13×9" }
-    local level = st:readSetting("level") or 2
-    local solved = st:readSetting("solved") or { 0, 0, 0 }
-    local clean = st:readSetting("clean") or { 0, 0, 0 } -- solved with no reveals
+    -- a damaged file must not stop the app from opening: a bad level goes back to the default, the counts
+    -- keep every readable number, and a bad saved crossword is dropped for a new one (checked in keep.set)
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    local function counts(t)
+        if type(t) ~= "table" then t = {} end
+        for i = 1, #SIZES do if not okn(t[i], 0, 1e9) then t[i] = 0 end end
+        return t
+    end
+    local level = st:readSetting("level")
+    if not okn(level, 1, #SIZES) then level = 2 end
+    local solved = counts(st:readSetting("solved"))
+    local clean = counts(st:readSetting("clean")) -- solved with no reveals
     local CLUES
     local R, C, sol, fill, words, nums, cur, dir, wrong, revealed, done, helped, gaveUp
     local G
@@ -261,7 +270,15 @@ return function(on_close)
                 return { level = level, rows = rows, fill = table.concat(f), rev = table.concat(rv), words = ws, helped = helped }
             end,
             set = function(t)
-                if type(t.rows) ~= "table" or type(t.words) ~= "table" or not SIZES[t.level or 0] then return false end
+                if type(t.rows) ~= "table" or type(t.words) ~= "table" or not okn(t.level, 1, #SIZES) then return false end
+                if (t.fill ~= nil and type(t.fill) ~= "string") or (t.rev ~= nil and type(t.rev) ~= "string") then return false end
+                local R2, C2 = SIZES[t.level][1], SIZES[t.level][2]
+                for r = 1, R2 do if t.rows[r] ~= nil and type(t.rows[r]) ~= "string" then return false end end
+                for _, e in ipairs(t.words) do
+                    if type(e) ~= "table" or type(e.w) ~= "string" or #e.w < 1 or type(e.clue) ~= "string" or (e.d ~= 0 and e.d ~= 1) then return false end
+                    if not okn(e.r, 1, R2) or not okn(e.c, 1, C2) then return false end
+                    if (e.d == 0 and e.c + #e.w - 1 > C2) or (e.d == 1 and e.r + #e.w - 1 > R2) then return false end
+                end
                 level = t.level
                 R, C = SIZES[level][1], SIZES[level][2]
                 sol = {}
