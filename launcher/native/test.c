@@ -202,7 +202,7 @@ int main(int argc, char **argv)
     ui_render(&ui, &c);
     int nopt = 0;
     for (int i = 0; i < ui.nhits; i++) if (ui.hits[i].kind == HIT_OPT) nopt++;
-    CHECK(nopt == 6 + 3 + 2 + 3 + 2 + 2 + 4 + 7, "settings buttons: %d", nopt);
+    CHECK(nopt == 6 + NLAYOUTS + 2 + 3 + 2 + 2 + 4 + 7, "settings buttons: %d", nopt);
     const Hit *night = find_hit(&ui, HIT_OPT, 0 * 16 + THEME_NIGHT);
     CHECK(night && ui_apply(&ui, night) == UI_REDRAW && ui.set.theme == THEME_NIGHT && ui.dirty_settings, "theme -> Night");
     CHECK(night && ui_apply(&ui, night) == UI_IGNORED, "same theme again is ignored");
@@ -371,6 +371,35 @@ int main(int argc, char **argv)
         ui_render(&ui, &c);
         const Hit *L = find_hit(&ui, HIT_LETTER, -999);
         CHECK(L && ui_apply(&ui, L) == UI_REDRAW && !ui.index_mode && ui.page == 0, "letter A jumps to page 1");
+    }
+    // Compact layout: 30 apps a page, saved and read back, every tile a big enough touch target
+    {
+        Settings sc, rc;
+        ui_defaults(&sc);
+        sc.layout = LAYOUT_COMPACT;
+        char tx[512];
+        ui_settings_format(&sc, tx, sizeof tx);
+        ui_defaults(&rc);
+        ui_settings_parse(&rc, tx);
+        CHECK(rc.layout == LAYOUT_COMPACT && strstr(tx, "layout=Compact"), "Compact survives a save and load: %s", tx);
+        ui.set.layout = LAYOUT_COMPACT;
+        ui.mode = MODE_APPS;
+        ui_set_cat(&ui, 0);
+        ui_render(&ui, &c);
+        int tiles = 0, small = 0, wide = 0;
+        for (int i = 0; i < ui.nhits; i++)
+            if (ui.hits[i].kind == HIT_APP) { tiles++; small += ui.hits[i].h < 80; wide += ui.hits[i].w < 250; }
+        CHECK(tiles == 30 && ui_per_page(&ui) == 30, "Compact: 30 tiles (%d)", tiles);
+        CHECK(!small && !wide, "Compact tiles are at least 80 px tall and 250 px wide (%d short, %d narrow)", small, wide);
+        CHECK(ui_pages(&ui) == (ui.napps + 29) / 30, "Compact: %d pages for %d apps", ui_pages(&ui), ui.napps);
+        ui_set_mode(&ui, MODE_SETTINGS);
+        ui_render(&ui, &c);
+        const Hit *cards = find_hit(&ui, HIT_OPT, 1 * 16 + LAYOUT_CARDS);
+        CHECK(cards && ui_apply(&ui, cards) == UI_REDRAW && ui.set.layout == LAYOUT_CARDS, "Settings: back to Cards");
+        ui_render(&ui, &c);
+        const Hit *cm = find_hit(&ui, HIT_OPT, 1 * 16 + LAYOUT_COMPACT);
+        CHECK(cm && ui_apply(&ui, cm) == UI_REDRAW && ui.set.layout == LAYOUT_COMPACT, "Settings: Compact button");
+        ui.dirty_settings = 0;
     }
     // the tab row reaches every real category
     ui.set.layout = LAYOUT_CARDS;

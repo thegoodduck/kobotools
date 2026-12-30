@@ -27,7 +27,7 @@ NickelMenu. It draws straight to the e-ink screen and starts KOReader only when 
 | Setting | Choices |
 |---|---|
 | Theme | Claude, Ocean, Forest, Ink (black and white), Night, Auto (Night from 8 PM to 7 AM) |
-| App layout | Cards (2 × 6), Grid (4 × 5), List (11 rows) |
+| App layout | Cards (2 × 6), Grid (4 × 5), List (11 rows), Compact (3 × 10, names only; a dot marks a new app) |
 | Sort apps | A to Z, Most used first |
 | Start on | Home, All apps, Last place |
 | Clock | 24-hour, 12-hour |

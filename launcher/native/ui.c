@@ -102,7 +102,7 @@ static const Theme *T = &themes[0];
 const char *ui_theme_name(int t) { return t >= 0 && t < NTHEMES ? themes[t].name : "?"; }
 const char *ui_layout_name(int l)
 {
-    static const char *n[NLAYOUTS] = { "Cards", "Grid", "List" };
+    static const char *n[NLAYOUTS] = { "Cards", "Grid", "List", "Compact" };
     return l >= 0 && l < NLAYOUTS ? n[l] : "?";
 }
 
@@ -984,8 +984,8 @@ void ui_search(UI *ui)
 
 // --- layout ------------------------------------------------------------------------------------
 
-static const int layout_cols[NLAYOUTS] = { 2, 4, 1 };
-static const int layout_rows[NLAYOUTS] = { 6, 5, 11 };
+static const int layout_cols[NLAYOUTS] = { 2, 4, 1, 3 };
+static const int layout_rows[NLAYOUTS] = { 6, 5, 11, 10 };
 
 int ui_per_page(const UI *ui)
 {
@@ -1168,6 +1168,20 @@ static void app_tile(UI *ui, Canvas *c, int ai, int x, int y, int w, int h, int 
         int n = wrap(lines, 2, a->label, P(26), 1, w - P(16));
         for (int i = 0; i < n; i++) text_c(c, x + w / 2, y + P(18) + s + P(38) + i * P(30), lines[i], P(26), 1, T->ink);
         if (a->isnew && !a->saved) tag(c, x + w - P(6), y + P(6), "New", tgc, P(20));
+    } else if (layout == LAYOUT_COMPACT) { // small icon and the name only: 30 apps a page
+        rrect(c, x, y, w, h, P(16), T->mono ? 2 : P(2), T->mono ? BLACK : ac, T->mono ? WHITE : card_fill(ac));
+        int s = h - P(20) < P(64) ? h - P(20) : P(64);
+        if (s < P(36)) s = P(36);
+        monogram(c, x + P(10), y + (h - s) / 2, s, a, 1);
+        int tx = x + P(10) + s + P(12), lw = x + w - tx - P(8);
+        if (a->isnew && !a->saved) { // a dot in place of the "New" tag
+            float r = P(9);
+            disc(c, x + w - P(8) - r, y + P(8) + r, r, tgc);
+            lw -= 2 * (int)r + P(4);
+        }
+        int ln = wrap(lines, 2, a->label, P(25), 1, lw);
+        int ly = y + h / 2 + P(9) - (ln - 1) * P(15);
+        for (int i = 0; i < ln; i++) text(c, tx, ly + i * P(30), lines[i], P(25), 1, txt);
     } else if (layout == LAYOUT_LIST) {
         if (!T->mono) rrect(c, x, y, w, h, P(16), 0, ac, T->night ? GREY(22) : T->card);
         else fill(c, x, y + h - 2, w, 2, GREY(160));
@@ -1249,7 +1263,7 @@ static void render_grid(UI *ui, Canvas *c, int y0, int y1)
 {
     const int W = c->w, M = P(32);
     int l = ui->set.layout, cols = layout_cols[l], rows = layout_rows[l], pp = cols * rows;
-    int cgap = P(18), rgap = l == LAYOUT_LIST ? P(10) : P(18);
+    int cgap = l == LAYOUT_COMPACT ? P(14) : P(18), rgap = l == LAYOUT_LIST || l == LAYOUT_COMPACT ? P(10) : P(18);
     int cw = (W - 2 * M - cgap * (cols - 1)) / cols;
     int ch = (y1 - y0 - rgap * (rows - 1)) / rows;
     int first = ui->page * pp;
@@ -1578,7 +1592,7 @@ static void render_settings(UI *ui, Canvas *c, int y0, int y1)
 {
     const int W = c->w, M = P(32), gap = P(14);
     static const char *th[] = { "Claude", "Ocean", "Forest", "Ink", "Night", "Auto" };
-    static const char *ly[] = { "Cards", "Grid", "List" };
+    static const char *ly[] = { "Cards", "Grid", "List", "Compact" };
     static const char *stt[] = { "Home", "All apps", "Last place" };
     static const char *clk[] = { "24-hour", "12-hour" };
     static const char *dsc[] = { "Show", "Hide" };
@@ -1587,7 +1601,7 @@ static void render_settings(UI *ui, Canvas *c, int y0, int y1)
     static const char *srt[] = { "A to Z", "Most used first" };
     struct { const char *title, **choices; int n, cur; } opts[NOPTS] = {
         { ui->set.night_auto ? "Theme (Auto: Night from 8 PM to 7 AM)" : "Theme", th, 6, ui->set.night_auto ? 5 : ui->set.theme },
-        { "App layout", ly, 3, ui->set.layout },
+        { "App layout", ly, NLAYOUTS, ui->set.layout },
         { "Sort apps", srt, 2, ui->set.sort == SORT_USED },
         { "Start on", stt, 3, ui->set.start },
         { "Clock", clk, 2, ui->set.clock24 ? 0 : 1 },
