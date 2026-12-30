@@ -9,13 +9,17 @@ return function(on_close)
     rec.moves = type(rec.moves) == "table" and rec.moves or {}
     rec.daily = type(rec.daily) == "table" and rec.daily or {}
     rec.cleared, rec.caught = tonumber(rec.cleared) or 0, tonumber(rec.caught) or 0
+    for n in pairs(rec.stars) do
+        if type(n) ~= "number" or type(rec.stars[n]) ~= "number" or type(rec.moves[n]) ~= "number" then rec.stars[n], rec.moves[n] = nil, nil end
+    end
+    for dd, v in pairs(rec.daily) do if type(v) ~= "table" or type(v.moves) ~= "number" then rec.daily[dd] = nil end end
 
     local cur, lv, s, hist, G = nil, nil, nil, {}, nil
     local hits = {}
     local cache = {}
     local WALL = K.rgb(0x4A, 0x4A, 0x58)
     local WALL2 = K.rgb(0x6A, 0x6A, 0x7A)
-    local LIGHT = C.lyellow
+    local LIGHT = K.bw and K.LIGHT or K.rgb(0xFF, 0xE2, 0x50) -- lantern light: strong enough for Kaleido
     local GUARD = { patrol = C.red, loop = C.orange, sentry = C.purple }
 
     local function key(c) return c.mode == "daily" and ("d" .. c.date) or ("h" .. c.n) end
@@ -281,7 +285,8 @@ return function(on_close)
             if t.mode ~= "camp" and t.mode ~= "daily" then return false end
             if t.mode == "camp" and (type(t.n) ~= "number" or t.n < 1 or t.n > P.HEISTS or t.n ~= math.floor(t.n)) then return false end
             if t.mode == "daily" and (type(t.date) ~= "string" or not t.date:match("^%d%d%d%d%-%d%d%-%d%d$")) then return false end
-            if type(t.pos) ~= "number" or t.pos < 1 or t.pos > P.N or type(t.t) ~= "number" or type(t.mask) ~= "number" then return false end
+            local function int(v) return type(v) == "number" and v >= 0 and v == math.floor(v) and v < 1e9 end
+            if not int(t.pos) or t.pos < 1 or t.pos > P.N or not int(t.t) or not int(t.mask) then return false end
             if t.state ~= "play" and t.state ~= "caught" then return false end
             load({ mode = t.mode, n = t.n, date = t.date })
             if not P.walkable(lv, t.pos) or t.mask < 0 or t.mask > P.allGems(lv) then load({ mode = "camp", n = firstOpen() }) return false end
@@ -289,7 +294,9 @@ return function(on_close)
             s.why, s.by = t.why, t.by
             hist = {}
             for _, hh in ipairs(type(t.hist) == "table" and t.hist or {}) do
-                if type(hh) == "table" and type(hh.pos) == "number" and P.walkable(lv, hh.pos) then hist[#hist + 1] = hh end
+                if type(hh) == "table" and int(hh.pos) and int(hh.t) and int(hh.mask) and int(hh.moves) and hh.mask >= 0 and hh.mask <= P.allGems(lv) and P.walkable(lv, hh.pos) then
+                    hist[#hist + 1] = hh
+                end
             end
         end },
         title = "Prowl", color = C.navy, paint = paint, tap = tap, on_close = on_close, btn_px = 28, rows = {

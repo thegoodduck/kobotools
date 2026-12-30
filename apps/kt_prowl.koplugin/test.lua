@@ -23,6 +23,9 @@ check(P.step(I(1, 1), 1) == nil and P.step(I(1, 1), 4) == nil and P.step(I(1, 1)
 check(P.dirTo(I(3, 3), I(3, 2)) == 1 and P.dirTo(I(3, 3), I(4, 3)) == 2 and P.dirTo(I(3, 3), I(3, 3)) == 0 and P.dirTo(I(3, 3), I(5, 3)) == nil, "dirTo")
 check(P.step(I(7, 2), 2) == nil and P.step(I(1, 3), 4) == nil, "no wrapping round the sides")
 
+check(not P.walkable({ cells = string.rep(".", P.N) }, 0) and not P.walkable({ cells = string.rep(".", P.N) }, P.N + 1)
+    and not P.walkable({ cells = string.rep(".", P.N) }, 2.5) and P.walkable({ cells = string.rep(".", P.N) }, P.N), "walkable checks its square")
+
 -- patrol: there and back, facing its next step
 local pg = { kind = "patrol", path = { I(2, 5), I(3, 5), I(4, 5), I(5, 5) } }
 check(P.period(pg) == 6, "patrol period 2L-2")

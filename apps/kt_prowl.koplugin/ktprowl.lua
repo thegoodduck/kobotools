@@ -44,7 +44,9 @@ local function lcm(a, b) return a / gcd(a, b) * b end
 -- ---------------------------------------------------------------- cells
 -- cells is a string: '#' wall, '.' floor, 'h' hedge (walkable, hides you from lanterns), 'E' door
 function P.cell(lv, i) return lv.cells:sub(i, i) end
-function P.walkable(lv, i) return i ~= nil and lv.cells:sub(i, i) ~= "#" end
+function P.walkable(lv, i)
+    return type(i) == "number" and i >= 1 and i <= P.N and i == math.floor(i) and lv.cells:sub(i, i) ~= "#"
+end
 
 -- ---------------------------------------------------------------- guards
 -- patrol: walks its path to the end and back; loop: walks round a closed path;
