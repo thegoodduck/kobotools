@@ -4,6 +4,9 @@ return function(on_close)
     K.seed()
     local st = K.settings("bisley")
     local stats = st:readSetting("stats", { games = 0, wins = 0 })
+    -- damaged counts read as 0; readable ones are kept
+    if type(stats) ~= "table" then stats = {} end
+    for _, k in ipairs{ "games", "wins" } do if type(stats[k]) ~= "number" or stats[k] < 0 then stats[k] = 0 end end
     local cols, up, down, sel, hist, over, G
 
     local function deal()
@@ -203,7 +206,18 @@ return function(on_close)
     end
     local saved = st:readSetting("game")
     local ok = false
-    if type(saved) == "table" and type(saved.cols) == "table" and type(saved.up) == "table" and type(saved.down) == "table" then
+    -- a damaged saved deal is replaced by a new one instead of stopping the app from opening
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    local function okSaved(t)
+        if type(t) ~= "table" or type(t.cols) ~= "table" or type(t.up) ~= "table" or type(t.down) ~= "table" then return false end
+        for i = 1, 4 do if not okn(t.up[i], 1, 13) or not okn(t.down[i], 0, 13) then return false end end
+        for i = 1, 13 do
+            if type(t.cols[i]) ~= "table" then return false end
+            for _, c in ipairs(t.cols[i]) do if type(c) ~= "table" or not okn(c.r, 1, 13) or not okn(c.s, 1, 4) then return false end end
+        end
+        return true
+    end
+    if okSaved(saved) then
         ok = pcall(restore, saved)
         ok = ok and #cols == 13
     end

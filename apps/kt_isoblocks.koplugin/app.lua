@@ -17,6 +17,19 @@ return function(on_close)
     local ox, oy = W / 2, H - th * (N + 1) - 40
     local function key(gx, gy) return gx * 100 + gy end
     local function save() st:saveSetting("blocks", blocks); st:flush() end
+    -- a damaged picture file is repaired in place: every readable cube is kept, damaged ones and stacks are left out
+    do
+        if type(blocks) ~= "table" then blocks = {} end
+        local good = {}
+        for k, stack in pairs(blocks) do
+            if type(k) == "number" and k % 1 == 0 and k >= 0 and math.floor(k / 100) < N and k % 100 < N and type(stack) == "table" then
+                local s2 = {}
+                for z = 1, math.min(table.maxn(stack), 64) do local c = stack[z] if type(c) == "number" and CUBE[c] and #s2 < 8 then s2[#s2 + 1] = c end end
+                if #s2 > 0 then good[k] = s2 end
+            end
+        end
+        blocks = good
+    end
     local function iso(gx, gy, z) return ox + (gx - gy) * tw / 2, oy + (gx + gy) * th / 2 - z * th end
     local function paint(bb, x, y, w, h)
         K.fill(bb, x, y, w, h, K.C.lblue)

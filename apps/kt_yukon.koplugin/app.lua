@@ -4,6 +4,9 @@ return function(on_close)
     K.seed()
     local st = K.settings("yukon")
     local stats = st:readSetting("stats", { played = 0, won = 0 })
+    -- damaged counts read as 0; readable ones are kept
+    if type(stats) ~= "table" then stats = {} end
+    for _, k in ipairs{ "played", "won" } do if type(stats[k]) ~= "number" or stats[k] < 0 then stats[k] = 0 end end
     local cols, found, sel, G
     local function red(c) return c.s == 2 or c.s == 3 end
     local function setup()
@@ -94,7 +97,16 @@ return function(on_close)
     local U = K.undo(function() return { cols = cols, found = found } end, 300, function(t) cols, found, sel = t.cols, t.found, nil end)
     G = K.game{ keep = { app = "yukon",
         get = function() if won() then return nil end return { cols = cols, found = found } end,
-        set = function(t) if type(t.cols) ~= "table" or #t.cols ~= 7 or type(t.found) ~= "table" then return false end cols, found, sel = t.cols, t.found, nil; stats.played = math.max(stats.won or 0, stats.played - 1); st:saveSetting("stats", stats); st:flush() end },
+        set = function(t)
+            -- a damaged saved deal is dropped for a new one
+            local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+            if type(t.cols) ~= "table" or #t.cols ~= 7 or type(t.found) ~= "table" then return false end
+            for s = 1, 4 do if not okn(t.found[s], 0, 13) then return false end end
+            for i = 1, 7 do
+                if type(t.cols[i]) ~= "table" then return false end
+                for _, c in ipairs(t.cols[i]) do if type(c) ~= "table" or not okn(c.r, 1, 13) or not okn(c.s, 1, 4) or type(c.up) ~= "boolean" then return false end end
+            end
+            cols, found, sel = t.cols, t.found, nil; stats.played = math.max(stats.won or 0, stats.played - 1); st:saveSetting("stats", stats); st:flush() end },
         title = "Yukon", color = K.C.felt, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "New deal", callback = function() U.reset(); setup(); status(); G.redraw(true) end },
           { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },

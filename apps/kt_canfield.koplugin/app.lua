@@ -5,6 +5,10 @@ return function(on_close)
     local st = K.settings("canfield")
     local stats = st:readSetting("stats", { games = 0, wins = 0 })
     local draw = st:readSetting("draw", 3)
+    -- damaged settings: counts read as 0 (readable ones kept), the draw goes back to three
+    if type(stats) ~= "table" then stats = {} end
+    for _, k in ipairs{ "games", "wins" } do if type(stats[k]) ~= "number" or stats[k] < 0 then stats[k] = 0 end end
+    if draw ~= 1 then draw = 3 end
     local reserve, stock, waste, tab, found, base, sel, hist, passes, over, G
     local function red(c) return c.s == 2 or c.s == 3 end
     local function up(r) return r % 13 + 1 end
@@ -252,7 +256,21 @@ return function(on_close)
     end
 
     local saved = st:readSetting("game")
-    if type(saved) == "table" and type(saved.tab) == "table" and type(saved.reserve) == "table" and tonumber(saved.base) then
+    -- a damaged saved deal is replaced by a new one instead of stopping the app from opening
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    local function okCard(c) return type(c) == "table" and okn(c.r, 1, 13) and okn(c.s, 1, 4) end
+    local function okPile(p) if type(p) ~= "table" then return false end for _, c in ipairs(p) do if not okCard(c) then return false end end return true end
+    local function okSaved(t)
+        if type(t) ~= "table" or type(t.tab) ~= "table" or type(t.found) ~= "table" or not okn(t.base, 1, 13) then return false end
+        if not okPile(t.reserve) or not okPile(t.stock) or not okPile(t.waste) then return false end
+        if t.passes ~= nil and not okn(t.passes, 0, math.huge) then return false end
+        for i = 1, 4 do
+            if not okPile(t.tab[i]) then return false end
+            if t.found[i] ~= nil and not okCard(t.found[i]) then return false end
+        end
+        return true
+    end
+    if okSaved(saved) then
         local ok = pcall(restore, saved)
         if ok then sel, hist, over = nil, {}, false else deal() end
     else deal() end

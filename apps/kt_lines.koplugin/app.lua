@@ -6,6 +6,7 @@ return function(on_close)
     local N, NC = 9, 7
     local g, nextb, sel, score, best, over, G
     best = st:readSetting("best", 0)
+    if type(best) ~= "number" or best < 0 then best = 0 end -- a damaged record reads as none
     local function empties() local e = {} for r = 1, N do for c = 1, N do if g[r][c] == 0 then e[#e + 1] = { r, c } end end end return e end
     local function clearLines(r0, c0)
         local v = g[r0][c0]
@@ -93,7 +94,16 @@ return function(on_close)
     setup()
     G = K.game{ keep = { app = "lines",
         get = function() if over then return nil end return { g = g, nextb = nextb, score = score } end,
-        set = function(t) if type(t.g) ~= "table" or #t.g == 0 or type(t.nextb) ~= "table" then return false end g, nextb, score, sel, over = t.g, t.nextb, t.score or 0, nil, false end },
+        set = function(t)
+            -- a damaged saved game (bad balls or score) is dropped for a new one
+            local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+            if type(t.g) ~= "table" or type(t.nextb) ~= "table" or (t.score ~= nil and not okn(t.score, 0, math.huge)) then return false end
+            for r = 1, N do
+                if type(t.g[r]) ~= "table" then return false end
+                for c = 1, N do if not okn(t.g[r][c], 0, NC) then return false end end
+            end
+            for i = 1, 3 do if not okn(t.nextb[i], 1, NC) then return false end end
+            g, nextb, score, sel, over = t.g, t.nextb, t.score or 0, nil, false end },
         title = "Colour Lines", color = K.C.blue, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "↶ Undo", callback = function()
               if U.pop() then status() else G.set("Nothing to undo.") end

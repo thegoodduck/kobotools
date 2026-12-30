@@ -10,6 +10,10 @@ return function(on_close)
     local SIZES, DROP = { 5, 6, 6, 7 }, { 0, 3, 12, 0 }
     local level = st:readSetting("level") or 1
     local solved = st:readSetting("solved") or { 0, 0, 0, 0 }
+    -- damaged settings: a bad level goes back to Easy, bad counts read as 0 (readable ones are kept)
+    if not SIZES[level] then level = 1 end
+    if type(solved) ~= "table" then solved = {} end
+    for i = 1, #LEVELS do if type(solved[i]) ~= "number" or solved[i] < 0 then solved[i] = 0 end end
     local N, P, val, sel, done, undo, G, build
     -- val[i]: nil empty, 0 shaded, -1 marked "not shaded", 1..N-2 a number
 
@@ -149,8 +153,25 @@ return function(on_close)
         save(); status(); G.redraw(done)
     end
     local saved = st:readSetting("game")
-    if type(saved) == "table" and tonumber(saved.N) and type(saved.rows) == "table" and type(saved.cols) == "table"
-        and type(saved.sol) == "table" and type(saved.val) == "table" and saved.level == level then
+    -- a damaged saved puzzle is replaced by a new one instead of stopping the app from opening
+    local function okSaved(t)
+        local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+        if type(t) ~= "table" or t.level ~= level or t.N ~= SIZES[level] then return false end
+        if type(t.rows) ~= "table" or type(t.cols) ~= "table" or type(t.sol) ~= "table" or type(t.val) ~= "table" then return false end
+        if t.giv ~= nil and type(t.giv) ~= "table" then return false end
+        local n = t.N
+        for i = 1, n do
+            if t.rows[i] ~= nil and type(t.rows[i]) ~= "number" then return false end
+            if t.cols[i] ~= nil and type(t.cols[i]) ~= "number" then return false end
+        end
+        for i = 1, n * n do
+            if not okn(t.sol[i], 0, n - 2) then return false end
+            if t.val[i] ~= nil and t.val[i] ~= -9 and not okn(t.val[i], -1, n - 2) then return false end
+        end
+        for i, v in pairs(t.giv or {}) do if not okn(i, 1, n * n) or v ~= t.sol[i] then return false end end
+        return true
+    end
+    if okSaved(saved) then
         N = saved.N
         P = { N = N, rows = saved.rows, cols = saved.cols, giv = saved.giv or {}, sol = saved.sol }
         val, undo, sel, done = {}, {}, nil, false

@@ -82,6 +82,34 @@ return function(on_close)
     end
     local COL = { K.C.blue, K.C.red }
     local LIGHT = { K.C.lblue, K.C.lred }
+    local function okState(s)
+        if type(s) ~= "table" or type(s.b) ~= "table" or (s.turn ~= 1 and s.turn ~= 2) or type(s.ply) ~= "number" then return false end
+        for r = 1, N do
+            if type(s.b[r]) ~= "table" then return false end
+            for c = 1, N do local v = s.b[r][c] if v ~= 0 and v ~= 1 and v ~= 2 and v ~= BLOCK then return false end end
+        end
+        return true
+    end
+    -- a damaged save must not lock the app: drop a saved game that isn't a real position, reset a bad
+    -- mode or strength and keep the readable score counts (ktduel trusts all of these)
+    do
+        local st = K.settings("microbes")
+        for _, k in ipairs{ "mode", "level" } do local v = st:readSetting(k) if v ~= nil and v ~= 1 and v ~= 2 and v ~= 3 then st:delSetting(k) end end
+        for _, k in ipairs{ "score_cpu", "score_2p" } do
+            local sc = st:readSetting(k)
+            if sc ~= nil then
+                if type(sc) ~= "table" then sc = {} end
+                for i = 1, 3 do if type(sc[i]) ~= "number" or sc[i] < 0 then sc[i] = 0 end end
+                st:saveSetting(k, sc)
+            end
+        end
+        local sv = st:readSetting("game")
+        if sv ~= nil then
+            local ok, good = pcall(okState, type(sv) == "table" and sv.S)
+            if not (ok and good) then st:delSetting("game") end
+        end
+        pcall(st.flush, st)
+    end
     D.run{
         app = "microbes", title = "Microbes", color = K.rgb(0x2A, 0x7A, 0x5A), on_close = on_close,
         names = { "Blue", "Red" }, ai = "ab", ai_time = { 0.3, 1.2, 3 }, ai_depth = { 1, 30, 30 }, noise = 3,
