@@ -15,7 +15,53 @@ return function(on_close)
     local N, pearls, h, v, x, done, G
     -- h[r][c]: line from cell (r,c) to (r,c+1); v[r][c]: from (r,c) to (r+1,c); 1 = line, 2 = marked "no line"
 
+    -- ENGINE START (rules, generator and win check; test.lua loads this part with N, level, pearls, h, v and K set)
     -- ---------------------------------------------------------------- puzzle generator
+    -- every place a pearl fits on the loop H, V (edges as true): returns the list and how many cells it visits
+    local function pearlsOf(H, V)
+        -- per point: its two loop directions
+        local function dirs(r, c)
+            local d = {}
+            if c > 1 and H[r][c - 1] then d[#d + 1] = "W" end
+            if c < N and H[r][c] then d[#d + 1] = "E" end
+            if r > 1 and V[r - 1][c] then d[#d + 1] = "N" end
+            if r < N and V[r][c] then d[#d + 1] = "S" end
+            return d
+        end
+        local function straight(r, c)
+            local d = dirs(r, c)
+            if #d ~= 2 then return nil end
+            return (d[1] == "W" and d[2] == "E") or (d[1] == "N" and d[2] == "S")
+        end
+        local STEP = { N = { -1, 0 }, S = { 1, 0 }, W = { 0, -1 }, E = { 0, 1 } }
+        local cand = {}
+        local cells = 0
+        for r = 1, N do for c = 1, N do
+            local d = dirs(r, c)
+            if #d == 2 then
+                cells = cells + 1
+                local s = straight(r, c)
+                if s then
+                    -- white: straight here, turning on at least one side
+                    local turnSide = false
+                    for _, k in ipairs(d) do
+                        local nr, nc = r + STEP[k][1], c + STEP[k][2]
+                        if straight(nr, nc) == false then turnSide = true end
+                    end
+                    if turnSide then cand[#cand + 1] = { r, c, "w" } end
+                else
+                    -- black: a turn here, going straight on through the next cell on both legs
+                    local ok = true
+                    for _, k in ipairs(d) do
+                        local nr, nc = r + STEP[k][1], c + STEP[k][2]
+                        if straight(nr, nc) ~= true then ok = false end
+                    end
+                    if ok then cand[#cand + 1] = { r, c, "b" } end
+                end
+            end
+        end end
+        return cand, cells
+    end
     -- A random blob of blocks on an (N-1)×(N-1) grid with no holes and no corner-only touches; its outline
     -- runs through the centres of the N×N cells: that is the loop. Pearls go where the loop allows them.
     local function generate()
@@ -76,47 +122,7 @@ return function(on_close)
             for r = 1, N - 1 do for c = 1, N do
                 if (at(r, c - 1) and true or false) ~= (at(r, c) and true or false) then V[r][c] = true end
             end end
-            -- per point: its two loop directions
-            local function dirs(r, c)
-                local d = {}
-                if c > 1 and H[r][c - 1] then d[#d + 1] = "W" end
-                if c < N and H[r][c] then d[#d + 1] = "E" end
-                if r > 1 and V[r - 1][c] then d[#d + 1] = "N" end
-                if r < N and V[r][c] then d[#d + 1] = "S" end
-                return d
-            end
-            local function straight(r, c)
-                local d = dirs(r, c)
-                if #d ~= 2 then return nil end
-                return (d[1] == "W" and d[2] == "E") or (d[1] == "N" and d[2] == "S")
-            end
-            local STEP = { N = { -1, 0 }, S = { 1, 0 }, W = { 0, -1 }, E = { 0, 1 } }
-            local cand = {}
-            local cells = 0
-            for r = 1, N do for c = 1, N do
-                local d = dirs(r, c)
-                if #d == 2 then
-                    cells = cells + 1
-                    local s = straight(r, c)
-                    if s then
-                        -- white: straight here, turning on at least one side
-                        local turnSide = false
-                        for _, k in ipairs(d) do
-                            local nr, nc = r + STEP[k][1], c + STEP[k][2]
-                            if straight(nr, nc) == false then turnSide = true end
-                        end
-                        if turnSide then cand[#cand + 1] = { r, c, "w" } end
-                    else
-                        -- black: a turn here, going straight on through the next cell on both legs
-                        local ok = true
-                        for _, k in ipairs(d) do
-                            local nr, nc = r + STEP[k][1], c + STEP[k][2]
-                            if straight(nr, nc) ~= true then ok = false end
-                        end
-                        if ok then cand[#cand + 1] = { r, c, "b" } end
-                    end
-                end
-            end end
+            local cand, cells = pearlsOf(H, V)
             if cells >= N * 2 and #cand >= N then return cand end
         end
     end
@@ -124,7 +130,7 @@ return function(on_close)
     -- ---------------------------------------------------------------- solver
     -- Counts the loops that satisfy the pearls P (stops at `limit`), deciding each cell's right and down
     -- edges in reading order. Returns the count, or nil when it gave up after maxNodes steps.
-    local wantSol -- set to true to have countSolutions keep the first answer it finds here
+    local wantSol -- set to a table to have countSolutions add each answer it finds to it ({ h, v } with true edges)
     local function countSolutions(P, limit, maxNodes)
         local R, Dn = {}, {}
         for r = 1, N do R[r], Dn[r] = {}, {} end
@@ -172,11 +178,12 @@ return function(on_close)
                 if closed then
                     found = found + 1
                     if wantSol then
-                        wantSol = { h = {}, v = {} }
+                        local a = { h = {}, v = {} }
                         for rr = 1, N do
-                            wantSol.h[rr], wantSol.v[rr] = {}, {}
-                            for cc = 1, N do wantSol.h[rr][cc] = R[rr][cc] or nil; wantSol.v[rr][cc] = Dn[rr][cc] or nil end
+                            a.h[rr], a.v[rr] = {}, {}
+                            for cc = 1, N do a.h[rr][cc] = R[rr][cc] or nil; a.v[rr][cc] = Dn[rr][cc] or nil end
                         end
+                        wantSol[#wantSol + 1] = a
                     end
                 end
                 return found >= limit
@@ -246,13 +253,35 @@ return function(on_close)
         local t0 = clock()
         local budget = ({ 1.5, 3, 6 })[level]
         local best
-        while clock() - t0 < budget do
+        -- keep looking past the budget (up to four times it) rather than hand out a puzzle with several answers
+        while clock() - t0 < budget * 4 do
             local cand = generate()
             if not cand then goto continue end
-            local P = {}
-            for r = 1, N do P[r] = {} end
-            for _, q in ipairs(cand) do P[q[1]][q[2]] = q[3] end
+            local P
+            local function place()
+                P = {}
+                for r = 1, N do P[r] = {} end
+                for _, q in ipairs(cand) do P[q[1]][q[2]] = q[3] end
+            end
+            place()
+            wantSol = {}
             local n = countSolutions(P, 2, 60000)
+            -- two loops fit: take the one with more room for pearls (every pearl so far fits it too) and put
+            -- in all of its pearls; this rules out the other one, so a few rounds usually leave one answer
+            for _ = 1, 10 do
+                if n ~= 2 then break end
+                local more, most = nil, #cand
+                for _, a in ipairs(wantSol) do
+                    local c2 = pearlsOf(a.h, a.v)
+                    if #c2 > most then more, most = c2, #c2 end
+                end
+                if not more then break end
+                cand = more
+                place()
+                wantSol = {}
+                n = countSolutions(P, 2, 60000)
+            end
+            wantSol = nil
             if not best then best = P end
             if n == 1 then
                 best = P
@@ -264,7 +293,6 @@ return function(on_close)
                 end
                 return P, true
             end
-            if clock() - t0 > budget then break end
             ::continue::
         end
         return best, false
@@ -348,14 +376,15 @@ return function(on_close)
         until (r == start[1] and c == start[2]) or steps > segs
         return steps == segs
     end
+    -- ENGINE END
 
     -- the answer, for hints (worked out when first asked for)
     local answer
     local function solveNow()
         if answer and answer.pearls == pearls then return answer end
-        wantSol = true
+        wantSol = {}
         countSolutions(pearls, 1, 2000000)
-        local a = type(wantSol) == "table" and wantSol or nil
+        local a = wantSol[1]
         wantSol = nil
         if a then a.pearls = pearls end
         answer = a
