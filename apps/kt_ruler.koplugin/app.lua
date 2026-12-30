@@ -23,7 +23,7 @@ local __kt_app = function(on_close)
     local floor = math.floor
 
     local BLACK, WHITE, GRAY = Blitbuffer.COLOR_BLACK, Blitbuffer.COLOR_WHITE, Blitbuffer.COLOR_GRAY_9
-    local LGRAY = Blitbuffer.COLOR_GRAY_C
+    local LGRAY = Blitbuffer.COLOR_LIGHT_GRAY
 
     local SW, SH = Screen:getWidth(), Screen:getHeight()
     local dpi = tonumber(Screen:getDPI()) or 300
