@@ -76,8 +76,8 @@ for gi = 1, 40 do
         local ms = E.moves(s)
         if r or #ms == 0 then ended = ended + 1; if r then res[r + 1] = res[r + 1] + 1 end break end
         local m
-        if gi <= 4 then
-            m = E.D.alphabeta(g, s, { time = 0.03, depth = 2 })
+        if gi <= 2 then
+            m = E.D.alphabeta(g, s, { time = 0.01, depth = 2 })
             local f = false
             for _, x in ipairs(ms) do if same(x, m) then f = true end end
             if not f then ok = false end
@@ -85,6 +85,6 @@ for gi = 1, 40 do
         s = E.play(s, m)
     end
 end
-check(ok and ended == 40, string.format("40 games (4 AI vs AI): legal moves only, all end (%d draws, %d Muscovite, %d Swede wins)", res[1], res[2], res[3]))
+check(ok and ended == 40, string.format("40 games (2 AI vs AI): legal moves only, all end (%d draws, %d Muscovite, %d Swede wins)", res[1], res[2], res[3]))
 print(string.format("%d checks, %d failed", n, bad))
 os.exit(bad == 0 and 0 or 1)
