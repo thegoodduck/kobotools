@@ -128,6 +128,10 @@ check(pn == "luajit" and pt == 2200 and pr == 30500 and pst == "R" and pth == 4 
 check(select(3, M.parsePidStat("2 (kthreadd) S 0 0 0 0 -1 2129984 0 0 0 0 0 0 0 0 20 0 1 0 2 0 0 18446744073709551615")) == 0, "kernel thread rss 0")
 check(M.parsePidStat("") == nil and M.parsePidStat("12 (x) S 1") == nil and M.parsePidStat(42) == nil, "pid stat truncated")
 
+check(M.parseCmdline("/usr/bin/luajit\0reader.lua\0-d\0/mnt/onboard\0") == "/usr/bin/luajit reader.lua -d /mnt/onboard", "cmdline NULs")
+check(M.parseCmdline("") == nil and M.parseCmdline(nil) == nil and M.parseCmdline("\0\0") == nil, "cmdline empty (kernel thread)")
+check(M.stateName("S") == "sleeping" and M.stateName("D") == "waiting for the disk" and M.stateName(nil) == "unknown" and M.stateName("?") == "?", "state names")
+
 -- sort by memory
 local pm = { { pid = 1, name = "a", ticks = 100, rss = 10 }, { pid = 2, name = "b", ticks = 500, rss = 5 }, { pid = 3, name = "c", ticks = 50, rss = 99 } }
 local tm = M.topProcs(pm, { [1] = 90, [2] = 300, [3] = 50 }, 1000, 3, "mem")
@@ -136,6 +140,9 @@ local tc = M.topProcs({ { pid = 5, ticks = 10, rss = 1 }, { pid = 4, ticks = 10,
 check(tc[1].pid == 4, "topProcs ties by pid")
 check(M.topProcs({ { pid = 1, ticks = 5000, rss = 1 } }, { [1] = 0 }, 100, 1)[1].cpu == 100, "cpu share capped at 100%")
 check(#M.topProcs({}, nil, nil, 5) == 0, "no processes")
+local resort = M.sortProcs(tm, "cpu", 2)
+check(#resort == 2 and resort[1].name == "b" and math.abs(resort[1].cpu - 20) < 0.01, "re-sort keeps the CPU shares")
+check(M.sortProcs({ { pid = 1 }, { pid = 2, rss = 3 } }, "mem", 5)[1].pid == 2, "sort with missing fields")
 
 -- drain rate (least squares): 1 % steps every 6 minutes = -10 %/h
 local steps = {}

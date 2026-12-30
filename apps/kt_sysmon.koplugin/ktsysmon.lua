@@ -116,6 +116,19 @@ function M.parsePidStat(text)
     return name, ut + stt, math.max(0, rss or 0), f[1], tonumber(f[18]), tonumber(f[20])
 end
 
+-- /proc/<pid>/cmdline (arguments separated by NULs) -> one line; nil when empty (kernel threads)
+function M.parseCmdline(text)
+    if type(text) ~= "string" then return nil end
+    local s = text:gsub("%z+$", ""):gsub("%z", " "):gsub("[%c]", " ")
+    s = s:match("^%s*(.-)%s*$")
+    return s ~= "" and s or nil
+end
+
+-- what a /proc state letter means
+local STATES = { R = "running", S = "sleeping", D = "waiting for the disk", Z = "zombie (finished, not reaped)",
+    T = "stopped", t = "stopped by a debugger", I = "idle", X = "dead", W = "paging", P = "parked" }
+function M.stateName(c) return c and (STATES[c] or c) or "unknown" end
+
 -- /proc/loadavg -> { 1-min, 5-min, 15-min, running = n, total = n } (nil when unreadable)
 function M.parseLoadavg(text)
     local s = type(text) == "string" and text or ""
@@ -366,6 +379,13 @@ function M.topProcs(procs, prev, dtotal, n, by)
         local before = prev and prev[p.pid]
         p.cpu = (before and dtotal and dtotal > 0) and math.max(0, math.min(100, (p.ticks - before) * 100 / dtotal)) or 0
     end
+    return M.sortProcs(procs, by, n)
+end
+
+-- sort processes (that have .cpu and .rss) in place by "cpu" (then memory) or "mem" (then CPU);
+-- returns the first n
+function M.sortProcs(procs, by, n)
+    for _, p in ipairs(procs) do p.cpu = tonumber(p.cpu) or 0; p.rss = tonumber(p.rss) or 0 end
     table.sort(procs, function(a, b)
         if by == "mem" then
             if a.rss ~= b.rss then return a.rss > b.rss end
