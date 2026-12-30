@@ -422,3 +422,45 @@ Five helpers worked in parallel on separate parts; their branches were merged in
   one solution and can be solved by logic alone (the old generator rarely managed a unique one).
 - **Prowl**: heists are made about twice as fast (worst case 104 ms → about 40 ms), the same heists as before.
 - Full test run: 804 apps pass under ktmock, all test files pass. Nothing tested on a real Kobo.
+
+## Round 33 — ten helpers at once (Dec 30)
+**Bugs fixed that players would have seen**
+- **Yukon, Scorpion**: a win was counted again on every later tap (12 wins for one game in a test). Yukon's
+  Auto could leave a card picked after sending it home, and the next tap crashed the app.
+- **Pyramid**: "Pyramid cleared!" could appear with cards still on it (waste Kings and pairs were counted).
+- **Accordion**: the last 4 cards of the deal were not drawn (48 of 52 on screen).
+- **TriPeaks**: the stock and waste hung into the button row. **Yukon, La Belle Lucie**: long columns and fans
+  ran off the board. **La Belle Lucie**: a merci tap beside a fan used up the merci for nothing.
+- **Spite and Malice**: a turn could get stuck with an empty hand and nothing to draw.
+- **Forty Thieves**: "Too many cards to move at once" was overwritten before you could read it.
+- **Senet**: a pawn already borne off made a false wall with pawns on 29 and 30, blocking legal exits.
+- **Ataxx**: a game could go on forever (now the usual 50-move draw). **Capture Five**: draws were called with
+  free points left on the board.
+- **Star Battle, Light Up, Futoshiki, Kakurasu, Bimaru, Slitherlink**: most generated puzzles had more than
+  one answer (for example none of 300 Star Battle puzzles from 8×8 up were unique); every puzzle now has
+  exactly one. **Takuzu**: most answers repeated a row or column.
+- **Bills**: due days 29–31 silently became the 28th, "due today" read "due in 1d", and overdue bills showed
+  next month's date. **Birthdays**: a Feb 29 birthday showed an age one year too high on Mar 1.
+  **Habits**: streaks broke at daylight-saving changes in some time zones. **Calculator**: keys like π then e
+  gave errors, and Ans after a number was glued on as digits (2, Ans=5 gave 25). **Expenses**: 0.004 was saved
+  as $0.00 and totals now add in cents. **Year Progress**: off by up to 4% on DST days, "1 days left".
+  **Medication Log**: renaming a medicine reset today's doses (inviting a second dose). **Day Planner**: hour
+  rows were 60 px, now 120 px. **Sticky Notes**: deleting the last note left an empty page.
+- **Random numbers** in Bastion, Delve, Hamlet, Outpost, Vanguard, Lander and 8 art apps lost precision, so
+  almost every seed fell into one 10,466-step cycle and neighbouring days repeated patterns; now exact.
+  Daily runs are still the same for everyone on a date, but differ from before. **Word Guess**: the daily
+  word list no longer repeats after 62 days (each word once per 397-day round).
+**Shared kit**: a damaged saved file no longer crashes any of the 46 two-player duel games, the 121 apps that
+resume a game, or the 18 record-list apps (bad mode or level falls back to defaults; a failed restore goes
+back to a fresh game).
+**New**
+- **Leadlight** (new game): solitaire stained glass from dice: draft a colour and a row or column each
+  round, fill panels to their rule (one colour, all different, exact sum) in 18 rounds. Daily window, ribbons,
+  Hint, Undo.
+- **Launcher**: your own named Groups of apps (up to 8), each a row on Home (press and hold an app, Groups…).
+  A Text size setting (Normal / Large) for bigger names and tiles. Search matches initials ("gol" finds Game
+  of Life) and puts the apps you open most first among equal matches.
+- **Tests**: new rules tests for 59 more games (Shogi, Xiangqi, Makruk perft all match published counts;
+  Amazons 2,176 first moves; Ataxx perft matches) and 7 everyday apps. ktmock now taps the real board, keeps
+  timers, and has an opt-in moving clock.
+Nothing in this round was tested on a real Kobo.
