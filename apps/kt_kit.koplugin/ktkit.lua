@@ -1295,10 +1295,18 @@ end
 -- Calculator-style app: inputs listed at the top (tap to edit), results below.
 -- o = { app, title, inputs = { {key=, label=, default=, num=bool, multiline=bool, choices={...}} },
 --       compute(v) -> { {label, value}, ... } or string, on_close, mono }
+-- A number input takes "12.50" or "12,50" (see K.num); a saved value that isn't usable goes back to its default.
 function K.calcApp(o)
     local st = K.settings(o.app)
-    local v = st:readSetting("inputs") or {}
-    for _, inp in ipairs(o.inputs) do if v[inp.key] == nil then v[inp.key] = inp.default end end
+    local v = st:readSetting("inputs")
+    if type(v) ~= "table" then v = {} end -- a damaged file: start from the defaults
+    for _, inp in ipairs(o.inputs) do
+        local x = v[inp.key]
+        if inp.num and x ~= nil then x = K.num(x) -- saved as text by another version, or junk
+        elseif type(x) ~= "string" and type(x) ~= "number" then x = nil end
+        if x == nil then x = inp.default end
+        v[inp.key] = x
+    end
     local m
     local build
     local function show(val) val = tostring(val == nil and "" or val); val = val:gsub("\n", " ⏎ "); return #val > 40 and (val:sub(1, 38) .. "…") or val end

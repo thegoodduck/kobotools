@@ -1,7 +1,7 @@
--- Kit tests: damaged saved files must not crash ktduel, K.game's keep or K.records, and good saves
--- must come back unchanged.
+-- Kit tests: damaged saved files must not crash ktduel, K.game's keep, K.records or K.calcApp, and good
+-- saves must come back unchanged; K.num, number fields, K.work/K.busy, and day numbers under six time zones.
 -- Run from the repo root: luajit apps/kt_kit.koplugin/test.lua
---   KT_KIT_ALL=1   all duel and record apps (slow), not a sample of them
+--   KT_KIT_ALL=1   all duel, record and calculator apps (slow), not a sample of them
 --   KT_KIT_TAPS=n  random taps before the files are damaged (default 300)
 -- It runs ktmock (tools/ktmock/ktmock.lua) for each app. With KT_MOCK_SCRIPT set to this file, ktmock
 -- runs the kit unit checks below inside its KOReader stand-in (the "inside ktmock" part).
@@ -27,7 +27,11 @@ if type(ui) == "table" and ui.check then
     local check = ui.check
     local step = os.getenv("KT_KIT_STEP") or "unit"
     if step == "addrecords" then -- add three entries with the form's defaults
-        for _ = 1, 3 do ui.press("＋ Add"); ui.press("Save$") end
+        for _ = 1, 3 do -- the list's own first row (an app may add rows like "＋ Add common tasks" below it)
+            local lab
+            for _, l in ipairs(ui.labels()) do if l:find("＋ Add", 1, true) then lab = l break end end
+            ui.press("^" .. (lab or "＋ Add"):gsub("%p", "%%%0") .. "$"); ui.press("Save$")
+        end
         return
     end
     if step == "none" then return end
@@ -168,6 +172,20 @@ if type(ui) == "table" and ui.check then
         top = ui.shown[#ui.shown]
         check(got == 3.25 and not (top and top.__name == "InfoMessage"), "calc: a blank keeps the value, no message")
         K.close(mc)
+    end
+
+    -- K.calcApp on a damaged inputs file: opens with the defaults, readable values kept
+    do
+        local ins = { { key = "a", label = "A", num = true, default = 2 }, { key = "b", label = "B", choices = { "x", "y" }, default = "x" } }
+        for i, bad in ipairs({ { "x", 2, "x" }, { 5, 2, "x" }, { true, 2, "x" }, { { a = {}, b = { 1 } }, 2, "x" }, { { a = "3,5", b = "y" }, 3.5, "y" },
+            { { a = 0 / 0, b = 7 }, 2, 7 }, { { a = 4 }, 4, "x" } }) do
+            local st2 = K.settings("kittest_calcbad" .. i); st2:saveSetting("inputs", bad[1]); st2:flush()
+            local seen
+            local okc, mc = pcall(K.calcApp, { app = "kittest_calcbad" .. i, title = "C", inputs = ins,
+                compute = function(v) seen = v return { { "r", "ok" } } end })
+            check(okc and seen and seen.a == bad[2] and seen.b == bad[3], "calc: damaged inputs #" .. i .. " -> " .. tostring(seen and seen.a) .. ", " .. tostring(seen and seen.b))
+            if okc then K.close(mc) end
+        end
     end
 
     -- K.work / K.busy: only K.work goes through runWhenOnline ---------------------
@@ -436,6 +454,7 @@ end
 
 -- 2) duel apps: play, reopen undamaged (the game comes back as it was), damage (3 ways), reopen
 local duels = appsUsing('require("ktduel")')
+check(#duels >= 10, "duel apps found (" .. #duels .. ")")
 local resumedSame, dropped = 0, 0
 for _, a in ipairs(sample(duels, 16)) do
     local d = tmp()
@@ -470,7 +489,8 @@ check(dropped == 0, "no undamaged duel save dropped")
 print(string.format("duel apps: %d tested of %d, %d resumed unchanged", #sample(duels, 16), #duels, resumedSame))
 
 -- 3) record apps: add entries, reopen (entries unchanged), damage, reopen
-local recs = appsUsing("K%.records")
+local recs = appsUsing("K\\.records") -- a grep pattern (it was "K%.records", which matched no app)
+check(#recs >= 10, "record apps found (" .. #recs .. ")")
 for _, a in ipairs(sample(recs, 8)) do
     local d = tmp()
     local out = mock(a, d, 0, "KT_MOCK_SCRIPT=apps/kt_kit.koplugin/test.lua KT_KIT_STEP=addrecords")
@@ -500,6 +520,26 @@ for _, a in ipairs(sample(recs, 8)) do
     end
     sh(string.format("rm -rf '%s' '%s.keep'", d, d))
 end
+
+print(string.format("record apps: %d tested of %d", #sample(recs, 8), #recs))
+
+-- 4) calculator apps: use, damage (3 ways), reopen
+local calcs = appsUsing("K\\.calcApp")
+check(#calcs >= 10, "calculator apps found (" .. #calcs .. ")")
+for _, a in ipairs(sample(calcs, 6)) do
+    local d = tmp()
+    local out = mock(a, d, 40)
+    check(errorsOf(out) == 0, a .. ": first run\n" .. out)
+    sh(string.format("cp -r '%s' '%s.keep'", d, d))
+    for m = 0, 2 do
+        sh(string.format("rm -rf '%s' && cp -r '%s.keep' '%s'", d, d, d))
+        damage(d, m, m + 1)
+        out = mock(a, d, 30, "KT_MOCK_SEED=" .. (31 + m))
+        check(errorsOf(out) == 0, a .. ": reopen after damage mode " .. m .. "\n" .. out)
+    end
+    sh(string.format("rm -rf '%s' '%s.keep'", d, d))
+end
+print(string.format("calc apps: %d tested of %d", #sample(calcs, 6), #calcs))
 
 print(string.format("%d checks, %d failed", n, bad))
 os.exit(bad == 0 and 0 or 1)
