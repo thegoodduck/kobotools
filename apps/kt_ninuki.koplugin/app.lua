@@ -58,9 +58,14 @@ return function(on_close)
             { key = "n", label = "Board", choices = { "13×13", "15×15", "19×19 (classic)" }, values = { 13, 15, 19 }, default = 2 },
             { key = "goal", label = "Captures to win", choices = { "5 pairs (classic)", "7 pairs", "Off: only five in a row" }, values = { 5, 7, 999 }, default = 1 },
         },
-        rules = "Black and White take turns placing a stone on an empty point. Black starts in the centre.\n\nYou win by getting FIVE (or more) stones in a row, across, down or diagonally, or by capturing five pairs.\n\nCapturing: when exactly two of your opponent's stones sit in a line between your stone and the point you play (● ○ ○ ●), the two are taken off the board. Three in a row can't be taken, and placing your own stone into a flanked gap is safe. Red crosses show where stones were just taken.\n\nThe captures make it sharper than plain five-in-a-row: a long line can be broken by taking a pair out of it. Setup… changes the board size and how many captures win.",
+        rules = "Black and White take turns placing a stone on an empty point. Black starts: the first stone goes on the centre point.\n\nYou win by getting FIVE (or more) stones in a row, across, down or diagonally, or by capturing five pairs.\n\nCapturing: when exactly two of your opponent's stones sit in a line between your stone and the point you play (● ○ ○ ●), the two are taken off the board. Three in a row can't be taken, and placing your own stone into a flanked gap is safe. Red crosses show where stones were just taken.\n\nThe captures make it sharper than plain five-in-a-row: a long line can be broken by taking a pair out of it. Setup… changes the board size and how many captures win.",
         new = function(opt) local s = R.new(opt.n) s.goal = opt.goal return s end,
-        moves = R.moves, play = R.play, over = R.over,
+        -- Black's first stone goes on the centre point, for a human as for the computer
+        moves = function(s)
+            if s.placed == 0 then local m = math.ceil(s.n / 2) return { { m, m } } end
+            return R.moves(s)
+        end,
+        play = R.play, over = R.over,
         status = function(s)
             if s.goal > 100 then return nil end
             return string.format("pairs ● %d  ○ %d of %d", s.caps[1], s.caps[2], s.goal)
@@ -110,11 +115,18 @@ return function(on_close)
                 end
             end end
         end,
-        tap = function(s, ui, tx, ty, w, h)
+        tap = function(s, ui, tx, ty, w, h, ctx)
             local cs, ox, oy = geom(w, h, s.n)
             local c = math.floor((tx - ox) / cs + 0.5) + 1
             local r = math.floor((ty - oy) / cs + 0.5) + 1
-            if r >= 1 and r <= s.n and c >= 1 and c <= s.n and not s.b[r][c] then return { r, c } end
+            if r >= 1 and r <= s.n and c >= 1 and c <= s.n and not s.b[r][c] then
+                local m = math.ceil(s.n / 2)
+                if s.placed == 0 and (r ~= m or c ~= m) then
+                    if ctx and ctx.info then ctx.info("Black's first stone goes on the centre point") end
+                    return nil
+                end
+                return { r, c }
+            end
         end,
     }
 end

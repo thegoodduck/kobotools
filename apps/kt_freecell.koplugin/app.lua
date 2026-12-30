@@ -413,6 +413,14 @@ end
 local function maxMove(free_cells, empty_cols)
     return (free_cells + 1) * 2 ^ empty_cols
 end
+-- a random deal from the classic 1-32000, skipping #11982, the one deal known to have no solution
+-- (typing its number with "Game #" still opens it); rnd(lo, hi) is math.random by default
+local UNSOLVABLE = 11982
+local function randomDeal(rnd)
+    local n = (rnd or math.random)(1, 31999)
+    if n >= UNSOLVABLE then n = n + 1 end
+    return n
+end
 -- ENGINE END
 
 _G.KT_APPS = rawget(_G, "KT_APPS") or {}
@@ -431,7 +439,7 @@ local __kt_app = function(on_close)
             moves = 0, over = false }
     end
     if type(g) ~= "table" or type(g.cols) ~= "table" or #g.cols ~= 8 or not g.num then
-        g = newGameState(math.random(1, 32000))
+        g = newGameState(randomDeal())
         S:clear()
     end
 
@@ -730,7 +738,7 @@ local __kt_app = function(on_close)
 
     local board = K.board(Bw, Bh, paint, onTap)
     local row = K.row({
-        { text = "New", callback = function() startGame(math.random(1, 32000)) end },
+        { text = "New", callback = function() startGame(randomDeal()) end },
         { text = "Undo", callback = undo },
         { text = "Auto", callback = autoMove },
         { text = "Game #", callback = askNumber },

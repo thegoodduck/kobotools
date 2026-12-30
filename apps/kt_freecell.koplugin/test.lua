@@ -1,9 +1,9 @@
 -- FreeCell rules: the Microsoft deal for known game numbers, run building, the supermove limit,
--- and random play.
+-- random deals (1-32000 without the unsolvable #11982), and random play.
 -- Run: luajit apps/kt_freecell.koplugin/test.lua
 Blitbuffer = { ColorRGB32 = function() return 0 end } -- the card kit's colours are not drawn here
 local E = dofile("tools/lib/engine.lua")("apps/kt_freecell.koplugin/app.lua",
-    { "C", "msDeal", "sameRunStep", "validRun", "maxMove" })
+    { "C", "msDeal", "sameRunStep", "validRun", "maxMove", "randomDeal" })
 Blitbuffer = nil
 local C = E.C
 local n, bad = 0, 0
@@ -83,6 +83,27 @@ check(E.maxMove(4, 0) == 5, "4 free cells: 5 cards")
 check(E.maxMove(1, 1) == 4, "1 cell + 1 empty column: 4 cards")
 check(E.maxMove(4, 2) == 20, "4 cells + 2 empty columns: 20 cards")
 check(E.maxMove(0, 3) == 8, "3 empty columns: 8 cards")
+
+-- random deals: 1-32000, never #11982 (the one deal with no solution), every other number possible
+do
+    local lo, hi
+    local function rec(v) return function(a, b) lo, hi = a, b return v end end
+    check(E.randomDeal(rec(1)) == 1 and lo == 1 and hi == 31999, "random deal: the first of 31999 numbers is #1")
+    check(E.randomDeal(rec(11981)) == 11981, "random deal: #11981 is kept")
+    check(E.randomDeal(rec(11982)) == 11983, "random deal: the draw that would be #11982 gives #11983")
+    check(E.randomDeal(rec(31999)) == 32000, "random deal: the last draw gives #32000")
+    local seen, okr = {}, true
+    math.randomseed(7)
+    for _ = 1, 200000 do
+        local d = E.randomDeal()
+        if d == 11982 or d < 1 or d > 32000 or d % 1 ~= 0 then okr = false end
+        seen[d] = true
+    end
+    check(okr, "200000 random deals: all in 1-32000, none is #11982")
+    local cnt = 0 for _ in pairs(seen) do cnt = cnt + 1 end
+    check(cnt > 31000, "200000 random deals cover most of the 31999 numbers (" .. cnt .. ")")
+    check(#E.msDeal(11982) == 8, "deal #11982 can still be dealt by number")
+end
 
 print(string.format("%d checks, %d failed", n, bad))
 os.exit(bad == 0 and 0 or 1)

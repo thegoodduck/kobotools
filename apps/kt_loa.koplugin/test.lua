@@ -1,6 +1,6 @@
 -- Lines of Action rules: the start and its 36 moves, moving exactly as far as the pieces on the line,
 -- jumping own pieces but not enemy ones, captures, the connection win (also with one piece left,
--- and the mover winning a double connection), and random and computer games.
+-- and the mover winning a double connection), passing when blocked, and random and computer games.
 -- Run: luajit apps/kt_loa.koplugin/test.lua
 local n, bad = 0, 0
 local function check(ok, what) n = n + 1; if not ok then bad = bad + 1; print("FAIL " .. what) end end
@@ -116,6 +116,23 @@ do
     check(g.over(lone) == 2, "a single piece is a connected group")
     local both = pos({ "BB......", "........", "........", "........", "........", "........", "........", "......WW" }, 1)
     check(g.over(both) == 2, "both connected at once: the side that just moved wins")
+end
+-- no legal move: the player passes (standard rule) instead of losing
+do
+    local s = pos({ "BWW.....", "WW......", "W.W.....", "........", "........", ".....W.W", "......WW", ".....WWB" }, 1)
+    check(#g.moves(s) == 0 and g.over(s) == nil, "blocked: Black has no move, and nobody has won")
+    check(type(g.pass) == "function", "the game has a pass rule")
+    local t = g.pass(s)
+    check(t.turn == 2 and t.ply == 1 and #g.moves(t) > 0 and g.over(t) == nil, "after Black passes White moves on, the game is not over")
+    local m = D.alphabeta(g, s, { time = 0.05, depth = 2 })
+    check(type(m) == "table" and m.pass == true, "the computer passes when it has no move")
+    -- if both sides are blocked, the second pass ends the game as a draw
+    local u = g.pass(g.pass(s))
+    u.turn = 1
+    check(g.over(u) == 0, "two blocked sides in a row: a draw")
+    -- the White pieces can still be blocked the same way, and pass too
+    local w = pos({ "WBB.....", "BB......", "B.B.....", "........", "........", ".....B.B", "......BB", ".....BBW" }, 2)
+    check(#g.moves(w) == 0 and g.over(w) == nil and g.pass(w).turn == 1, "White blocked: White passes")
 end
 -- random games; the computer plays legal moves
 do

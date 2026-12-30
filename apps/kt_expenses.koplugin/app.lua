@@ -333,7 +333,7 @@ return function(on_close)
                 rows[#rows + 1] = UI.vcol({
                     UI.tappable(UI.hrow({ UI.fixed(mid, day_w + mid_w, 128), amount }, 0), inner, row_h - 6, function() entrySheet(e) end,
                         function() entrySheet(e) end),
-                    UI.hline(inner, Blitbuffer.COLOR_GRAY_C),
+                    UI.hline(inner, Blitbuffer.COLOR_LIGHT_GRAY),
                 }, 0)
             end
             if #entries == 0 then

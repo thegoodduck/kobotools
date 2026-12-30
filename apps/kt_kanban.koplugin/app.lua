@@ -220,7 +220,7 @@ return function(on_close)
                         function() boardSheet(i) end),
                     UI.btn{ text = "...", w = 110, h = 84, size = 30, cb = function() boardSheet(i) end },
                 }, 0),
-                UI.hline(inner, Blitbuffer.COLOR_GRAY_C),
+                UI.hline(inner, Blitbuffer.COLOR_LIGHT_GRAY),
             }, 0)
         end
         local area = UI.fixed(UI.vcol(rows, 0), inner, per * row_h + 10)
