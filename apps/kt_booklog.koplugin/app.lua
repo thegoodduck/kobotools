@@ -3,6 +3,46 @@
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local plugin_dir = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or "."
 
+-- ENGINE START
+local function validDate(s)
+    local y, m, d = (s or ""):match("^(%d%d%d%d)-(%d%d)-(%d%d)$")
+    if not y then return false end
+    local t = os.time{ year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = 12 }
+    return os.date("%Y-%m-%d", t) == s
+end
+-- Moving a finished book to another status used to throw its finish date away, so a mis-tap on
+-- "Reading" and back on "Finished" re-dated the book to today (and moved it to this year's stats).
+-- The date is kept aside and comes back.
+local function setStatus(b, st, today)
+    if st == b.status then return end
+    if st == "finished" then
+        if not b.finished or b.finished == "" then b.finished = b.finished_was or today end
+        b.finished_was = nil
+    elseif b.status == "finished" then
+        b.finished_was = b.finished
+        b.finished = nil
+    end
+    b.status = st
+end
+-- finished books of one year: count, per-month counts, average rating (nil if none), top-rated book
+local function yearStats(books, year)
+    local per_month, n, rsum, rn, best = {}, 0, 0, 0, nil
+    for i = 1, 12 do per_month[i] = 0 end
+    for _, b in ipairs(books) do
+        if b.status == "finished" and type(b.finished) == "string" and tonumber(b.finished:sub(1, 4)) == year then
+            n = n + 1
+            local mo = tonumber(b.finished:sub(6, 7))
+            if mo and mo >= 1 and mo <= 12 then per_month[mo] = per_month[mo] + 1 end
+            if (b.rating or 0) > 0 then
+                rsum = rsum + b.rating; rn = rn + 1
+                if not best or b.rating > best.rating then best = b end
+            end
+        end
+    end
+    return n, per_month, rn > 0 and rsum / rn or nil, best
+end
+-- ENGINE END
+
 return function(on_close)
     local KT = package.loaded["kt_common"]
     local UI = dofile(plugin_dir .. "/ktui.lua")
@@ -40,12 +80,6 @@ return function(on_close)
     ---------------------------------------------------------------- helpers
     local function trim(t) return ((t or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
     local function today() return os.date("%Y-%m-%d") end
-    local function validDate(s)
-        local y, m, d = (s or ""):match("^(%d%d%d%d)-(%d%d)-(%d%d)$")
-        if not y then return false end
-        local t = os.time{ year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = 12 }
-        return os.date("%Y-%m-%d", t) == s
-    end
     local function stars(n)
         n = n or 0
         if n <= 0 then return "" end
@@ -57,14 +91,6 @@ return function(on_close)
             if status == "all" or b.status == status then n = n + 1 end
         end
         return n
-    end
-    local function setStatus(b, st)
-        b.status = st
-        if st == "finished" then
-            if not b.finished or b.finished == "" then b.finished = today() end
-        else
-            b.finished = nil
-        end
     end
 
     local ORDER = { reading = 1, toread = 2, finished = 3 }
@@ -110,7 +136,7 @@ return function(on_close)
             UI.input{ title = "Author", hint = "Author (optional)", ok = "Next", cb = function(a)
                 statusSheet("Status of \"" .. t .. "\"", function(st)
                     local b = { title = t, author = trim(a), status = "toread", rating = 0, notes = "" }
-                    setStatus(b, st)
+                    setStatus(b, st, today())
                     table.insert(books, b)
                     if filter ~= "all" and filter ~= st then filter = st end
                     page = 1; save(); app:rebuild()
@@ -135,6 +161,7 @@ return function(on_close)
             if not validDate(t) then UI.info("Use the form YYYY-MM-DD.", 2) return end
             cur.finished = t
             if cur.status ~= "finished" then cur.status = "finished" end
+            cur.finished_was = nil
             save(); app:rebuild()
         end }
     end
@@ -217,7 +244,7 @@ return function(on_close)
             rows[#rows + 1] = UI.vcol({
                 UI.tappable(UI.hrow({ UI.fixed(mid, mid_w, 128), side }, 0), inner, row_h - 6,
                     function() openBook(b) end, function() openBook(b) end),
-                UI.hline(inner, Blitbuffer.COLOR_GRAY_C),
+                UI.hline(inner, Blitbuffer.COLOR_LIGHT_GRAY),
             }, 0)
         end
         if #data == 0 then
@@ -245,7 +272,7 @@ return function(on_close)
         local seg = {}
         for _, st in ipairs({ "toread", "reading", "finished" }) do
             seg[#seg + 1] = UI.btn{ text = STATUS_NAME[st], w = third, h = 90, size = 26, dark = b.status == st,
-                cb = function() setStatus(b, st); save(); app:rebuild() end }
+                cb = function() setStatus(b, st, today()); save(); app:rebuild() end }
         end
 
         local sw = math.floor((inner - 4 * 8) / 5)
@@ -302,26 +329,14 @@ return function(on_close)
     local function buildStats(bw, bh)
         local m = UI.margin
         local inner = bw - 2 * m
-        local per_month, n, rsum, rn, best = {}, 0, 0, 0, nil
-        for i = 1, 12 do per_month[i] = 0 end
-        for _, b in ipairs(books) do
-            if b.status == "finished" and b.finished and tonumber(b.finished:sub(1, 4)) == year then
-                n = n + 1
-                local mo = tonumber(b.finished:sub(6, 7))
-                if mo and mo >= 1 and mo <= 12 then per_month[mo] = per_month[mo] + 1 end
-                if (b.rating or 0) > 0 then
-                    rsum = rsum + b.rating; rn = rn + 1
-                    if not best or b.rating > best.rating then best = b end
-                end
-            end
-        end
+        local n, per_month, avgr, best = yearStats(books, year)
         local navw = 130
         local nav = UI.hrow({
             UI.btn{ text = "<", w = navw, h = 90, size = 34, cb = function() year = year - 1; app:rebuild() end },
             CenterContainer:new{ dimen = Geom:new{ w = inner - 2 * navw, h = 90 }, UI.text(tostring(year), 40, { bold = true }) },
             UI.btn{ text = ">", w = navw, h = 90, size = 34, cb = function() year = year + 1; app:rebuild() end },
         }, 0)
-        local avg = rn > 0 and string.format("%.1f", rsum / rn) or "-"
+        local avg = avgr and string.format("%.1f", avgr) or "-"
         local function stat(big, small)
             return UI.fixed(CenterContainer:new{ dimen = Geom:new{ w = math.floor(inner / 2), h = 190 }, UI.vcol({
                 UI.text(big, 56, { bold = true }), UI.text(small, 24, { fg = UI.GRAY }) }, 0, "center") },
