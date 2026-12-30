@@ -23,6 +23,8 @@ os.execute("mkdir -p '" .. TMP .. "'")
 local errors, warnings, unknown = {}, {}, {}
 local function err(msg) errors[#errors + 1] = tostring(msg) end
 local function addUnknown(what) unknown[what] = (unknown[what] or 0) + 1 end
+local notes, noted = {}, {} -- the mock's warnings, always printed as NOTE lines (they don't fail a run)
+local function note(msg) if not noted[msg] then noted[msg] = true; notes[#notes + 1] = msg end end
 
 -- ------------------------------------------------------------------ permissive stand-in
 local Perm
@@ -155,17 +157,28 @@ function BB:writePPM(path)
     f:close()
 end
 
+-- KOReader's 16 e-ink greys: COLOR_GRAY_1..E by their hex digit, except C, A and 8, which are named
+-- COLOR_LIGHT_GRAY, COLOR_GRAY and COLOR_DARK_GRAY (so COLOR_GRAY_C, _A and _8 are nil there)
 local Blitbuffer = {
-    COLOR_BLACK = Color8(0), COLOR_WHITE = Color8(255), COLOR_GRAY = Color8(0x88), COLOR_LIGHT_GRAY = Color8(0xCC),
-    COLOR_DARK_GRAY = Color8(0x44), COLOR_GRAY_E = Color8(0xEE), COLOR_GRAY_D = Color8(0xDD), COLOR_GRAY_B = Color8(0xBB),
+    COLOR_BLACK = Color8(0), COLOR_WHITE = Color8(255), COLOR_GRAY = Color8(0xAA), COLOR_LIGHT_GRAY = Color8(0xCC),
+    COLOR_DARK_GRAY = Color8(0x88), COLOR_GRAY_E = Color8(0xEE), COLOR_GRAY_D = Color8(0xDD), COLOR_GRAY_B = Color8(0xBB),
     COLOR_GRAY_9 = Color8(0x99), COLOR_GRAY_3 = Color8(0x33), COLOR_GRAY_7 = Color8(0x77), COLOR_GRAY_5 = Color8(0x55),
+    COLOR_GRAY_6 = Color8(0x66), COLOR_GRAY_4 = Color8(0x44), COLOR_GRAY_2 = Color8(0x22), COLOR_GRAY_1 = Color8(0x11),
     TYPE_BB8 = 1, TYPE_BBRGB24 = 4, TYPE_BBRGB32 = 5, TYPE_BB8A = 2,
     Color8 = Color8, ColorRGB32 = RGB32, ColorRGB24 = function(r, g, b) return RGB32(r, g, b) end, Color8A = function(v) return Color8(v) end,
     new = function(w, h) return newBB(w, h) end,
     isColor8 = function(c) return type(c) == "table" and c.kind8 == true end,
     gray = function(f) return Color8(math.floor(255 * (1 - f))) end,
 }
-setmetatable(Blitbuffer, { __index = function(_, k) addUnknown("Blitbuffer." .. k) if k:match("^COLOR_") then return Color8(128) end return function() return newBB(1, 1) end end })
+setmetatable(Blitbuffer, { __index = function(_, k)
+    addUnknown("Blitbuffer." .. k)
+    if k:match("^COLOR_") then
+        -- still a grey, so the run goes on, but KOReader has no such colour: there it reads as nil
+        note("Blitbuffer." .. k .. " is not a KOReader colour (nil on the Kobo); drew it grey")
+        return Color8(128)
+    end
+    return function() return newBB(1, 1) end
+end })
 
 -- ------------------------------------------------------------------ text sizes
 local function ulen(s) local _, n = tostring(s or ""):gsub("[^\128-\191]", "") return n end
@@ -626,7 +639,12 @@ function UIManager:scheduleIn(secs, fn, ...)
 end
 function UIManager:schedule(t, fn, ...) return self:scheduleIn(uitime.to_s((tonumber(t) or 0) - uitime.monotonic()), fn, ...) end -- t: ui/time
 function UIManager:nextTick(fn, ...) return self:scheduleIn(0, fn, ...) end
-function UIManager:tickAfterNext(fn, ...) return self:scheduleIn(0, fn, ...) end
+function UIManager:tickAfterNext(fn, ...) -- like KOReader: one tick later than nextTick; returns what to unschedule
+    local n, a = select("#", ...), { ... }
+    local f = function() self:nextTick(fn, (table.unpack or unpack)(a, 1, n)) end
+    self:nextTick(f)
+    return f
+end
 function UIManager:unschedule(fn)
     for i = #scheduled, 1, -1 do if scheduled[i].orig == fn then table.remove(scheduled, i) end end
     for _, t in ipairs(running_batch) do if t.orig == fn then t.cancelled = true end end -- not run yet in this round
@@ -948,8 +966,6 @@ end
 
 -- ------------------------------------------------------------------ drive it
 local frame = newBB(W, H)
-local notes, noted = {}, {} -- mock-level warnings, always printed (no-op taps, timer cap, ...)
-local function note(msg) if not noted[msg] then noted[msg] = true; notes[#notes + 1] = msg end end
 
 local function paint()
     tappables = {}
