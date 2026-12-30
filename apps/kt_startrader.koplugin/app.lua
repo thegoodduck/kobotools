@@ -1,6 +1,17 @@
 -- Star Trader: Buy low, sell high across six star systems: fuel, pirates, booms and busts. Beat your best fortune
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     K.seed()
     local st = K.settings("startrader")
     local PLANETS = {
@@ -115,11 +126,11 @@ return function(on_close)
         { { text = "Buy", callback = function() pickGood("Buy which good?", function(i)
               local maxN = math.min(g.hold - used(), math.floor(g.credits / g.prices[g.at][i]))
               if maxN <= 0 then K.info("No room or not enough credits.") return end
-              K.input("Buy " .. GOODS[i] .. " (max " .. maxN .. ")", "", function(t) local n = math.min(maxN, math.floor(tonumber(t) or 0)); if n > 0 then g.credits = g.credits - n * g.prices[g.at][i]; g.cargo[i] = g.cargo[i] + n; g.log = "Bought " .. n .. " " .. GOODS[i] .. "." end status(); G.redraw() end, tostring(maxN), true)
+              K.input("Buy " .. GOODS[i] .. " (max " .. maxN .. ")", "", function(t) local n = math.min(maxN, typed(t, "How many", true) or 0); if n > 0 then g.credits = g.credits - n * g.prices[g.at][i]; g.cargo[i] = g.cargo[i] + n; g.log = "Bought " .. n .. " " .. GOODS[i] .. "." end status(); G.redraw() end, tostring(maxN), true)
           end) end },
           { text = "Sell", callback = function() pickGood("Sell which good?", function(i)
               if g.cargo[i] == 0 then K.info("You have no " .. GOODS[i] .. ".") return end
-              K.input("Sell " .. GOODS[i] .. " (have " .. g.cargo[i] .. ")", "", function(t) local n = math.min(g.cargo[i], math.floor(tonumber(t) or 0)); if n > 0 then g.credits = g.credits + n * g.prices[g.at][i]; g.cargo[i] = g.cargo[i] - n; g.log = "Sold " .. n .. " " .. GOODS[i] .. " for " .. n * g.prices[g.at][i] .. " cr." end status(); G.redraw() end, tostring(g.cargo[i]), true)
+              K.input("Sell " .. GOODS[i] .. " (have " .. g.cargo[i] .. ")", "", function(t) local n = math.min(g.cargo[i], typed(t, "How many", true) or 0); if n > 0 then g.credits = g.credits + n * g.prices[g.at][i]; g.cargo[i] = g.cargo[i] - n; g.log = "Sold " .. n .. " " .. GOODS[i] .. " for " .. n * g.prices[g.at][i] .. " cr." end status(); G.redraw() end, tostring(g.cargo[i]), true)
           end) end },
           { text = "Travel", callback = function()
               local o, idx = {}, {}

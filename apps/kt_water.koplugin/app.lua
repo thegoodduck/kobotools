@@ -1,6 +1,17 @@
 -- Water Tracker: Tap glasses to log water; daily goal and 14-day history chart
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     local st = K.settings("water")
     local log = st:readSetting("log") or {}
     local goal = st:readSetting("goal", 8)
@@ -32,6 +43,6 @@ return function(on_close)
     end
     G = K.game{ title = "Water", color = K.C.cyan, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "− glass", callback = function() set(today() - 1) end }, { text = "+ glass", bg = K.C.lteal, callback = function() set(today() + 1) end },
-          { text = "Goal…", callback = function() K.input("Daily goal (glasses)", "", function(t) goal = K.clamp(tonumber(t) or goal, 1, 20); st:saveSetting("goal", goal); st:flush(); set(today()) end, tostring(goal), true) end } } } }
+          { text = "Goal…", callback = function() K.input("Daily goal (glasses)", "", function(t) goal = K.clamp(typed(t, "Daily goal (glasses)", true) or goal, 1, 20); st:saveSetting("goal", goal); st:flush(); set(today()) end, tostring(goal), true) end } } } }
     G.set(today() .. " / " .. goal .. " glasses today"); G.show()
 end

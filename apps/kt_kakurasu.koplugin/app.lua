@@ -71,6 +71,17 @@ end
 -- ENGINE END
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     K.seed()
     local st = K.settings("kakurasu")
     local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
@@ -139,7 +150,7 @@ return function(on_close)
         { { text = "Next ▶", callback = function() U.reset(); if solved() then level = level + 1 end setup(); status(); G.redraw(true) end },
           { text = "Clear", callback = U.wrap(function() for r = 1, N do for c = 1, N do g[r][c] = 0 end end status(); G.redraw() end) },
           { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },
-          { text = "Level…", callback = function() K.input("Level 1–20", "", function(t) level = K.clamp(tonumber(t) or level, 1, 20); st:saveSetting("level", level); st:flush(); setup(); status(); G.redraw(true) end, tostring(level), true) end },
+          { text = "Level…", callback = function() K.input("Level 1–20", "", function(t) level = K.clamp(typed(t, "Level", true) or level, 1, 20); st:saveSetting("level", level); st:flush(); setup(); status(); G.redraw(true) end, tostring(level), true) end },
           { text = "Rules", callback = function() K.viewer("Kakurasu", "Shade cells (blue). A shaded cell in column c adds c to its row's total; a shaded cell in row r adds r to its column's total (indices shown in grey). Make every row total (right) and column total (bottom) match its clue. Clues turn green when satisfied. Tap again to mark a cell as empty (dot).") end } } } }
     status(); G.show()
 end

@@ -1,6 +1,17 @@
 -- Nobel Prizes: Nobel laureates by year and category with their prize motivations, colour-coded by field
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     local CATS = { { "Physics", "phy" }, { "Chemistry", "che" }, { "Medicine", "med" }, { "Literature", "lit" }, { "Peace", "pea" }, { "Economics", "eco" } }
     local st = K.settings("nobelprizes")
     local year = st:readSetting("year", tonumber(os.date("%Y")) - 1)
@@ -10,7 +21,7 @@ return function(on_close)
         st:saveSetting("year", year); st:flush()
         K.work("Loading " .. year .. " prizes…", function() return K.getJSON("https://api.nobelprize.org/2.1/nobelPrizes?limit=20&nobelPrizeYear=" .. year) end, function(d)
             local items = { { text = "◀ " .. (year - 1), callback = function() year = year - 1; load() end }, { text = (year + 1) .. " ▶", callback = function() year = year + 1; load() end },
-                { text = "Year…", callback = function() K.input("Year (1901 onwards)", "", function(t) local y = tonumber(t); if y and y >= 1901 then year = math.floor(y); load() end end, tostring(year), true) end } }
+                { text = "Year…", callback = function() K.input("Year (1901 onwards)", "", function(t) local y = typed(t, "Year", true); if y and y >= 1901 then year = math.floor(y); load() end end, tostring(year), true) end } }
             for _, p in ipairs(d and d.nobelPrizes or {}) do
                 local names, mot = {}, nil
                 for _, l in ipairs(p.laureates or {}) do
