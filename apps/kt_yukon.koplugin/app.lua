@@ -38,6 +38,13 @@ return function(on_close)
     end
     local function status() G.set(won() and "You won Yukon!" or string.format("Foundations %d/52   Won %d/%d", found[1] + found[2] + found[3] + found[4], stats.won, stats.played)) end
     local function geo(w) local cw = math.floor(w / 7) - 8; return cw, math.floor(cw * 1.4), math.floor(cw * 0.28), math.floor(cw * 0.5) end
+    -- the face-up step of column i, closer when a long column would run off the bottom of the board
+    local function upStep(i, h, ch, down, up)
+        local nd, nu = 0, 0
+        for j = 1, #cols[i] - 1 do if cols[i][j].up then nu = nu + 1 else nd = nd + 1 end end
+        if nu == 0 then return up end
+        return math.max(16, math.min(up, math.floor((h - (ch + 30) - ch - 6 - nd * down) / nu)))
+    end
     local function paint(bb, x, y, w, h)
         K.fill(bb, x, y, w, h, K.C.felt)
         local cw, ch, down, up = geo(w)
@@ -48,6 +55,7 @@ return function(on_close)
         for i = 1, 7 do
             local cx = x + (i - 1) * (cw + 8) + 4
             local cy = y + ch + 30
+            local up = upStep(i, h, ch, down, up)
             if #cols[i] == 0 then K.rbox(bb, cx, cy, cw, ch, false, K.WHITE, 2, 10) end
             for j, c in ipairs(cols[i]) do
                 local isSel = sel and sel[1] == i and j >= sel[2]
@@ -67,6 +75,7 @@ return function(on_close)
             status(); G.redraw(won()); return
         end
         local cy = ch + 30
+        local up = upStep(i, G.bh, ch, down, up)
         local hit
         for j, c in ipairs(cols[i]) do
             local hgt = (j == #cols[i]) and ch or (c.up and up or down)

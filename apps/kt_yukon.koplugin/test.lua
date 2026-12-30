@@ -137,6 +137,10 @@ do
                     if not legal then bad = bad + 1 check(false, ("seed %d %s: illegal move of %d/%d onto %s"):format(seed, what, m.first.r, m.first.s, m.below and (m.below.r .. "/" .. m.below.s) or "empty")) end
                 end
             end
+            -- long columns close up rather than run off the bottom of the board
+            for _, d in ipairs(A.paint()) do
+                if d[2] + d[4] > A.bh then check(false, "seed " .. seed .. ": a card drawn below the board") return false end
+            end
             prev = H.copy(s)
         end, { skip = { "Rules" } })
     end
