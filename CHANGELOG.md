@@ -404,3 +404,21 @@ Five helpers worked in parallel on separate parts; their branches were merged in
   fail to open on a damaged saved file; Checklists and Budget keep every readable entry. Kakuro's generator
   can no longer loop forever. About 45 more apps still fail on deliberately damaged saves (listed in the notes).
 - Nothing in this round was tested on a real Kobo.
+
+## Round 32 — five more helpers (Dec 30)
+- **Damaged saves, 95 more apps**: a saved file that was cut short, lost fields or had wrong types no
+  longer locks these apps with an error (games, solitaires, puzzles, duel games, and everyday apps such as
+  Baby Log, Net Worth, Pet Care, Routines, Home Upkeep, Recipe Cost, Pocket Pet, Grapher, Tournament
+  Bracket). A damaged saved game is replaced by a new one; what the user typed is repaired in place,
+  keeping every readable entry. Tests: every app × seeds 11, 42, 99 × 400 taps, then each of 3 kinds of
+  damage and reopen: 0 errors (over 1,100 runs); good saves still resume unchanged.
+- **Lumen** (new game): a duel of lamps against the computer on a 7×7 board with rocks. Lamps light their
+  row and column, the side shining more lamps on a square owns it, and a rival lamp caught between two of
+  yours turns. Three levels, Hint, Undo, records. Tests: 55 checks plus 1,500 random games and level matches.
+- **Numbers Round**: Declare finds the best answer about 140× faster (3.3 ms average instead of 470 ms;
+  the old worst case was 15 s), same answers on 3,000 compared rounds. Shown solutions now bracket a
+  divisor that is itself a product or quotient (one was being shown in a way that read as another number).
+- **Kakuro**: New makes a puzzle in tens of milliseconds instead of 1.2 s, and every puzzle now has exactly
+  one solution and can be solved by logic alone (the old generator rarely managed a unique one).
+- **Prowl**: heists are made about twice as fast (worst case 104 ms → about 40 ms), the same heists as before.
+- Full test run: 804 apps pass under ktmock, all test files pass. Nothing tested on a real Kobo.
