@@ -502,6 +502,7 @@ local __kt_app = function(on_close)
     local function restore()
         local g = gst and gst:readSetting("game")
         if type(g) ~= "table" or type(g.grid) ~= "table" or type(g.words) ~= "table" or #g.words ~= NWORDS then return false end
+        for _, w in ipairs(g.words) do if type(w) ~= "table" or type(w.text) ~= "string" then return false end end
         theme = THEMES[g.theme] or THEMES[1]
         grid, words, foundCells, sel = g.grid, g.words, g.foundCells or {}, nil
         updateStatus()

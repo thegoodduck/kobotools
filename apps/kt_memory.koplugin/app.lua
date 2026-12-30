@@ -345,7 +345,9 @@ local __kt_app = function(on_close)
         bests = st:readSetting("bests") or {}
         local grid = st:readSetting("grid")
         local cols, rows = dims()
-        if type(grid) == "table" and #grid == cols * rows then
+        local okgrid = type(grid) == "table" and #grid == cols * rows
+        if okgrid then for _, g in ipairs(grid) do if type(g) ~= "table" or type(g[1]) ~= "number" then okgrid = false end end end
+        if okgrid then
             cards = {}
             pairs_found = 0
             for i, g in ipairs(grid) do

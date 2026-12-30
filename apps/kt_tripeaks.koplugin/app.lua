@@ -4,6 +4,8 @@ return function(on_close)
     K.seed()
     local st = K.settings("tripeaks")
     local stats = st:readSetting("stats", { played = 0, won = 0, best = 0 })
+    if type(stats) ~= "table" then stats = {} end
+    for _, k in ipairs({ "played", "won", "best" }) do if type(stats[k]) ~= "number" then stats[k] = 0 end end
     local cards, stock, waste, streak, score, G
     local function deck()
         local d = {}
@@ -92,7 +94,16 @@ return function(on_close)
     local U = K.undo(function() return { cards = cards, stock = stock, waste = waste, streak = streak, score = score } end, 300, function(t) cards, stock, waste, streak, score = t.cards, t.stock, t.waste, t.streak, t.score end)
     G = K.game{ keep = { app = "tripeaks",
         get = function() if left() == 0 then return nil end return { cards = cards, stock = stock, waste = waste, streak = streak, score = score } end,
-        set = function(t) if type(t.cards) ~= "table" or #t.cards == 0 or type(t.stock) ~= "table" or type(t.waste) ~= "table" then return false end cards, stock, waste, streak, score = t.cards, t.stock, t.waste, t.streak or 0, t.score or 0; stats.played = math.max(stats.won or 0, stats.played - 1); st:saveSetting("stats", stats); st:flush() end },
+        set = function(t) if type(t.cards) ~= "table" or #t.cards == 0 or type(t.stock) ~= "table" or type(t.waste) ~= "table" then return false end
+            -- a damaged saved deal is dropped (a new one is dealt) rather than breaking every redraw
+            local function okn(v, hi) return type(v) == "number" and v % 1 == 0 and v >= 1 and v <= hi end
+            local function okc(c) return type(c) == "table" and okn(c.r, 13) and okn(c.s, 4) end
+            for row = 1, #ROWS do
+                if type(t.cards[row]) ~= "table" then return false end
+                for j = 1, ROWS[row] do local c = t.cards[row][j]; if c and not okc(c) then return false end end
+            end
+            for _, p in ipairs({ t.stock, t.waste }) do for _, c in ipairs(p) do if not okc(c) then return false end end end
+            cards, stock, waste, streak, score = t.cards, t.stock, t.waste, t.streak or 0, t.score or 0; stats.played = math.max(stats.won or 0, stats.played - 1); st:saveSetting("stats", stats); st:flush() end },
         title = "TriPeaks", color = K.C.felt, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "New deal", callback = function() U.reset(); setup(); status(); G.redraw(true) end },
           { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },

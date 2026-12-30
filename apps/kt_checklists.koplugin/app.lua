@@ -44,6 +44,20 @@ local __kt_app = function(on_close)
         lists = {}
         for i = 1, 3 do table.insert(lists, fromTemplate(TEMPLATES[i])) end
     end
+    -- repair a damaged file without losing the lists in it: every list needs a name and items with text
+    for i = #lists, 1, -1 do
+        local l = lists[i]
+        if type(l) ~= "table" then table.remove(lists, i)
+        else
+            if type(l.name) ~= "string" then l.name = "List " .. i end
+            if type(l.items) ~= "table" then l.items = {} end
+            for k = #l.items, 1, -1 do
+                local it = l.items[k]
+                if type(it) ~= "table" then table.remove(l.items, k)
+                elseif type(it.text) ~= "string" then it.text = type(it.text) == "number" and tostring(it.text) or "" end
+            end
+        end
+    end
     local current = settings:readSetting("current") or 1
     if not lists[current] then current = 1 end
 
