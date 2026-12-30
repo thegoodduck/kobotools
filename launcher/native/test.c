@@ -30,10 +30,24 @@ static void check_hits(const UI *ui, const Canvas *c, const char *what)
     CHECK(ui->nhits < MAX_HITS, "%s: hit table full (%d)", what, ui->nhits);
 }
 
+// press and hold an app, then tap a button of its menu; returns what that tap did
+static int menu_do(UI *ui, Canvas *c, int app, int action)
+{
+    Hit lh = { 0, 0, 1, 1, HIT_APP, app };
+    if (ui_longpress(ui, &lh) != UI_REDRAW || ui->menu != app + 1) return -1;
+    ui_render(ui, c);
+    const Hit *b = find_hit(ui, HIT_MENU, action);
+    if (!b) return -2;
+    int r = ui_apply(ui, b);
+    ui_render(ui, c);
+    return r;
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 4) { fprintf(stderr, "usage: %s apps.txt regular.ttf bold.ttf\n", argv[0]); return 2; }
     static UI ui;
+    Canvas c = { 1072, 1448, malloc(1072 * 1448 * CANVAS_BPP) };
     CHECK(ui_fonts(argv[2], argv[3]) == 0, "fonts");
     int n = ui_load(&ui, argv[1], NULL);
     CHECK(n > 100, "apps loaded: %d", n);
@@ -89,25 +103,25 @@ int main(int argc, char **argv)
     ui_set_cat(&ui, fc);
     CHECK(ui.nview == 2, "Favorites view has 2 apps (%d)", ui.nview);
 
-    // long press toggles a pin
-    Hit lh = { 0, 0, 1, 1, HIT_APP, ui_find_app(&ui, "sudoku") };
-    CHECK(ui_longpress(&ui, &lh) == UI_REDRAW && ui.apps[lh.arg].fav && ui.dirty_favs, "long press pins");
-    CHECK(strstr(ui.toast, "Pinned") != NULL, "pin toast: %s", ui.toast);
-    CHECK(ui_longpress(&ui, &lh) == UI_REDRAW && !ui.apps[lh.arg].fav, "second long press unpins");
+    // press and hold: the app menu; Pin to Home pins, Unpin unpins
+    int isd = ui_find_app(&ui, "sudoku");
+    CHECK(menu_do(&ui, &c, isd, MENU_PIN) == UI_REDRAW && ui.apps[isd].fav && ui.dirty_favs && !ui.menu, "menu: Pin to Home");
+    CHECK(strstr(ui.toast, "Pinned") != NULL || !ui.toast[0], "pin toast");
+    CHECK(menu_do(&ui, &c, isd, MENU_PIN) == UI_REDRAW && !ui.apps[isd].fav, "menu: Unpin");
+    ui.dirty_favs = 0;
     // pins keep their order: favorites.txt order, new pins last
     {
         static char order[3][48] = { "sudoku", "chess", "calc" };
         ui_set_favs(&ui, order, 3);
-        Hit wh = { 0, 0, 1, 1, HIT_APP, ui_find_app(&ui, "weather") };
-        ui_longpress(&ui, &wh);
+        menu_do(&ui, &c, ui_find_app(&ui, "weather"), MENU_PIN);
         char po[8][48];
         int np = ui_fav_names(&ui, po, 8);
         CHECK(np == 4 && !strcmp(po[0], "sudoku") && !strcmp(po[1], "chess") && !strcmp(po[2], "calc") && !strcmp(po[3], "weather"),
               "pin order kept, new pin last (%s %s %s %s)", po[0], po[1], po[2], po[3]);
         ui_set_cat(&ui, ui_find_cat(&ui, "Favorites"));
         CHECK(ui.nview == 4 && ui.view[0] == ui_find_app(&ui, "sudoku") && ui.view[3] == ui_find_app(&ui, "weather"), "Favorites view in pin order");
-        Hit ch = { 0, 0, 1, 1, HIT_APP, ui_find_app(&ui, "chess") };
-        ui_longpress(&ui, &ch); ui_longpress(&ui, &ch); // unpin, pin again: now last
+        menu_do(&ui, &c, ui_find_app(&ui, "chess"), MENU_PIN); // unpin, pin again: now last
+        menu_do(&ui, &c, ui_find_app(&ui, "chess"), MENU_PIN);
         np = ui_fav_names(&ui, po, 8);
         CHECK(np == 4 && !strcmp(po[3], "chess"), "re-pinned goes last (%s)", po[3]);
         ui_set_favs(&ui, favs, 2);
@@ -115,6 +129,110 @@ int main(int argc, char **argv)
     Hit notapp = { 0, 0, 1, 1, HIT_EXIT, 0 };
     CHECK(ui_longpress(&ui, &notapp) == UI_IGNORED, "long press on a button is ignored");
     CHECK(ui_longpress(&ui, NULL) == UI_IGNORED, "long press on nothing is ignored");
+
+    // the app menu: Open launches, a tap above it or a swipe only closes it, its screen is inert
+    {
+        int ich = ui_find_app(&ui, "chess");
+        ui.mode = MODE_APPS;
+        ui_set_cat(&ui, 0);
+        ui.page = 2;
+        Hit lp = { 0, 0, 1, 1, HIT_APP, ich };
+        ui_longpress(&ui, &lp);
+        ui_render(&ui, &c);
+        int other = 0, nmenu = 0;
+        for (int i = 0; i < ui.nhits; i++) { other += ui.hits[i].kind != HIT_MENU; nmenu += ui.hits[i].kind == HIT_MENU; }
+        CHECK(!other && nmenu == 5, "menu: only its own 5 targets (%d menu, %d other)", nmenu, other);
+        check_hits(&ui, &c, "app menu");
+        const Hit *op = find_hit(&ui, HIT_MENU, MENU_OPEN);
+        CHECK(op && ui_apply(&ui, op) == UI_LAUNCH && ui_launch_index(&ui, op) == ich, "menu: Open launches chess");
+        const Hit *above = ui_hit(&ui, c.w / 2, 300);
+        CHECK(above && above->kind == HIT_MENU && above->arg == MENU_CLOSE, "menu: the screen above closes it");
+        CHECK(above && ui_apply(&ui, above) == UI_REDRAW && !ui.menu && ui.page == 2, "menu: closed, page kept");
+        ui_longpress(&ui, &lp);
+        CHECK(ui_apply(&ui, &(Hit){ 0, 0, 0, 0, HIT_NEXT, 0 }) == UI_REDRAW && !ui.menu && ui.page == 2, "menu: a swipe only closes it");
+        ui_longpress(&ui, &lp);
+        ui_set_mode(&ui, MODE_HOME);
+        CHECK(!ui.menu, "menu: changing screens closes it");
+        // every screen and theme with a menu up (a long description, an app with none)
+        for (int th = 0; th < NTHEMES; th++)
+            for (int m = MODE_HOME; m <= MODE_SETTINGS; m++) {
+                ui.set.theme = th;
+                ui_set_mode(&ui, m);
+                Hit lq = { 0, 0, 1, 1, HIT_APP, (th * 37 + m * 101) % ui.napps };
+                ui_longpress(&ui, &lq);
+                if (th == 1) ui.apps[lq.arg].desc[0] = 0;
+                ui_render(&ui, &c);
+                char what[64];
+                snprintf(what, sizeof what, "menu %s mode %d", ui_theme_name(th), m);
+                check_hits(&ui, &c, what);
+                ui.menu = 0;
+            }
+        ui.set.theme = THEME_CLAUDE;
+        ui_set_mode(&ui, MODE_HOME);
+    }
+
+    // Hide: out of All, the tabs, search, Recent, Home and today's picks; listed in Hidden; Unhide brings it back
+    {
+        int iw = ui_find_app(&ui, "weather"), ich = ui_find_app(&ui, "chess");
+        ui.apps[ich].fav = 3; // pinned: hiding unpins it
+        ui.mode = MODE_APPS;
+        ui_set_cat(&ui, 0);
+        ui.dirty_favs = ui.dirty_hidden = 0;
+        CHECK(menu_do(&ui, &c, iw, MENU_HIDE) == UI_REDRAW && ui.apps[iw].hidden && ui.dirty_hidden, "menu: Hide");
+        CHECK(menu_do(&ui, &c, ich, MENU_HIDE) == UI_REDRAW && ui.apps[ich].hidden && !ui.apps[ich].fav && ui.dirty_favs, "Hide unpins");
+        int inall = 0;
+        for (int i = 0; i < ui.nview; i++) inall += ui.view[i] == iw || ui.view[i] == ich;
+        CHECK(!inall && ui.nview == ui.napps - 2, "hidden apps leave All (%d of %d)", ui.nview, ui.napps);
+        ui_set_cat(&ui, ui_find_cat(&ui, ui.apps[iw].cat));
+        inall = 0;
+        for (int i = 0; i < ui.nview; i++) inall += ui.view[i] == iw;
+        CHECK(!inall, "and their category tab");
+        ui_set_cat(&ui, ui_find_cat(&ui, "Recent"));
+        inall = 0;
+        for (int i = 0; i < ui.nview; i++) inall += ui.view[i] == iw || ui.view[i] == ich;
+        CHECK(!inall && ui.nview > 0, "and Recent (%d left)", ui.nview);
+        snprintf(ui.query, sizeof ui.query, "weather");
+        ui_search(&ui);
+        inall = 0;
+        for (int i = 0; i < ui.nview; i++) inall += ui.view[i] == iw;
+        CHECK(!inall, "search skips a hidden app");
+        ui.query[0] = 0;
+        ui_set_mode(&ui, MODE_HOME);
+        ui.set.home = HOME_ALL;
+        ui_render(&ui, &c);
+        CHECK(!find_hit(&ui, HIT_APP, iw) && !find_hit(&ui, HIT_APP, ich), "Home shows neither");
+        for (int d = 0; d < 300; d++) {
+            ui_pick_tries(&ui, d);
+            for (int k = 0; k < ui.ntries; k++) inall += ui.tries[k] == iw || ui.tries[k] == ich;
+        }
+        CHECK(!inall, "never in Try something new");
+        char hn[8][48];
+        int nh = ui_hidden_names(&ui, hn, 8);
+        CHECK(nh == 2, "two hidden names (%d)", nh);
+        // hidden.txt round trip, unknown names skipped
+        snprintf(hn[nh++], 48, "no-such-app");
+        ui_set_hidden(&ui, hn, nh);
+        char hb[8][48];
+        CHECK(ui_hidden_names(&ui, hb, 8) == 2 && ui.apps[iw].hidden && ui.apps[ich].hidden, "hidden.txt read back");
+        // Settings lists them; the button opens the Hidden view; Back from there returns to Settings
+        ui_set_mode(&ui, MODE_SETTINGS);
+        ui_render(&ui, &c);
+        int hv = ui_find_cat(&ui, "Hidden");
+        const Hit *sh = find_hit(&ui, HIT_CAT, hv);
+        CHECK(hv > 0 && sh && ui_apply(&ui, sh) == UI_REDRAW && ui.mode == MODE_APPS && ui.nview == 2, "Settings: Show 2 hidden");
+        ui_render(&ui, &c);
+        CHECK(find_hit(&ui, HIT_APP, iw) != NULL, "Hidden view lists weather");
+        CHECK(menu_do(&ui, &c, iw, MENU_HIDE) == UI_REDRAW && !ui.apps[iw].hidden && ui.nview == 1, "Unhide from the Hidden view");
+        CHECK(menu_do(&ui, &c, ich, MENU_HIDE) == UI_REDRAW && !ui.apps[ich].hidden && ui.nview == 0, "Unhide the last one");
+        ui_render(&ui, &c);
+        const Hit *bk = find_hit(&ui, HIT_BACK, -999);
+        CHECK(bk && ui_apply(&ui, bk) == UI_REDRAW && ui.mode == MODE_SETTINGS, "Back from Hidden: Settings");
+        ui_set_cat(&ui, 0);
+        CHECK(ui.nview == ui.napps, "all apps back in All (%d)", ui.nview);
+        ui_set_favs(&ui, favs, 2);
+        ui.dirty_favs = ui.dirty_hidden = 0;
+        ui_set_mode(&ui, MODE_HOME);
+    }
 
     // search: typos and several words
     {
@@ -158,7 +276,6 @@ int main(int argc, char **argv)
     ui_search(&ui);
     CHECK(ui.nview == 0, "nonsense matches nothing");
 
-    Canvas c = { 1072, 1448, malloc(1072 * 1448 * CANVAS_BPP) };
     // search mode: type with the on-screen keyboard
     ui.st.batt = 55; ui.st.charging = 0; ui.st.mem_total_mb = 512; ui.st.mem_avail_mb = 200;
     ui.st.disk_total_mb = 7000; ui.st.disk_free_mb = 3000; ui.st.temp_c = 40; ui.st.cpu_pct = 20;
@@ -407,7 +524,7 @@ int main(int argc, char **argv)
     ui_render(&ui, &c);
     for (int i = 0; i < ui.ncats; i++) {
         const char *cn = ui.cats[i];
-        int pseudo = !strcmp(cn, "Favorites") || !strcmp(cn, "Recent") || !strcmp(cn, "Continue") || !strcmp(cn, "New");
+        int pseudo = !strcmp(cn, "Favorites") || !strcmp(cn, "Recent") || !strcmp(cn, "Continue") || !strcmp(cn, "New") || !strcmp(cn, "Hidden");
         CHECK(pseudo == (find_hit(&ui, HIT_CAT, i) == NULL) || !strcmp(cn, "Recent") || !strcmp(cn, "Favorites"), "tab for %s", cn);
     }
     const Hit *ex = find_hit(&ui, HIT_EXIT, -999);
@@ -482,7 +599,7 @@ int main(int argc, char **argv)
     {
         int steps = getenv("KT_FUZZ") ? atoi(getenv("KT_FUZZ")) : 4000;
         unsigned r = 2463534242u;
-        int launches = 0, exits = 0, insane = 0, kinds[HIT_LIGHTSET + 1] = { 0 };
+        int launches = 0, exits = 0, insane = 0, kinds[HIT_MENU + 1] = { 0 };
         for (int z = 0; z < 2; z++) {
             Canvas cz = { sizes[z][0], sizes[z][1], malloc((size_t)sizes[z][0] * sizes[z][1] * CANVAS_BPP) };
             ui_set_mode(&ui, MODE_HOME);
@@ -498,7 +615,7 @@ int main(int argc, char **argv)
                 ui_render(&ui, &cz);
                 int x = (int)(r % (unsigned)cz.w), y = (int)((r >> 11) % (unsigned)cz.h);
                 const Hit *h = ui_hit(&ui, x, y);
-                if (h && h->kind <= HIT_LIGHTSET) kinds[h->kind]++;
+                if (h && h->kind <= HIT_MENU) kinds[h->kind]++;
                 int what = (r >> 27) & 7;
                 int res = what == 0 ? ui_longpress(&ui, h) : ui_apply(&ui, h);
                 if (res == UI_LAUNCH) { launches++; if (ui_launch_index(&ui, h) < 0) insane++; ui_set_mode(&ui, MODE_HOME); }
@@ -508,15 +625,24 @@ int main(int argc, char **argv)
                 if (what == 2) { ui_apply(&ui, &(Hit){ 0, 0, 0, 0, HIT_PREV, 0 }); }
                 if (ui.mode < MODE_HOME || ui.mode > MODE_SETTINGS || ui.cat < 0 || ui.cat >= ui.ncats || ui.page < 0 ||
                     (ui.mode == MODE_APPS && ui.page >= ui_pages(&ui) && ui.nview > 0) || ui.nhits > MAX_HITS ||
-                    ui.nview < 0 || ui.nview > ui.napps || strlen(ui.query) >= sizeof ui.query) insane++;
+                    ui.nview < 0 || ui.nview > ui.napps || strlen(ui.query) >= sizeof ui.query || ui.menu < 0 || ui.menu > ui.napps) insane++;
             }
             free(cz.px);
         }
         int reached = 0;
-        for (int k = 1; k <= HIT_LIGHTSET; k++) reached += kinds[k] > 0;
+        for (int k = 1; k <= HIT_MENU; k++) reached += kinds[k] > 0;
         CHECK(!insane, "fuzz: state stays sane (%d bad states)", insane);
         CHECK(launches > 0 && exits > 0, "fuzz reached launches (%d) and the power button (%d)", launches, exits);
-        CHECK(reached >= 14, "fuzz touched %d kinds of buttons", reached);
+        CHECK(reached >= 15, "fuzz touched %d kinds of buttons", reached);
+        CHECK(kinds[HIT_MENU] > 0, "fuzz used the app menu (%d taps)", kinds[HIT_MENU]);
+        { // whatever the fuzz hid: All lists exactly the apps that are not hidden
+            int nh = 0;
+            for (int i = 0; i < ui.napps; i++) nh += ui.apps[i].hidden;
+            ui_set_mode(&ui, MODE_APPS);
+            ui_set_cat(&ui, 0);
+            CHECK(ui.nview + nh == ui.napps, "fuzz: All has %d apps, %d hidden, %d in all", ui.nview, nh, ui.napps);
+            printf("fuzz: %d app menu taps, %d apps hidden at the end\n", kinds[HIT_MENU], nh);
+        }
         checks += steps;
     }
 

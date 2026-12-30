@@ -550,7 +550,7 @@ static void monogram(Canvas *c, int x, int y, int s, const App *a, int saved_bad
 
 static int is_pseudo(const char *cat)
 {
-    return !strcmp(cat, "Favorites") || !strcmp(cat, "Recent") || !strcmp(cat, "Continue") || !strcmp(cat, "New");
+    return !strcmp(cat, "Favorites") || !strcmp(cat, "Recent") || !strcmp(cat, "Continue") || !strcmp(cat, "New") || !strcmp(cat, "Hidden");
 }
 
 static const UI *sort_ui;
@@ -666,7 +666,7 @@ int ui_load(UI *ui, const char *apps_txt, int (*keep)(const char *name))
         for (k = 1; k < ui->ncats; k++)
             if (!strcmp(ui->cats[k], ui->apps[i].cat)) break;
         if (k == ui->ncats) {
-            if (ui->ncats >= MAX_CATS - 4) continue; // keep room for the pseudo views
+            if (ui->ncats >= MAX_CATS - 5) continue; // keep room for the pseudo views
             snprintf(ui->cats[ui->ncats++], 32, "%s", ui->apps[i].cat);
         }
         count[k]++;
@@ -711,33 +711,34 @@ void ui_set_cat(UI *ui, int cat)
     ui->nview = 0;
     const char *cn = ui->cats[cat];
     if (!strcmp(cn, "Recent")) {
-        for (int i = 0; i < ui->nrecent; i++) ui->view[ui->nview++] = ui->recent[i];
+        for (int i = 0; i < ui->nrecent; i++) if (!ui->apps[ui->recent[i]].hidden) ui->view[ui->nview++] = ui->recent[i];
         return;
     }
     if (!strcmp(cn, "Continue")) { // games in progress: recently played first, then A-Z
         static unsigned char taken[MAX_APPS];
         memset(taken, 0, sizeof taken);
         for (int i = 0; i < ui->nrecent; i++)
-            if (ui->apps[ui->recent[i]].saved) { ui->view[ui->nview++] = ui->recent[i]; taken[ui->recent[i]] = 1; }
+            if (ui->apps[ui->recent[i]].saved && !ui->apps[ui->recent[i]].hidden) { ui->view[ui->nview++] = ui->recent[i]; taken[ui->recent[i]] = 1; }
         int from = ui->nview;
         for (int i = 0; i < ui->napps; i++)
-            if (ui->apps[i].saved && !taken[i]) ui->view[ui->nview++] = i;
+            if (ui->apps[i].saved && !ui->apps[i].hidden && !taken[i]) ui->view[ui->nview++] = i;
         sort_ui = ui;
         qsort(ui->view + from, ui->nview - from, sizeof ui->view[0], cmp_label);
         return;
     }
-    int want_new = !strcmp(cn, "New"), want_fav = !strcmp(cn, "Favorites");
+    int want_new = !strcmp(cn, "New"), want_fav = !strcmp(cn, "Favorites"), want_hidden = !strcmp(cn, "Hidden");
     for (int i = 0; i < ui->napps; i++) {
         const App *a = &ui->apps[i];
-        if (want_new ? a->isnew : want_fav ? a->fav : (cat == 0 || !strcmp(a->cat, cn))) ui->view[ui->nview++] = i;
+        if (a->hidden != want_hidden) continue; // hidden apps show only in the Hidden view
+        if (want_hidden || (want_new ? a->isnew : want_fav ? a->fav : (cat == 0 || !strcmp(a->cat, cn)))) ui->view[ui->nview++] = i;
     }
     sort_ui = ui;
     if (want_fav) { // pin order, as on Home
         fav_ui = ui;
         qsort(ui->view, ui->nview, sizeof ui->view[0], cmp_fav);
-    } else if (ui->set.sort == SORT_USED && !want_new) // most opened first, then A-Z
+    } else if (ui->set.sort == SORT_USED && !want_new && !want_hidden) // most opened first, then A-Z
         qsort(ui->view, ui->nview, sizeof ui->view[0], cmp_used);
-    else if (cat == 0 || want_new) // alphabetical so the A-Z index works across categories
+    else if (cat == 0 || want_new || want_hidden) // alphabetical so the A-Z index works across categories
         qsort(ui->view, ui->nview, sizeof ui->view[0], cmp_label);
 }
 
@@ -778,6 +779,7 @@ int ui_uses_format(const UI *ui, char *out, int n)
 void ui_set_mode(UI *ui, int mode)
 {
     ui->mode = mode;
+    ui->menu = 0;
     ui->index_mode = 0;
     if (mode == MODE_SEARCH) { ui->query[0] = 0; ui_search(ui); }
     if (mode == MODE_APPS) ui_set_cat(ui, ui->cat);
@@ -881,6 +883,32 @@ int ui_fav_names(const UI *ui, char names[][48], int max)
     return n;
 }
 
+void ui_set_hidden(UI *ui, char names[][48], int n)
+{
+    for (int i = 0; i < ui->napps; i++) ui->apps[i].hidden = 0;
+    int any = 0;
+    for (int k = 0; k < n; k++) {
+        int i = ui_find_app(ui, names[k]);
+        if (i >= 0) { ui->apps[i].hidden = 1; ui->apps[i].fav = 0; any = 1; }
+    }
+    if (any) add_view(ui, "Hidden");
+    ui_set_cat(ui, ui->cat);
+}
+
+int ui_hidden_names(const UI *ui, char names[][48], int max)
+{
+    int n = 0;
+    for (int i = 0; i < ui->napps && n < max; i++) if (ui->apps[i].hidden) snprintf(names[n++], 48, "%s", ui->apps[i].name);
+    return n;
+}
+
+static int count_hidden(const UI *ui)
+{
+    int n = 0;
+    for (int i = 0; i < ui->napps; i++) n += ui->apps[i].hidden;
+    return n;
+}
+
 // --- search ------------------------------------------------------------------------------------
 
 static const char *stristr(const char *h, const char *n)
@@ -973,6 +1001,7 @@ void ui_search(UI *ui)
     ui->page = 0;
     if (!ui->query[0]) return;
     for (int i = 0; i < ui->napps; i++) {
+        if (ui->apps[i].hidden) continue;
         int r = search_rank(&ui->apps[i], ui->query);
         if (r < 0) continue;
         rank_of[i] = r;
@@ -1452,12 +1481,15 @@ static void render_home(UI *ui, Canvas *c, int y0, int y1)
     static int fav[MAX_APPS], cont[MAX_APPS], newl[MAX_APPS];
     int nfav = 0, ncont = 0, nnew = 0;
     nfav = fav_list(ui, fav, MAX_APPS);
-    for (int i = 0; i < ui->napps; i++) if (ui->apps[i].isnew) newl[nnew++] = i;
+    for (int i = 0; i < ui->napps; i++) if (ui->apps[i].isnew && !ui->apps[i].hidden) newl[nnew++] = i;
     sort_ui = ui;
     qsort(newl, nnew, sizeof newl[0], cmp_label);
-    for (int i = 0; i < ui->nrecent; i++) if (ui->apps[ui->recent[i]].saved) cont[ncont++] = ui->recent[i];
+    static int rec[MAX_RECENT];
+    int nrec = 0;
+    for (int i = 0; i < ui->nrecent; i++) if (!ui->apps[ui->recent[i]].hidden) rec[nrec++] = ui->recent[i];
+    for (int i = 0; i < nrec; i++) if (ui->apps[rec[i]].saved) cont[ncont++] = rec[i];
     for (int i = 0; i < ui->napps; i++) {
-        if (!ui->apps[i].saved) continue;
+        if (!ui->apps[i].saved || ui->apps[i].hidden) continue;
         int dup = 0;
         for (int k = 0; k < ncont; k++) dup |= cont[k] == i;
         if (!dup) cont[ncont++] = i;
@@ -1470,12 +1502,12 @@ static void render_home(UI *ui, Canvas *c, int y0, int y1)
             int hh = P(110);
             rrect(c, M, y, W - 2 * M, hh, P(20), 2, T->line, T->bg);
             icon_star(c, M + P(60), y + hh / 2.0f, P(30), T->mono ? BLACK : RGB(0xE0, 0xA8, 0x10));
-            text(c, M + P(110), y + hh / 2 + P(10), "Press and hold any app to pin it here.", P(28), 0, T->sub);
+            text(c, M + P(110), y + hh / 2 + P(10), "Press and hold any app, then Pin to Home.", P(28), 0, T->sub);
             y += hh + gap;
         }
     }
     struct { const char *title, *view; int *list, n, bit; } secs[3] = {
-        { "Continue playing", "Continue", cont, ncont, HOME_CONT }, { "Recent", "Recent", ui->recent, ui->nrecent, HOME_RECENT },
+        { "Continue playing", "Continue", cont, ncont, HOME_CONT }, { "Recent", "Recent", rec, nrec, HOME_RECENT },
         { "New apps", "New", newl, nnew, HOME_NEW },
     };
     for (int k = 0; k < 3; k++) {
@@ -1489,7 +1521,7 @@ static void render_home(UI *ui, Canvas *c, int y0, int y1)
     }
     if (!(hs & (HOME_PINNED | HOME_CONT | HOME_RECENT | HOME_NEW)) && !(ui->set.try_today && ui->ntries) && y + P(80) <= y1)
         text(c, M, y + P(50), "Choose what Home shows in Settings (the gear above).", P(26), 0, T->sub);
-    else if (!ui->nrecent && !nfav && y + P(80) <= y1)
+    else if (!nrec && !nfav && y + P(80) <= y1)
         text(c, M, y + P(50), "Tip: tap a category above, or the magnifier to search every app.", P(26), 0, T->sub);
 }
 
@@ -1518,7 +1550,8 @@ static void render_search(UI *ui, Canvas *c, int y0)
             text(c, M, ry + P(34), "Recent", P(28), 1, T->sub);
             ry += P(50);
             nrows = (ky - P(20) - ry + rgap) / (rh + rgap);
-            for (int k = 0; k < ui->nrecent && k < nrows; k++) app_tile(ui, c, ui->recent[k], M, ry + k * (rh + rgap), W - 2 * M, rh, LAYOUT_LIST);
+            for (int k = 0, shown = 0; k < ui->nrecent && shown < nrows; k++)
+                if (!ui->apps[ui->recent[k]].hidden) { app_tile(ui, c, ui->recent[k], M, ry + shown * (rh + rgap), W - 2 * M, rh, LAYOUT_LIST); shown++; }
         }
     } else if (!ui->nview) {
         text(c, M, ry + P(60), "No app matches. Try fewer letters.", P(30), 0, T->sub);
@@ -1609,26 +1642,42 @@ static void render_settings(UI *ui, Canvas *c, int y0, int y1)
         { "Back to the Kobo home after", idl, 4, ui->set.idle_min == 5 ? 0 : ui->set.idle_min == 30 ? 2 : ui->set.idle_min == 60 ? 3 : 1 },
         { "Home shows (tap to turn on or off)", hms, NHOMESECS + 1, -1 },
     };
+    // Clock and App descriptions share a row; the last row lists hidden apps
     int rh = (y1 - y0 - P(110)) / NOPTS;
     if (rh > P(170)) rh = P(170);
     int y = y0;
     for (int o = 0; o < NOPTS; o++) {
-        text(c, M, y + P(38), opts[o].title, P(30), 1, T->ink);
-        int bh = rh - P(70), n = opts[o].n, bw = (W - 2 * M - gap * (n - 1)) / n;
+        int half = o == OPT_CLOCK || o == OPT_DESCS, x0 = o == OPT_DESCS ? W / 2 + gap / 2 : M;
+        int rw = half ? (W - 2 * M - gap) / 2 : W - 2 * M;
+        text(c, x0, y + P(38), opts[o].title, P(30), 1, T->ink);
+        int bh = rh - P(70), n = opts[o].n, bw = (rw - gap * (n - 1)) / n;
         for (int i = 0; i < n; i++) {
-            int x = M + i * (bw + gap);
+            int x = x0 + i * (bw + gap);
             Col bc = head_accent();
             if (o == OPT_THEME) bc = i >= NTHEMES ? GREY(T->night ? 200 : 40) : themes[i].night ? GREY(T->night ? 200 : 40) : themes[i].head;
             int on = o == OPT_HOME ? (i < NHOMESECS ? (ui->set.home >> i) & 1 : ui->set.try_today) : i == opts[o].cur;
             button(c, x, y + P(56), bw, bh, opts[o].choices[i], n > 5 ? P(27) : P(30), on, 1, bc);
             add_hit(ui, x, y + P(50), bw + gap, bh + P(12), HIT_OPT, o * 16 + i);
         }
+        if (o != OPT_CLOCK) y += rh;
+    }
+    { // Hidden apps
+        int nh = count_hidden(ui), hv = ui_find_cat(ui, "Hidden");
+        char hb[64];
+        text(c, M, y + P(38), "Hidden apps", P(30), 1, T->ink);
+        if (nh && hv >= 0) {
+            int bw = (W - 2 * M - gap) / 2, bh = rh - P(70);
+            snprintf(hb, sizeof hb, "Show %d hidden ›", nh);
+            button(c, M, y + P(56), bw, bh, hb, P(30), 0, 1, head_accent());
+            add_hit(ui, M, y + P(50), bw + gap, bh + P(12), HIT_CAT, hv);
+            text(c, M + bw + 2 * gap, y + P(56) + bh / 2 + P(10), "Hold one to unhide it.", P(26), 0, T->sub);
+        } else text(c, M, y + P(56) + (rh - P(70)) / 2 + P(10), "None. Press and hold an app, then Hide, to keep it out of the lists.", P(26), 0, T->sub);
         y += rh;
     }
     char buf[128];
     snprintf(buf, sizeof buf, "kt-home 2 · %d apps · built %s", ui->napps, __DATE__);
     text(c, M, y + P(40), buf, P(24), 0, T->sub);
-    text(c, M, y + P(76), "Press and hold an app to pin it to Home. Swipe sideways to turn pages.", P(22), 0, T->sub);
+    text(c, M, y + P(76), "Press and hold an app to open it, pin it to Home or hide it. Swipe sideways to turn pages.", P(22), 0, T->sub);
 }
 
 void ui_pick_tries(UI *ui, int daynum)
@@ -1637,7 +1686,7 @@ void ui_pick_tries(UI *ui, int daynum)
     int n = 0;
     for (int i = 0; i < ui->napps; i++) {
         const App *a = &ui->apps[i];
-        if (a->uses || a->fav || a->saved) continue;
+        if (a->uses || a->fav || a->saved || a->hidden) continue;
         int rec = 0;
         for (int k = 0; k < ui->nrecent; k++) rec |= ui->recent[k] == i;
         if (!rec) cand[n++] = i;
@@ -1659,7 +1708,58 @@ int ui_theme_now(const UI *ui)
     return t;
 }
 
+// App menu (press and hold an app): a sheet at the bottom with the app's name, category and
+// description, and Open / Pin / Hide / Cancel. The screen behind it is inert; a tap above closes it.
+static void render_menu(UI *ui, Canvas *c)
+{
+    const App *a = &ui->apps[ui->menu - 1];
+    const int W = c->w, H = c->h, pad = P(36), gap = P(16);
+    char lines[3][160], buf[192];
+    int dn = a->desc[0] ? wrap(lines, 3, a->desc, P(28), 0, W - 2 * pad) : 0;
+    int ic = P(116), bh = P(104);
+    int sh = P(36) + ic + P(26) + dn * P(40) + (dn ? P(16) : 0) + bh + P(44);
+    int y0 = H - sh;
+    ui->nhits = 0;
+    add_hit(ui, 0, 0, W, y0, HIT_MENU, MENU_CLOSE);
+    Col acc = head_accent(), bg = T->night ? GREY(22) : WHITE;
+    rrect(c, -P(4), y0, W + P(8), sh + P(60), P(40), P(5), acc, bg);
+    int y = y0 + P(36);
+    monogram(c, pad, y, ic, a, 1);
+    int tx = pad + ic + P(26);
+    fit(buf, sizeof buf, a->label, P(46), 1, W - pad - tx);
+    text(c, tx, y + P(54), buf, P(46), 1, T->ink);
+    const char *st = a->hidden ? "hidden" : a->saved ? "game in progress" : a->isnew ? "new" : NULL;
+    if (a->uses > 0 && !st) snprintf(buf, sizeof buf, "%s · opened %d time%s", a->cat, a->uses, a->uses == 1 ? "" : "s");
+    else if (st) snprintf(buf, sizeof buf, "%s · %s", a->cat, st);
+    else snprintf(buf, sizeof buf, "%s", a->cat);
+    char sub[192];
+    fit(sub, sizeof sub, buf, P(28), 0, W - pad - tx);
+    text(c, tx, y + P(98), sub, P(28), 0, T->mono ? BLACK : cat_color(a->cat));
+    y += ic + P(26);
+    for (int i = 0; i < dn; i++) text(c, pad, y + P(30) + i * P(40), lines[i], P(28), 0, T->sub);
+    y += dn * P(40) + (dn ? P(16) : 0);
+    struct { const char *l; int arg, on; } b[4] = {
+        { "Open", MENU_OPEN, 1 }, { a->fav ? "Unpin" : "Pin to Home", MENU_PIN, 0 },
+        { a->hidden ? "Unhide" : "Hide", MENU_HIDE, 0 }, { "Cancel", MENU_CLOSE, 0 },
+    };
+    int bw = (W - 2 * pad - 3 * gap) / 4;
+    for (int i = 0; i < 4; i++) {
+        int x = pad + i * (bw + gap);
+        button(c, x, y, bw, bh, b[i].l, P(32), b[i].on, 1, acc);
+        add_hit(ui, x - gap / 2, y - gap / 2, bw + gap, bh + gap, HIT_MENU, b[i].arg);
+    }
+}
+
+static void render_screen(UI *ui, Canvas *c);
+
 void ui_render(UI *ui, Canvas *c)
+{
+    if (ui->menu < 0 || ui->menu > ui->napps) ui->menu = 0;
+    render_screen(ui, c);
+    if (ui->menu) render_menu(ui, c);
+}
+
+static void render_screen(UI *ui, Canvas *c)
 {
     const int W = c->w, H = c->h;
     S = W / 1072.0f;
@@ -1677,7 +1777,7 @@ void ui_render(UI *ui, Canvas *c)
     const char *cn = ui->cats[ui->cat];
 
     if (ui->mode == MODE_HOME) {
-        snprintf(sub, sizeof sub, "%d apps · press and hold one to pin it", ui->napps);
+        snprintf(sub, sizeof sub, "%d apps · press and hold one to pin or hide it", ui->napps);
         y += render_header(ui, c, y, "Claude Apps", sub, 0);
         y += P(16);
         y += render_tabs(ui, c, y) + P(22);
@@ -1701,7 +1801,7 @@ void ui_render(UI *ui, Canvas *c)
     // MODE_APPS
     Col acc = ui->cat == 0 ? (T->night ? GREY(220) : GREY(40)) : cat_color(cn);
     int pseudo = is_pseudo(cn);
-    snprintf(title, sizeof title, "%s", !strcmp(cn, "All") ? "All apps" : !strcmp(cn, "Favorites") ? "Pinned" : cn);
+    snprintf(title, sizeof title, "%s", !strcmp(cn, "All") ? "All apps" : !strcmp(cn, "Favorites") ? "Pinned" : !strcmp(cn, "Hidden") ? "Hidden apps" : cn);
     snprintf(sub, sizeof sub, "%d app%s · page %d of %d", ui->nview, ui->nview == 1 ? "" : "s", ui->page + 1, ui_pages(ui));
     y += render_header(ui, c, y, title, sub, pseudo);
     y += P(16);
@@ -1709,7 +1809,7 @@ void ui_render(UI *ui, Canvas *c)
     int fy = H - P(140);
     if (ui->index_mode) render_index(ui, c, y + P(10), fy - P(24) - y, acc);
     else render_grid(ui, c, y, fy - P(24));
-    if (!ui->nview) text(c, M, y + P(60), !strcmp(cn, "Favorites") ? "Nothing pinned yet: press and hold any app." : "No apps here.", P(32), 0, T->sub);
+    if (!ui->nview) text(c, M, y + P(60), !strcmp(cn, "Favorites") ? "Nothing pinned yet: press and hold any app, then Pin." : !strcmp(cn, "Hidden") ? "No hidden apps." : "No apps here.", P(32), 0, T->sub);
     render_footer(ui, c, acc);
     toast_draw(ui, c, fy - P(100));
 }
@@ -1737,6 +1837,7 @@ void ui_press(const UI *ui, Canvas *c, const Hit *h)
 int ui_launch_index(const UI *ui, const Hit *h)
 {
     if (!h) return -1;
+    if (h->kind == HIT_MENU) return h->arg == MENU_OPEN && ui->menu > 0 && ui->menu <= ui->napps ? ui->menu - 1 : -1;
     if (h->kind == HIT_APP) return h->arg >= 0 && h->arg < ui->napps ? h->arg : -1;
     if (h->kind == HIT_MONITOR) {
         int i = ui_find_app(ui, "sysmon");
@@ -1745,10 +1846,17 @@ int ui_launch_index(const UI *ui, const Hit *h)
     return -1;
 }
 
-int ui_longpress(UI *ui, const Hit *h)
+// rebuild the current view after a pin or hide changed it, keeping the page when it still exists
+static void refresh_view(UI *ui)
 {
-    if (!h || h->kind != HIT_APP || h->arg < 0 || h->arg >= ui->napps) return UI_IGNORED;
-    App *a = &ui->apps[h->arg];
+    int page = ui->page;
+    if (ui->mode == MODE_SEARCH) ui_search(ui);
+    else ui_set_cat(ui, ui->cat);
+    if (page < ui_pages(ui)) ui->page = page;
+}
+
+static void toggle_pin(UI *ui, App *a)
+{
     if (a->fav) a->fav = 0;
     else { // a new pin goes last
         int mx = 0;
@@ -1758,18 +1866,45 @@ int ui_longpress(UI *ui, const Hit *h)
     ui->dirty_favs = 1;
     snprintf(ui->toast, sizeof ui->toast, a->fav ? "Pinned %s to Home" : "Unpinned %s", a->label);
     add_view(ui, "Favorites");
-    if (ui->mode == MODE_APPS && !strcmp(ui->cats[ui->cat], "Favorites")) {
-        int page = ui->page;
-        ui_set_cat(ui, ui->cat);
-        if (page < ui_pages(ui)) ui->page = page;
-    }
+    if (ui->mode == MODE_APPS && !strcmp(ui->cats[ui->cat], "Favorites")) refresh_view(ui);
+}
+
+static void toggle_hidden(UI *ui, App *a)
+{
+    a->hidden = !a->hidden;
+    ui->dirty_hidden = 1;
+    if (a->hidden && a->fav) { a->fav = 0; ui->dirty_favs = 1; } // a hidden app is not pinned either
+    if (a->hidden) {
+        add_view(ui, "Hidden");
+        snprintf(ui->toast, sizeof ui->toast, "Hid %s · Settings lists hidden apps", a->label);
+    } else snprintf(ui->toast, sizeof ui->toast, "%s is back in the lists", a->label);
+    // today's "Try something new" picks never include a hidden app
+    for (int k = 0; k < ui->ntries; k++)
+        if (ui->apps[ui->tries[k]].hidden) { memmove(ui->tries + k, ui->tries + k + 1, (ui->ntries - k - 1) * sizeof ui->tries[0]); ui->ntries--; k--; }
+    refresh_view(ui);
+}
+
+int ui_longpress(UI *ui, const Hit *h)
+{
+    if (!h || h->kind != HIT_APP || h->arg < 0 || h->arg >= ui->napps) return UI_IGNORED;
+    ui->menu = h->arg + 1;
     return UI_REDRAW;
 }
 
 int ui_apply(UI *ui, const Hit *h)
 {
     if (!h) return UI_IGNORED;
+    if (ui->menu && h->kind != HIT_MENU) { ui->menu = 0; return UI_REDRAW; } // a swipe or a stale target: just close the menu
     switch (h->kind) {
+    case HIT_MENU: {
+        int ai = ui->menu - 1;
+        if (ai < 0 || ai >= ui->napps) { ui->menu = 0; return UI_REDRAW; }
+        if (h->arg == MENU_OPEN) return UI_LAUNCH;
+        ui->menu = 0;
+        if (h->arg == MENU_PIN) toggle_pin(ui, &ui->apps[ai]);
+        if (h->arg == MENU_HIDE) toggle_hidden(ui, &ui->apps[ai]);
+        return UI_REDRAW;
+    }
     case HIT_EXIT: return UI_EXIT;
     case HIT_APP: return ui_launch_index(ui, h) >= 0 ? UI_LAUNCH : UI_IGNORED;
     case HIT_MONITOR: return ui_launch_index(ui, h) >= 0 ? UI_LAUNCH : UI_IGNORED;
@@ -1778,7 +1913,7 @@ int ui_apply(UI *ui, const Hit *h)
         ui_set_mode(ui, MODE_HOME);
         return UI_REDRAW;
     case HIT_BACK:
-        ui_set_mode(ui, MODE_HOME);
+        ui_set_mode(ui, ui->mode == MODE_APPS && !strcmp(ui->cats[ui->cat], "Hidden") ? MODE_SETTINGS : MODE_HOME);
         return UI_REDRAW;
     case HIT_SEARCH:
         ui_set_mode(ui, MODE_SEARCH);

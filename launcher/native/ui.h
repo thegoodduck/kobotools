@@ -13,6 +13,7 @@ typedef struct {
     int isnew;      // 1 = added in the last NEW_DAYS days and not opened yet: the tile says "New"
     int fav;        // 0 = not pinned; else its place among the pinned apps (1 = pinned first)
     int uses;       // times opened from the launcher (usage.txt), for "Sort apps: Most used"
+    int hidden;     // 1 = hidden (hidden.txt): only the Hidden view (Settings) lists it
 } App;
 
 typedef struct {
@@ -58,8 +59,10 @@ enum { HOME_GAUGES = 1, HOME_LIGHT = 2, HOME_PINNED = 4, HOME_CONT = 8, HOME_REC
 enum {
     HIT_NONE, HIT_EXIT, HIT_CAT, HIT_APP, HIT_PREV, HIT_NEXT, HIT_JUMP, HIT_INDEX, HIT_LETTER,
     HIT_HOME, HIT_SEARCH, HIT_SETTINGS, HIT_KEY, HIT_OPT, HIT_LIGHT, HIT_MONITOR, HIT_BACK, HIT_NOP,
-    HIT_LIGHTSET // arg = front light in % of its maximum
+    HIT_LIGHTSET, // arg = front light in % of its maximum
+    HIT_MENU      // a button of the app menu (press and hold an app); arg = MENU_*
 };
+enum { MENU_OPEN, MENU_PIN, MENU_HIDE, MENU_CLOSE };
 // HIT_KEY args: a character, or one of these
 enum { KEY_BKSP = 1, KEY_CLEAR = 2, KEY_SPACE = ' ' };
 
@@ -92,7 +95,8 @@ typedef struct {
     Settings set;
     Status st;
     // set by ui_apply / ui_longpress for the platform layer to act on, then cleared by it
-    int dirty_settings, dirty_favs, light_req; // light_req: new front-light level + 1 (0 = none)
+    int dirty_settings, dirty_favs, dirty_hidden, light_req; // light_req: new front-light level + 1 (0 = none)
+    int menu;       // app menu open for apps[menu - 1] (0 = closed): Open, Pin, Hide, Cancel
     char toast[96]; // one-line message drawn at the bottom of the next render, then cleared
     Hit hits[MAX_HITS];
     int nhits;
@@ -119,6 +123,9 @@ void ui_set_favs(UI *ui, char names[][48], int n);
 void ui_set_uses(UI *ui, const char *text);
 int ui_uses_format(const UI *ui, char *out, int n);
 int ui_fav_names(const UI *ui, char names[][48], int max);
+// Hidden app names (hidden.txt); ui_hidden_names writes them back (returns the count).
+void ui_set_hidden(UI *ui, char names[][48], int n);
+int ui_hidden_names(const UI *ui, char names[][48], int max);
 // Mark apps that have <datadir>/<name>/game.lua (a saved game in progress).
 void ui_mark_saved(UI *ui, const char *datadir);
 int ui_find_cat(const UI *ui, const char *name); // index of a category / view, or -1
@@ -137,7 +144,7 @@ void ui_press(const UI *ui, Canvas *c, const Hit *h);
 enum { UI_IGNORED, UI_REDRAW, UI_EXIT, UI_LAUNCH, UI_KEY };
 int ui_apply(UI *ui, const Hit *h);
 int ui_launch_index(const UI *ui, const Hit *h);
-// Long press on a tile: pin / unpin it. Returns UI_REDRAW or UI_IGNORED.
+// Long press on a tile: open its menu (Open, Pin / Unpin, Hide / Unhide, Cancel). Returns UI_REDRAW or UI_IGNORED.
 int ui_longpress(UI *ui, const Hit *h);
 // UI_KEY: a key on the search keyboard changed only the query and results: the platform can
 // redraw just the rows y0..y1 instead of the whole screen.

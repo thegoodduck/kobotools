@@ -18,7 +18,11 @@ NickelMenu. It draws straight to the e-ink screen and starts KOReader only when 
 ## Touch
 
 - Tap an app to open it.
-- Press and hold an app (about 0.65 s) to pin it to Home, or to unpin it. New pins go last.
+- Press and hold an app (about 0.65 s) for its menu: its category, how often you opened it, its
+  description, and **Open**, **Pin to Home** / **Unpin**, **Hide** / **Unhide**, **Cancel**. A tap
+  above the menu or a swipe closes it. New pins go last.
+- **Hide** keeps an app out of All, the category tabs, search, Home's rows and "Try something new"
+  (and unpins it). Settings › Hidden apps lists them; press and hold one there to unhide it.
 - Front light: − and + step by 10%; tap along the bar to jump to off, 25, 50, 75 or 100%.
 - The power button goes back to the Kobo's own home screen.
 
@@ -32,6 +36,7 @@ NickelMenu. It draws straight to the e-ink screen and starts KOReader only when 
 | Start on | Home, All apps, Last place |
 | Clock | 24-hour, 12-hour |
 | App descriptions | Show, Hide |
+| Hidden apps | Show the hidden apps (to unhide them) |
 | Back to the Kobo home after | 5, 10, 30 minutes, 1 hour without a tap |
 | Home shows | Gauges, Light, Pinned, Playing, Recent, New, Try (each on or off) |
 
@@ -47,6 +52,7 @@ leaves half a file):
 | `recent.txt` | recently opened apps, newest first |
 | `usage.txt` | how often each app was opened (`name count`) |
 | `opened.txt` | apps opened at least once (for the "New" tags) |
+| `hidden.txt` | hidden apps, one name per line |
 
 Delete any of them to reset that part.
 
@@ -65,7 +71,10 @@ cp launcher/native/out/kt-home launcher/bin/kt-home
 # unit tests and a random-tap fuzz run under AddressSanitizer + UBSan (KT_FUZZ=40000 for a long run)
 launcher/native/test.sh
 
-# PNG previews of any screen (see launcher/native/host.c for the KT_* knobs)
+# the ARM binary's self-test under qemu, with each screen's cold and warm render time
+cd launcher && KT_SELFTEST=1 KT_TIMING=1 qemu-arm-static native/out/kt-home ../apps.txt ../apps NotoSans-Regular.ttf NotoSans-Bold.ttf; cd ..
+
+# PNG previews of any screen (see launcher/native/host.c for the KT_* knobs; KT_MENU=<app> shows its menu)
 KT_MODE=settings launcher/native/out/kt-home-host apps.txt NotoSans-Regular.ttf NotoSans-Bold.ttf /tmp/shot
 
 # everything: launcher, app logic tests, scripted UI tests, every app under ktmock
