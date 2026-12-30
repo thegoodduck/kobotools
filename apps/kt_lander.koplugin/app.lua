@@ -39,11 +39,13 @@ return function(on_close)
     local function paint(bb, x, y, w, h)
         K.fill(bb, x, y, w, h, K.C.navy)
         -- stars: a fixed pseudo-random scatter (same every redraw, no lattice)
+        -- exact LCG (the multiplier is split in 16-bit halves so no product passes 2^53); positions
+        -- come from the high bits, since the low bits of this generator repeat quickly
         local r = 12345
+        local function nxt(n) r = ((r * 16838 % 32768) * 65536 + r * 20077 + 12345) % 2147483648; return math.floor(r / 2147483648 * n) end
         for _ = 1, 45 do
-            r = (r * 1103515245 + 12345) % 2147483648; local sx = r % w
-            r = (r * 1103515245 + 12345) % 2147483648; local sy = r % math.floor(h * 0.7)
-            K.circle(bb, x + sx, y + sy, (r % 3 == 0) and 3 or 2, K.WHITE)
+            local sx, sy = nxt(w), nxt(math.floor(h * 0.7))
+            K.circle(bb, x + sx, y + sy, nxt(3) == 0 and 3 or 2, K.WHITE)
         end
         local gy = y + h - 120
         K.fill(bb, x, gy, w, 120, K.GRAY)

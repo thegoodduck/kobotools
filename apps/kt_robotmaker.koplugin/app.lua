@@ -4,10 +4,19 @@ return function(on_close)
     local st = K.settings("robotmaker")
     local seed = st:readSetting("seed") or os.time()
     local G
+    -- start state from the seed: an exact LCG step (1103515245 split in 16-bit halves), then low half x high
+    -- half, so seeds next to each other (Next, months) do not give pictures that step through the same pattern
+    local function mixSeed(x)
+        local function lcg(v) return ((v * 16838 % 32768) * 65536 + v * 20077 + 12345) % 2147483648 end
+        x = lcg(math.floor(x) % 2147483648)
+        x = (x + (x % 65536) * math.floor(x / 65536) + 1) % 2147483648
+        return lcg(lcg(x))
+    end
     local NAMES1 = { "Bolt", "Cog", "Zippy", "Sprocket", "Beep", "Gizmo", "Rusty", "Pixel", "Widget", "Chip", "Servo", "Dynamo" }
     local function paint(bb, x, y, w, h)
-        local state = seed
-        local function rnd() state = (state * 1103515245 + 12345) % 2147483648; return state / 2147483648 end
+        local state = mixSeed(seed)
+        -- exact LCG: 1103515245 split in 16-bit halves (a plain multiply passes 2^53 and loses bits)
+        local function rnd() state = ((state * 16838 % 32768) * 65536 + state * 20077 + 12345) % 2147483648; return state / 2147483648 end
         local function pick(t) return t[math.floor(rnd() * #t) + 1] end
         K.fill(bb, x, y, w, h, K.rgb(0xEE, 0xF4, 0xFF))
         for k = 0, 10 do K.fill(bb, x, y + h * 0.82 + k * 4, w, 2, K.rgb(0xC8, 0xD4, 0xE8)) end
