@@ -14,7 +14,8 @@
 --   square = bool,
 --   paint(bb, x, y, w, h, s, ui, ctx),   tap(s, ui, x, y, w, h, ctx) -> move | true (redraw) | nil,
 --   hold(...) like tap, status(s, ctx) -> extra status text, result_text(s, r) -> text,
---   buttons = function(ctx) -> { {text=, callback=}, ... } (extra row, optional) }
+--   buttons = function(ctx) -> { {text=, callback=}, ... } (extra row, optional),
+--   valid(S, opt, ctx) -> bool (optional: is a saved state usable? a damaged one starts a new game) }
 -- ui is per-turn scratch ({ last = previous move }); ctx = { opt, level, mode, human(p), name(p),
 --   commit(m), redraw(full), state(), info(text), thinking() }.
 local D = {}
@@ -232,9 +233,14 @@ function D.run(g)
     local st = K.settings(g.app)
     local names = g.names or { "Blue", "Red" }
     local levels = g.levels or { "Easy", "Medium", "Hard" }
-    local mode = g.cpu_only and math.min(st:readSetting("mode", 1), 2) or st:readSetting("mode", 1) -- 1 you first, 2 cpu first, 3 two players
+    -- a damaged settings file must not stop the app opening: out-of-range values fall back to the defaults
+    local function okInt(v, a, b) return type(v) == "number" and v == math.floor(v) and v >= a and v <= b end
+    local mode = st:readSetting("mode", 1) -- 1 you first, 2 cpu first, 3 two players
+    if not okInt(mode, 1, 3) then mode = 1 end
+    if g.cpu_only then mode = math.min(mode, 2) end
     if g.single_mode then mode = 1 end -- card games: you are always player 1
     local level = st:readSetting("level", 2)
+    if not okInt(level, 1, #levels) then level = math.min(2, #levels) end
     local opt = {}
     for _, o in ipairs(g.options or {}) do
         local v = st:readSetting("opt_" .. o.key)
@@ -255,7 +261,13 @@ function D.run(g)
     ctx.state = function() return S end
     ctx.thinking = function() return thinking end
     local function scoreKey() return mode == 3 and "score_2p" or "score_cpu" end
-    local function score() return st:readSetting(scoreKey(), { 0, 0, 0 }) end
+    -- the score as { wins 1, wins 2, draws }: unreadable counts read as 0, readable ones are kept
+    local function score()
+        local v = st:readSetting(scoreKey())
+        local t, f = type(v) == "table" and v or {}, { 0, 0, 0 }
+        for i = 1, 3 do if type(t[i]) == "number" and t[i] >= 0 and t[i] < 1e9 then f[i] = math.floor(t[i]) end end
+        return f
+    end
 
     local function save()
         -- a finished game isn't kept (resume skips it anyway, and the launcher would offer to "Continue" it)
@@ -419,9 +431,30 @@ function D.run(g)
         paint = function(bb, x, y, w, h) g.paint(bb, x, y, w, h, S, ui, ctx) end,
         tap = boardTap(g.tap), hold = g.hold and boardTap(g.hold), rows = rows, status_px = 32 }
     ctx.G = G
-    -- resume a saved game
+    -- resume a saved game, if it is usable: a damaged one (a bad file, or one from another version of the
+    -- app) is dropped for a new game. g.valid(S, opt, ctx) -> bool, when the game gives it, checks the state;
+    -- either way the kit tries the state once (turn, moves, result, status, eval and a paint off screen).
+    local function usable(s)
+        if type(s) ~= "table" or (s.turn ~= 1 and s.turn ~= 2) then return false end
+        local ok, why = pcall(function()
+            if g.valid and not g.valid(s, opt, ctx) then error("rejected by the game's check") end
+            local ms = g.moves(s)
+            if type(ms) ~= "table" then error("moves() gave no list") end
+            result(g, s, ms)
+            if g.status then g.status(s, ctx) end
+            if g.eval and #ms > 0 then g.eval(s) end
+            local Blitbuffer = require("ffi/blitbuffer")
+            local bb = Blitbuffer.new(G.bw, G.bh, Blitbuffer.TYPE_BBRGB32)
+            local okp, e = pcall(g.paint, bb, 0, 0, G.bw, G.bh, s, {}, ctx)
+            pcall(function() bb:free() end)
+            if not okp then error(e, 0) end
+        end)
+        if not ok then require("logger").warn("ktduel: saved game dropped:", why) end
+        return ok
+    end
     local sv = st:readSetting("game")
-    if type(sv) == "table" and type(sv.S) == "table" and sv.v == (g.version or 1) and sv.mode == mode and not sv.res then
+    if type(sv) == "table" and type(sv.S) == "table" and sv.v == (g.version or 1) and sv.mode == mode and not sv.res
+        and usable(sv.S) then
         S = sv.S
         hist, ui, res, thinking, counted = {}, {}, nil, false, false
         G.show()

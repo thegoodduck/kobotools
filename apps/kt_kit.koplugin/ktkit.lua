@@ -524,9 +524,33 @@ function K.game(o)
         end
         local saved = kst:readSetting("game")
         if type(saved) == "table" then
-            local ok, good = pcall(o.keep.set, saved)
+            -- a restore that fails partway (a damaged save) must not leave half of it in the game. Note the
+            -- game's state as set() can reach it (its upvalues, and those of the functions it calls, i.e. the
+            -- app's locals) and the fresh game it holds now; on failure put both back.
+            local set = o.keep.set
+            local ups, seen = {}, {}
+            local function collect(f, depth)
+                if seen[f] or depth > 4 then return end
+                seen[f] = true
+                for i = 1, 255 do
+                    local name, v = debug.getupvalue(f, i)
+                    if not name then break end
+                    ups[#ups + 1] = { f, i, v }
+                    if type(v) == "function" then collect(v, depth + 1) end
+                end
+            end
+            local okf, fresh = pcall(o.keep.get)
+            fresh = okf and type(fresh) == "table" and K.plain(fresh) or nil
+            pcall(collect, set, 1)
+            local ok, good = pcall(set, saved)
             if not ok then logger.warn("ktkit keep restore:", good) end
-            if not ok or good == false then kst:delSetting("game"); pcall(kst.flush, kst) else G.resumed = true end
+            if not ok or good == false then
+                -- tables the failed restore changed in place: write the fresh game back through set() ...
+                if fresh then pcall(set, fresh) end
+                -- ... then every local back to what it held (messages and counters too)
+                for _, u in ipairs(ups) do pcall(debug.setupvalue, u[1], u[2], u[3]) end
+                kst:delSetting("game"); pcall(kst.flush, kst)
+            else G.resumed = true end
         end
         G.persist = persist
     end
@@ -1028,11 +1052,85 @@ end
 -- Generic record list app.
 -- o = { app, title, fields = { {key=, label=, num=bool, default=function()|value, hint=} },
 --       text(rec) -> string, mandatory(rec) -> string|nil, sort(a,b), summary(recs) -> string|nil,
---       actions = { {text=, fn=function(rec, recs, save)} }, on_close, key = "records", per_page }
+--       actions = { {text=, fn=function(rec, recs, save)} }, on_close, key = "records", per_page,
+--       valid(rec) -> bool (optional: is a saved entry usable?) }
+-- A damaged file never stops the list opening: entries that aren't records are dropped, a value of the
+-- wrong type in a number field is read as a number (else 0), and an entry the app can't show
+-- (text/mandatory fail, o.valid(rec) -> false, or o.sort can't compare it) gets its missing fields'
+-- defaults, or is dropped when a field with no default is missing. A summary that fails is left out.
+local function list1(t) local c = {} for i = 1, #t do c[i] = t[i] end return c end
+local function cleanRecords(o, list)
+    if type(list) ~= "table" then return {}, list ~= nil end
+    local keys, out, changed = {}, {}, false
+    for k, v in pairs(list) do
+        if type(k) == "number" and type(v) == "table" then keys[#keys + 1] = k else changed = true end
+    end
+    table.sort(keys)
+    local function default(fd)
+        local okd, v = pcall(function() if type(fd.default) == "function" then return fd.default() end return fd.default end)
+        if not okd then v = nil end
+        if fd.num then return tonumber(v) or 0 end
+        if v == nil then return "" end
+        return v
+    end
+    local function shows(r)
+        return pcall(function()
+            local t = o.text(r)
+            if type(t) ~= "string" and type(t) ~= "number" then error("no text") end
+            if o.mandatory then o.mandatory(r) end
+            if o.valid and not o.valid(r) then error("rejected") end
+        end)
+    end
+    for _, k in ipairs(keys) do
+        local r = list[k]
+        for _, fd in ipairs(o.fields or {}) do
+            local v = r[fd.key]
+            if v ~= nil and fd.num and type(v) ~= "number" then r[fd.key] = tonumber(v) or 0; changed = true
+            elseif v ~= nil and not fd.num and type(v) ~= "string" then
+                r[fd.key] = type(v) == "number" and tostring(v) or default(fd); changed = true
+            end
+        end
+        if r.created ~= nil and type(r.created) ~= "number" then r.created = tonumber(r.created); changed = true end
+        local ok = shows(r)
+        if not ok then
+            -- fill in missing fields that have a default; one with none (e.g. a name) can't be guessed
+            changed = true
+            local has, guess = false, true
+            for _, fd in ipairs(o.fields or {}) do
+                if r[fd.key] ~= nil then has = true elseif fd.default == nil then guess = false end
+            end
+            if has and guess then
+                for _, fd in ipairs(o.fields or {}) do if r[fd.key] == nil then r[fd.key] = default(fd) end end
+                ok = shows(r)
+            end
+        end
+        if ok then out[#out + 1] = r end
+    end
+    if o.sort and #out > 1 and not pcall(table.sort, list1(out), o.sort) then
+        -- entries the order can't compare: drop the worst one until the rest sort
+        changed = true
+        repeat
+            local worst, wn = nil, 0
+            for i, r in ipairs(out) do
+                local n = 0
+                for j, x in ipairs(out) do
+                    if i ~= j and not (pcall(o.sort, r, x) and pcall(o.sort, x, r)) then n = n + 1 end
+                end
+                if n > wn then worst, wn = i, n end
+            end
+            if not worst then break end
+            table.remove(out, worst)
+        until pcall(table.sort, list1(out), o.sort)
+    end
+    return out, changed
+end
+K._cleanRecords = cleanRecords -- for tests
+
 function K.records(o)
     local st = K.settings(o.app)
     local key = o.key or "records"
-    local recs = st:readSetting(key) or {}
+    local recs, fixed = cleanRecords(o, st:readSetting(key))
+    if fixed then logger.warn("ktkit records: repaired a damaged " .. key .. " list") end
     local m
     local function save() st:saveSetting(key, recs); st:flush() end
     local build
@@ -1056,9 +1154,14 @@ function K.records(o)
         end)
     end
     build = function()
-        if o.sort then table.sort(recs, o.sort) end
+        if o.sort then -- sorted on a copy: a comparator that chokes on an entry leaves the list as it was
+            local c = list1(recs)
+            if pcall(table.sort, c, o.sort) then for i = 1, #c do recs[i] = c[i] end end
+        end
         local items = {{ text = "＋ Add " .. (o.noun or "entry"), bold = true, callback = function() edit(nil) end }}
-        local sum = o.summary and o.summary(recs)
+        local oks, sum = true, nil
+        if o.summary then oks, sum = pcall(o.summary, recs) end
+        if not oks then logger.warn("ktkit records summary:", sum); sum = nil end
         if sum then items[#items + 1] = { text = sum, dim = false, callback = function()
             if o.on_summary then o.on_summary(recs) else K.viewer(o.title, sum) end
         end } end
