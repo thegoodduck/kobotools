@@ -472,6 +472,7 @@ int main(int argc, char **argv)
         if (ui.st.have_time) strftime(today, sizeof today, "%Y-%m-%d", &ui.st.now);
         if (getenv("KT_TODAY")) snprintf(today, sizeof today, "%.15s", getenv("KT_TODAY"));
         ui_mark_new(&ui, today, was_opened);
+        ui_pick_tries(&ui, ui.st.have_time ? ui.st.now.tm_year * 366 + ui.st.now.tm_yday : 0);
     }
     if (ui.set.start == START_LAST) load_state(state, &ui);
     else if (ui.set.start == START_ALL) { ui_set_cat(&ui, 0); ui.mode = MODE_APPS; }
@@ -542,10 +543,15 @@ int main(int argc, char **argv)
         }
         // minute tick: refresh the status bar (and Home's clock card)
         if (now >= next_tick) {
+            int theme_was = ui_theme_now(&ui);
             read_status(&ui.st);
             ui_render(&ui, &c);
-            blit(&c, 0, 0, W, ui.status_h, 0);
-            if (ui.clock_y1 > ui.clock_y0) blit(&c, 0, ui.clock_y0, W, ui.clock_y1 - ui.clock_y0 + 2 * ui.status_h, 0); // + gauges
+            if (ui_theme_now(&ui) != theme_was) {
+                blit(&c, 0, 0, W, H, 1); // Auto theme: day <-> night, a full flashing refresh
+            } else {
+                blit(&c, 0, 0, W, ui.status_h, 0);
+                if (ui.clock_y1 > ui.clock_y0) blit(&c, 0, ui.clock_y0, W, ui.clock_y1 - ui.clock_y0 + 2 * ui.status_h, 0); // + gauges
+            }
             time_t t = time(NULL);
             next_tick = now + (60 - t % 60) * 1000LL + 150;
         }
@@ -612,7 +618,7 @@ int main(int argc, char **argv)
             ui_press(&ui, &c, h); // flash the target so the tap feels registered
             blit(&c, h->x, h->y, h->w, h->h, 0);
         }
-        int prev_mode = ui.mode, prev_theme = ui.set.theme;
+        int prev_mode = ui.mode, prev_theme = ui_theme_now(&ui);
         int r = ui_apply(&ui, h);
         if (ui.light_req) { set_light(ui.light_req - 1); ui.light_req = 0; }
         if (ui.dirty_settings) { save_settings(&ui); ui.dirty_settings = 0; }
@@ -624,7 +630,7 @@ int main(int argc, char **argv)
             blit(&c, h->x, h->y, h->w, h->h, 0); // un-press the key
         } else if (r == UI_REDRAW) {
             ui_render(&ui, &c);
-            int flash = ++redraws % FLASH_EVERY == 0 || ui.set.theme != prev_theme || (ui.mode != prev_mode && ui.set.theme == THEME_NIGHT);
+            int flash = ++redraws % FLASH_EVERY == 0 || ui_theme_now(&ui) != prev_theme || (ui.mode != prev_mode && ui_theme_now(&ui) == THEME_NIGHT);
             blit(&c, 0, 0, W, H, flash);
             save_state(state, &ui);
         } else if (r == UI_EXIT) {

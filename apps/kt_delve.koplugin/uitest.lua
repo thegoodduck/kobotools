@@ -17,3 +17,7 @@ end
 ui.check(turns > 5, "played turns")
 ui.press("Deck")
 ui.press("Rules")
+ui.press("Daily")
+ui.press("Daily run")
+ui.tapBoard(0.25, 0.4)
+ui.check(has("End turn"), "daily run started")

@@ -35,7 +35,7 @@ O.TECH = {
 
 local function rnd(s, n) -- deterministic: the seed is in the state, so a saved game goes on the same way
     s.seed = (s.seed * 1103515245 + 12345) % 2147483648
-    return s.seed % n + 1
+    return math.floor(s.seed / 65536) % n + 1 -- high bits: the low bits of this generator repeat quickly
 end
 O.rnd = rnd
 

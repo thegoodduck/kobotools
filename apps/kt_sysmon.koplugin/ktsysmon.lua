@@ -80,6 +80,26 @@ function M.parseDf(text)
     return r
 end
 
+-- `du -sk a b c` output -> { {kb=, path=, name=} }, biggest first
+function M.parseDu(text)
+    local r = {}
+    for line in (text or ""):gmatch("[^\n]+") do
+        local kb, path = line:match("^(%d+)%s+(.+)$")
+        if kb then
+            path = path:gsub("/+$", "")
+            r[#r + 1] = { kb = tonumber(kb), path = path, name = path:match("([^/]+)$") or path }
+        end
+    end
+    table.sort(r, function(a, b) if a.kb ~= b.kb then return a.kb > b.kb end return a.path < b.path end)
+    return r
+end
+
+-- the shell command that measures the folders under root (top level, hidden ones too)
+function M.duCommand(root)
+    local q = "'" .. tostring(root):gsub("'", "'\\''") .. "'"
+    return "cd " .. q .. " 2>/dev/null && du -sk -- * .[!.]* 2>/dev/null"
+end
+
 -- /proc/<pid>/stat -> name, ticks (utime + stime), rss pages; the name may hold spaces and parentheses
 function M.parsePidStat(text)
     if not text then return nil end

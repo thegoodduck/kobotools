@@ -293,27 +293,108 @@ return function(on_close)
         K.drawTextL(bb, "dark part: KOReader starting and loading the apps", 18, x + 30, y + h - 34, K.DARK)
     end
 
+    -- Storage: folder sizes, measured when the page is opened (du can take a few seconds)
+    local du_top, du_apps, du_when = nil, nil, nil
+    local measureSoon
+    local function measure()
+        local function run(root)
+            local p = io.popen(M.duCommand(root))
+            if not p then return {} end
+            local t = p:read("*a"); p:close()
+            local list = M.parseDu(t)
+            for _, e in ipairs(list) do e.path = root .. "/" .. e.path end
+            return list
+        end
+        local root = os.getenv("KT_ONBOARD") or "/mnt/onboard" -- KT_ONBOARD: another folder, for tests
+        du_top = run(root)
+        du_apps = run(root .. "/.kobotools")
+        du_when = os.time()
+    end
+    local function paintStorage(bb, x, y, w, h)
+        local gap = 14
+        local hh = 150
+        card(bb, x, y, w, hh, "STORAGE", C.orange)
+        local Y = y + 46
+        for _, d in ipairs(disks) do
+            if (d.mount == "/mnt/onboard" or d.mount == "/") and Y + 40 <= y + hh then
+                local f = d.size > 0 and d.used / d.size or 0
+                K.drawTextL(bb, d.mount == "/" and "System" or "Books and apps", 22, x + 26, Y, K.BLACK, true)
+                bar(bb, x + 260, Y + 4, math.floor(w * 0.42), 20, f, f < 0.8 and C.green or f < 0.95 and C.orange or C.red)
+                K.drawTextL(bb, M.fmtBytes(d.avail * 1024) .. " free of " .. M.fmtBytes(d.size * 1024), 20, x + 280 + math.floor(w * 0.42), Y + 2, K.DARK)
+                Y = Y + 46
+            end
+        end
+        local function list(title, items, y0, y1, color)
+            card(bb, x, y0, w, y1 - y0, title, color)
+            if not items then
+                K.drawText(bb, "Measuring…", 26, x, y0, w, y1 - y0, K.GRAY)
+                return
+            end
+            if #items == 0 then
+                K.drawText(bb, "Nothing here.", 24, x, y0, w, y1 - y0, K.GRAY)
+                return
+            end
+            local mx = items[1].kb
+            local rh = 44
+            local n = math.min(#items, math.floor((y1 - y0 - 56) / rh))
+            local lw = math.floor(w * 0.34)
+            for i = 1, n do
+                local e = items[i]
+                local ry = y0 + 48 + (i - 1) * rh
+                K.drawTextL(bb, e.name, 22, x + 26, ry + 6, K.BLACK, true)
+                local bw = math.floor((w - lw - 190) * (mx > 0 and e.kb / mx or 0))
+                if bw > 0 then K.fill(bb, x + lw, ry + 8, bw, rh - 18, K.lighten(color, 0.5)) end
+                K.drawTextL(bb, M.fmtBytes(e.kb * 1024), 22, x + lw + bw + 10, ry + 6, K.DARK)
+            end
+        end
+        local mid = y + hh + gap + math.floor((h - hh - 2 * gap) * 0.58)
+        list("BIGGEST FOLDERS ON THE KOBO", du_top, y + hh + gap, mid, C.orange)
+        list("KOBOTOOLS APP DATA (caches, saves, downloads)", du_apps, mid + gap, y + h - 40, C.teal)
+        K.drawTextL(bb, du_when and ("measured " .. os.date("%H:%M", du_when) .. " · tap Storage again to measure again · Disk Usage app to dig deeper") or "", 18, x + 10, y + h - 30, K.DARK)
+    end
+
     local function statusText()
         if paused then return "Paused" end
         return "Live · every " .. interval .. " s · " .. os.date("%H:%M:%S")
     end
+
+    local measuring = false
+    measureSoon = function()
+        if measuring then return end
+        measuring = true
+        G.set("Measuring folders…")
+        UIManager:nextTick(function()
+            local ok, err = pcall(measure)
+            if not ok then require("logger").err("sysmon du:", err); du_top, du_apps = {}, {} end
+            measuring = false
+            if alive then G.set(statusText()); G.redraw(false) end
+        end)
+    end
+
 
     local function rowsSpec()
         return { {
             { text = "Overview", callback = function() page = "overview"; st:saveSetting("page", page); G.redraw(true) end },
             { text = "Processes", callback = function() page = "procs"; st:saveSetting("page", page); G.redraw(true) end },
             { text = "Launches", callback = function() page = "launch"; st:saveSetting("page", page); G.redraw(true) end },
+            { text = "Storage", callback = function()
+                page = "storage"; st:saveSetting("page", page)
+                du_top, du_apps = nil, nil
+                G.redraw(true)
+                measureSoon()
+            end },
+        }, {
             { text = "Pause", callback = function()
                 paused = not paused
-                K.setBtn(G.buttons[1][4], paused and "Resume" or "Pause")
+                K.setBtn(G.buttons[2][1], paused and "Resume" or "Pause")
                 G.set(statusText()); G.redraw(false)
             end },
-            { text = interval .. " s", callback = function()
+            { text = "Every " .. interval .. " s", callback = function()
                 local k = 1
                 for i, v in ipairs(INTERVALS) do if v == interval then k = i end end
                 interval = INTERVALS[k % #INTERVALS + 1]
                 st:saveSetting("interval", interval)
-                K.setBtn(G.buttons[1][5], interval .. " s")
+                K.setBtn(G.buttons[2][2], "Every " .. interval .. " s")
                 G.set(statusText()); G.redraw(false)
             end },
         } }
@@ -324,21 +405,24 @@ return function(on_close)
             K.fill(bb, x, y, w, h, K.WHITE)
             if page == "procs" then paintProcs(bb, x, y, w, h)
             elseif page == "launch" then paintLaunches(bb, x, y, w, h)
+            elseif page == "storage" then paintStorage(bb, x, y, w, h)
             else paintOverview(bb, x, y, w, h) end
         end,
         on_close = on_close,
         on_exit = function() alive = false; saveBattery(); pcall(st.flush, st) end,
         rows = rowsSpec(),
         on_swipe = function(dir)
-            local order = { "overview", "procs", "launch" }
+            local order = { "overview", "procs", "launch", "storage" }
             local k = 1
             for i, p in ipairs(order) do if p == page then k = i end end
             if dir == "west" then k = k % #order + 1 elseif dir == "east" then k = (k - 2) % #order + 1 else return end
             page = order[k]; st:saveSetting("page", page); G.redraw(true)
+            if page == "storage" and not du_top then measureSoon() end
         end }
     sample()
     G.set(statusText())
     G.show()
+    if page == "storage" then measureSoon() end
     local function tick()
         if not alive then return end
         if not paused then

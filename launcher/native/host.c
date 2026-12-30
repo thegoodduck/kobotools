@@ -81,6 +81,7 @@ int main(int argc, char **argv)
             }
         }
     }
+    ui_pick_tries(&ui, ui.st.now.tm_year * 366 + ui.st.now.tm_yday);
     if (getenv("KT_MODE")) {
         const char *m = getenv("KT_MODE");
         if (getenv("KT_CAT")) { int i = ui_find_cat(&ui, getenv("KT_CAT")); if (i >= 0) ui_set_cat(&ui, i); }

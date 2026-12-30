@@ -147,6 +147,23 @@ return function(on_close)
         K.drawText(bb, "New colony", 44, x + 200, y + 600, w - 400, 60, C.navy, true)
         K.drawText(bb, "Land again on sol 1.", 24, x + 200, y + 668, w - 400, 40, K.DARK)
         hit(x, y, x + 200, y + 580, w - 400, 150, function() newColony(); G.set("A new landing. Keep everyone breathing."); G.redraw(true) end)
+        -- colonists sol by sol, with the thriving line
+        local hist = s.hist or {}
+        if #hist > 1 and h > 1000 then
+            local cx, cy, cw, ch = x + 60, y + 790, w - 120, math.min(260, h - 830)
+            K.drawTextL(bb, "Colonists, sol by sol", 22, cx, cy - 34, K.DARK, true)
+            K.border(bb, cx, cy, cw, ch, 1, K.LIGHT)
+            local mx = O.GOAL + 3
+            for _, v in ipairs(hist) do if v + 1 > mx then mx = v + 1 end end
+            local bw = cw / O.SOLS
+            for i, v in ipairs(hist) do
+                local bh = math.floor((ch - 4) * v / mx)
+                if bh > 0 then K.fill(bb, math.floor(cx + (i - 1) * bw) + 1, cy + ch - 2 - bh, math.max(2, math.floor(bw) - 2), bh, v >= O.GOAL and C.green or C.navy) end
+            end
+            local gy = cy + ch - 2 - math.floor((ch - 4) * O.GOAL / mx)
+            K.fill(bb, cx, gy, cw, 2, C.orange)
+            K.drawTextL(bb, O.GOAL .. " to thrive", 18, cx + cw - 130, gy + 6, C.orange, true)
+        end
     end
 
     local function paint(bb, x, y, w, h)

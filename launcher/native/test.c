@@ -1,3 +1,4 @@
+#define _GNU_SOURCE // strcasestr
 // Unit tests for the launcher UI (no screen needed). Build and run:
 //   launcher/native/test.sh   (gcc with AddressSanitizer + UBSan, renders every screen)
 #include "ui.h"
@@ -43,7 +44,7 @@ int main(int argc, char **argv)
     Settings s, t;
     ui_defaults(&s);
     s.theme = THEME_NIGHT; s.layout = LAYOUT_LIST; s.start = START_LAST; s.clock24 = 0; s.descs = 0; s.idle_min = 30;
-    s.home = HOME_GAUGES | HOME_RECENT | HOME_NEW; s.sort = SORT_USED;
+    s.home = HOME_GAUGES | HOME_RECENT | HOME_NEW; s.sort = SORT_USED; s.night_auto = 1; s.try_today = 0;
     char buf[512];
     ui_settings_format(&s, buf, sizeof buf);
     ui_defaults(&t);
@@ -53,6 +54,15 @@ int main(int argc, char **argv)
     ui_settings_parse(&t, "theme=Bogus\nidle=7\nlayout=grid\nnonsense\n=\n");
     CHECK(t.theme == THEME_CLAUDE && t.idle_min == 10 && t.layout == LAYOUT_GRID, "bad settings are ignored");
     CHECK(t.home == HOME_ALL, "Home shows every section by default");
+    { // every section on, saved and read back: the longest home= line
+        Settings all, rd;
+        ui_defaults(&all);
+        char tx[512];
+        ui_settings_format(&all, tx, sizeof tx);
+        ui_defaults(&rd); rd.home = 0;
+        ui_settings_parse(&rd, tx);
+        CHECK(rd.home == HOME_ALL, "all Home sections survive a save and load (%d)", rd.home);
+    }
     ui_defaults(&t);
     ui_settings_parse(&t, "home=none\n");
     CHECK(t.home == 0, "home=none hides every section");
@@ -84,9 +94,60 @@ int main(int argc, char **argv)
     CHECK(ui_longpress(&ui, &lh) == UI_REDRAW && ui.apps[lh.arg].fav && ui.dirty_favs, "long press pins");
     CHECK(strstr(ui.toast, "Pinned") != NULL, "pin toast: %s", ui.toast);
     CHECK(ui_longpress(&ui, &lh) == UI_REDRAW && !ui.apps[lh.arg].fav, "second long press unpins");
+    // pins keep their order: favorites.txt order, new pins last
+    {
+        static char order[3][48] = { "sudoku", "chess", "calc" };
+        ui_set_favs(&ui, order, 3);
+        Hit wh = { 0, 0, 1, 1, HIT_APP, ui_find_app(&ui, "weather") };
+        ui_longpress(&ui, &wh);
+        char po[8][48];
+        int np = ui_fav_names(&ui, po, 8);
+        CHECK(np == 4 && !strcmp(po[0], "sudoku") && !strcmp(po[1], "chess") && !strcmp(po[2], "calc") && !strcmp(po[3], "weather"),
+              "pin order kept, new pin last (%s %s %s %s)", po[0], po[1], po[2], po[3]);
+        ui_set_cat(&ui, ui_find_cat(&ui, "Favorites"));
+        CHECK(ui.nview == 4 && ui.view[0] == ui_find_app(&ui, "sudoku") && ui.view[3] == ui_find_app(&ui, "weather"), "Favorites view in pin order");
+        Hit ch = { 0, 0, 1, 1, HIT_APP, ui_find_app(&ui, "chess") };
+        ui_longpress(&ui, &ch); ui_longpress(&ui, &ch); // unpin, pin again: now last
+        np = ui_fav_names(&ui, po, 8);
+        CHECK(np == 4 && !strcmp(po[3], "chess"), "re-pinned goes last (%s)", po[3]);
+        ui_set_favs(&ui, favs, 2);
+    }
     Hit notapp = { 0, 0, 1, 1, HIT_EXIT, 0 };
     CHECK(ui_longpress(&ui, &notapp) == UI_IGNORED, "long press on a button is ignored");
     CHECK(ui_longpress(&ui, NULL) == UI_IGNORED, "long press on nothing is ignored");
+
+    // search: typos and several words
+    {
+        const char *typo[][2] = { { "sudoko", "sudoku" }, { "chsss", NULL }, { "wether", "weather" }, { "minesweper", "minesweeper" },
+                                  { "battelship", "battleship" }, { "solitiare", NULL } };
+        for (int t = 0; t < 6; t++) {
+            snprintf(ui.query, sizeof ui.query, "%s", typo[t][0]);
+            ui_search(&ui);
+            if (typo[t][1]) {
+                int at = -1, want = ui_find_app(&ui, typo[t][1]);
+                for (int i = 0; i < ui.nview && i < 5; i++) if (ui.view[i] == want) at = i;
+                CHECK(want < 0 || at >= 0, "typo '%s' finds %s in the top 5", typo[t][0], typo[t][1]);
+            }
+        }
+        snprintf(ui.query, sizeof ui.query, "%s", "zzqx");
+        ui_search(&ui);
+        CHECK(ui.nview == 0, "nonsense finds nothing (%d)", ui.nview);
+        snprintf(ui.query, sizeof ui.query, "%s", "sudoku");
+        ui_search(&ui);
+        int exact = ui.nview ? ui.view[0] : -1;
+        CHECK(exact >= 0 && !strcasecmp(ui.apps[exact].label, "Sudoku"), "exact name comes first");
+        snprintf(ui.query, sizeof ui.query, "%s", "card patience");
+        ui_search(&ui);
+        int both = 1;
+        for (int i = 0; i < ui.nview; i++) {
+            const App *ap = &ui.apps[ui.view[i]];
+            int c1 = strcasestr(ap->label, "card") || strcasestr(ap->desc, "card") || strcasestr(ap->name, "card") || strcasestr(ap->cat, "card");
+            int c2 = strcasestr(ap->label, "patience") || strcasestr(ap->desc, "patience") || strcasestr(ap->name, "patience") || strcasestr(ap->cat, "patience");
+            both &= c1 && c2;
+        }
+        CHECK(ui.nview > 0 && both, "two words: every result has both (%d results)", ui.nview);
+        ui.query[0] = 0;
+    }
 
     // search ranking
     snprintf(ui.query, sizeof ui.query, "chess");
@@ -116,8 +177,8 @@ int main(int argc, char **argv)
     CHECK(ui.nview > 0, "sudo matches (%d)", ui.nview);
     const Hit *bk = find_hit(&ui, HIT_KEY, KEY_BKSP);
     CHECK(bk && ui_apply(&ui, bk) == UI_KEY && !strcmp(ui.query, "sud"), "backspace");
-    const Hit *sp = find_hit(&ui, HIT_KEY, KEY_SPACE);
     ui_render(&ui, &c);
+    const Hit *sp = find_hit(&ui, HIT_KEY, KEY_SPACE); // look hits up after the render that made them
     CHECK(sp && ui_apply(&ui, sp) == UI_KEY, "space");
     ui_render(&ui, &c);
     sp = find_hit(&ui, HIT_KEY, KEY_SPACE);
@@ -141,7 +202,7 @@ int main(int argc, char **argv)
     ui_render(&ui, &c);
     int nopt = 0;
     for (int i = 0; i < ui.nhits; i++) if (ui.hits[i].kind == HIT_OPT) nopt++;
-    CHECK(nopt == 5 + 3 + 2 + 3 + 2 + 2 + 4 + 6, "settings buttons: %d", nopt);
+    CHECK(nopt == 6 + 3 + 2 + 3 + 2 + 2 + 4 + 7, "settings buttons: %d", nopt);
     const Hit *night = find_hit(&ui, HIT_OPT, 0 * 16 + THEME_NIGHT);
     CHECK(night && ui_apply(&ui, night) == UI_REDRAW && ui.set.theme == THEME_NIGHT && ui.dirty_settings, "theme -> Night");
     CHECK(night && ui_apply(&ui, night) == UI_IGNORED, "same theme again is ignored");
@@ -154,6 +215,31 @@ int main(int argc, char **argv)
     hg = find_hit(&ui, HIT_OPT, 7 * 16 + 0);
     CHECK(hg && ui_apply(&ui, hg) == UI_REDRAW && (ui.set.home & HOME_GAUGES), "Home gauges back on");
     ui.set.theme = THEME_CLAUDE;
+
+    // Auto theme: Night from 8 PM to 7 AM, the chosen theme otherwise
+    {
+        const Hit *au = find_hit(&ui, HIT_OPT, 0 * 16 + NTHEMES);
+        CHECK(au && ui_apply(&ui, au) == UI_REDRAW && ui.set.night_auto && ui.set.theme != THEME_NIGHT, "theme -> Auto");
+        struct tm keep = ui.st.now;
+        int have = ui.st.have_time;
+        ui.st.have_time = 1;
+        ui.st.now.tm_hour = 21;
+        CHECK(ui_theme_now(&ui) == THEME_NIGHT, "Auto at 9 PM: Night");
+        ui.st.now.tm_hour = 6;
+        CHECK(ui_theme_now(&ui) == THEME_NIGHT, "Auto at 6 AM: Night");
+        ui.st.now.tm_hour = 7;
+        CHECK(ui_theme_now(&ui) == ui.set.theme, "Auto at 7 AM: day theme");
+        ui.st.have_time = 0;
+        CHECK(ui_theme_now(&ui) == ui.set.theme, "Auto without a clock: day theme");
+        ui.st.now.tm_hour = 22; ui.st.have_time = 1;
+        ui_render(&ui, &c);
+        ui_render(&ui, &c);
+        const Hit *oc = find_hit(&ui, HIT_OPT, 0 * 16 + THEME_OCEAN);
+        CHECK(oc && ui_apply(&ui, oc) == UI_REDRAW && !ui.set.night_auto && ui_theme_now(&ui) == THEME_OCEAN, "a theme turns Auto off");
+        ui.st.now = keep; ui.st.have_time = have;
+        ui.set.theme = THEME_CLAUDE;
+        ui_render(&ui, &c);
+    }
 
     // usage counts and "Most used first"
     ui_set_uses(&ui, "sudoku 7\nchess 3\nnope 9\nweather 0\n  chess 4\ngarbage\n");
@@ -184,6 +270,49 @@ int main(int argc, char **argv)
     ui_set_mode(&ui, MODE_SETTINGS);
     ui_render(&ui, &c);
 
+    // "Try something new": never-opened apps, the same set all day, another set the next day
+    {
+        ui_set_mode(&ui, MODE_HOME);
+        ui_pick_tries(&ui, 1000);
+        int a1[5], n1 = ui.ntries;
+        memcpy(a1, ui.tries, sizeof a1);
+        CHECK(n1 == 5, "five picks (%d)", n1);
+        int dup = 0, bad = 0;
+        for (int i = 0; i < n1; i++) {
+            const App *ap = &ui.apps[a1[i]];
+            bad += ap->uses || ap->fav || ap->saved;
+            for (int k = 0; k < ui.nrecent; k++) bad += ui.recent[k] == a1[i];
+            for (int j = 0; j < i; j++) dup += a1[i] == a1[j];
+        }
+        CHECK(!dup && !bad, "picks are distinct and never opened");
+        ui_pick_tries(&ui, 1000);
+        CHECK(!memcmp(a1, ui.tries, sizeof a1), "same day, same picks");
+        ui_pick_tries(&ui, 1001);
+        CHECK(memcmp(a1, ui.tries, sizeof a1) != 0, "next day, other picks");
+        ui.set.try_today = 1; ui.set.home = HOME_ALL;
+        ui_render(&ui, &c);
+        int shown = 0;
+        for (int i = 0; i < ui.nhits; i++) for (int k = 0; k < ui.ntries; k++) shown += ui.hits[i].kind == HIT_APP && ui.hits[i].arg == ui.tries[k];
+        CHECK(shown >= 1 || ui.nrecent > 0, "Home shows today's picks when there is room (%d)", shown);
+        ui.set.home = 0;
+        ui_render(&ui, &c);
+        shown = 0;
+        for (int i = 0; i < ui.nhits; i++) for (int k = 0; k < ui.ntries; k++) shown += ui.hits[i].kind == HIT_APP && ui.hits[i].arg == ui.tries[k];
+        CHECK(shown == ui.ntries, "with other sections hidden, all picks show (%d)", shown);
+        ui.set.try_today = 0;
+        ui_render(&ui, &c);
+        shown = 0;
+        for (int i = 0; i < ui.nhits; i++) for (int k = 0; k < ui.ntries; k++) shown += ui.hits[i].kind == HIT_APP && ui.hits[i].arg == ui.tries[k];
+        CHECK(shown == 0, "Try turned off");
+        ui.set.try_today = 1; ui.set.home = HOME_ALL;
+        ui_set_mode(&ui, MODE_SETTINGS);
+        ui_render(&ui, &c);
+        const Hit *tb = find_hit(&ui, HIT_OPT, 7 * 16 + NHOMESECS);
+        CHECK(tb && ui_apply(&ui, tb) == UI_REDRAW && !ui.set.try_today, "Settings: Try button turns it off");
+        ui.set.try_today = 1;
+        ui_render(&ui, &c);
+    }
+
     // Home sections follow the setting; low battery banner never breaks the layout
     ui_set_mode(&ui, MODE_HOME);
     for (int m = 0; m <= HOME_ALL; m++) {
@@ -210,6 +339,13 @@ int main(int argc, char **argv)
     if (up) { CHECK(ui_apply(&ui, up) == UI_REDRAW && ui.st.light == 15 && ui.light_req == 16, "light up one step (%d)", ui.st.light); }
     for (int i = 0; dn && i < 20; i++) ui_apply(&ui, dn);
     CHECK(ui.st.light == 0, "light down to off (%d)", ui.st.light);
+    ui_render(&ui, &c);
+    const Hit *l75 = find_hit(&ui, HIT_LIGHTSET, 75), *l0 = find_hit(&ui, HIT_LIGHTSET, 0);
+    CHECK(l75 && l0 && find_hit(&ui, HIT_LIGHTSET, 100), "light bar: tap zones");
+    if (l75) { CHECK(ui_apply(&ui, l75) == UI_REDRAW && ui.st.light == 75 && ui.light_req == 76, "tap 3/4 along: 75%% (%d)", ui.st.light); }
+    if (l0) { CHECK(ui_apply(&ui, l0) == UI_REDRAW && ui.st.light == 0, "tap the left end: off"); }
+    if (l0) { CHECK(ui_apply(&ui, l0) == UI_IGNORED, "already off"); }
+    ui.light_req = 0;
     CHECK(dn && ui_apply(&ui, dn) == UI_IGNORED, "no lower than off");
     CHECK(find_hit(&ui, HIT_MONITOR, -999) != NULL, "gauges are tappable");
     CHECK(find_hit(&ui, HIT_APP, ui_find_app(&ui, "chess")) != NULL, "pinned chess is on Home");
@@ -270,6 +406,91 @@ int main(int argc, char **argv)
                 }
         free(cz.px);
     }
+    // fuzz the file readers: home.conf and usage.txt full of junk must never crash or leave
+    // settings out of range (a half-written file after a power cut, a hand edit gone wrong)
+    {
+        unsigned r = 88172645u;
+        static char junk[4096];
+        int bad = 0;
+        static const char *frags[] = { "theme=", "layout=", "home=", "sort=", "idle=", "start=", "clock24=", "night_auto=",
+                                       "try=", "descs=", "Night", "grid", "list", "used", "none", "recent,new", "99999999999", "-5",
+                                       "\n", "=", " ", "\t", "gauges", ",,,", "chess 12\n", "sudoku -3\n", "x 9999999999\n" };
+        for (int t = 0; t < 3000; t++) {
+            int n = 0;
+            while (n < (int)sizeof junk - 64) {
+                r ^= r << 13; r ^= r >> 17; r ^= r << 5;
+                if (r % 3 == 0) { junk[n++] = (char)(1 + r % 255); continue; } // any byte but 0
+                const char *f = frags[(r >> 4) % (sizeof frags / sizeof frags[0])];
+                size_t l = strlen(f);
+                memcpy(junk + n, f, l); n += (int)l;
+                if ((r >> 12) % 40 == 0) break;
+            }
+            junk[n] = 0;
+            Settings sj;
+            ui_defaults(&sj);
+            ui_settings_parse(&sj, junk);
+            bad += sj.theme < 0 || sj.theme >= NTHEMES || sj.layout < 0 || sj.layout >= NLAYOUTS || sj.start < 0 || sj.start >= NSTARTS ||
+                   sj.sort < 0 || sj.sort >= NSORTS || sj.home < 0 || sj.home > HOME_ALL ||
+                   (sj.idle_min != 5 && sj.idle_min != 10 && sj.idle_min != 30 && sj.idle_min != 60);
+            char out[512];
+            ui_settings_format(&sj, out, sizeof out);
+            Settings back;
+            ui_defaults(&back);
+            ui_settings_parse(&back, out);
+            bad += memcmp(&sj, &back, sizeof sj) != 0;
+            ui_set_uses(&ui, junk);
+            for (int i = 0; i < ui.napps; i++) bad += ui.apps[i].uses < 0;
+        }
+        CHECK(!bad, "junk settings and usage files: %d problems", bad);
+        ui_set_uses(&ui, "");
+        checks += 3000;
+    }
+
+    // fuzz: long random sessions of taps, long presses and swipes at random points, on both screen
+    // sizes, every theme and layout; after each step the state must be sane and the next render clean
+    // (AddressSanitizer catches any overrun). KT_FUZZ=n sets the number of steps (default 4,000;
+    // KT_FUZZ=40000 for a long run, about 4 minutes).
+    {
+        int steps = getenv("KT_FUZZ") ? atoi(getenv("KT_FUZZ")) : 4000;
+        unsigned r = 2463534242u;
+        int launches = 0, exits = 0, insane = 0, kinds[HIT_LIGHTSET + 1] = { 0 };
+        for (int z = 0; z < 2; z++) {
+            Canvas cz = { sizes[z][0], sizes[z][1], malloc((size_t)sizes[z][0] * sizes[z][1] * CANVAS_BPP) };
+            ui_set_mode(&ui, MODE_HOME);
+            for (int i = 0; i < steps / 2; i++) {
+                r ^= r << 13; r ^= r >> 17; r ^= r << 5;
+                if (i % 997 == 0) { // now and then: other settings, battery, clock, light
+                    ui.set.theme = r % NTHEMES; ui.set.layout = (r >> 4) % NLAYOUTS; ui.set.night_auto = (r >> 8) & 1;
+                    ui.set.home = (r >> 9) & HOME_ALL; ui.set.sort = (r >> 15) & 1; ui.set.try_today = (r >> 16) & 1;
+                    ui.st.batt = (int)((r >> 17) % 101); ui.st.charging = (r >> 24) & 1;
+                    ui.st.now.tm_hour = (int)((r >> 3) % 24); ui.st.light = (r >> 20) & 1 ? (int)((r >> 11) % 101) : -1;
+                    ui_pick_tries(&ui, (int)(r % 5000));
+                }
+                ui_render(&ui, &cz);
+                int x = (int)(r % (unsigned)cz.w), y = (int)((r >> 11) % (unsigned)cz.h);
+                const Hit *h = ui_hit(&ui, x, y);
+                if (h && h->kind <= HIT_LIGHTSET) kinds[h->kind]++;
+                int what = (r >> 27) & 7;
+                int res = what == 0 ? ui_longpress(&ui, h) : ui_apply(&ui, h);
+                if (res == UI_LAUNCH) { launches++; if (ui_launch_index(&ui, h) < 0) insane++; ui_set_mode(&ui, MODE_HOME); }
+                if (res == UI_EXIT) { exits++; ui_set_mode(&ui, MODE_HOME); }
+                ui.dirty_settings = ui.dirty_favs = ui.light_req = 0;
+                if (what == 1) { ui_apply(&ui, &(Hit){ 0, 0, 0, 0, HIT_NEXT, 0 }); }
+                if (what == 2) { ui_apply(&ui, &(Hit){ 0, 0, 0, 0, HIT_PREV, 0 }); }
+                if (ui.mode < MODE_HOME || ui.mode > MODE_SETTINGS || ui.cat < 0 || ui.cat >= ui.ncats || ui.page < 0 ||
+                    (ui.mode == MODE_APPS && ui.page >= ui_pages(&ui) && ui.nview > 0) || ui.nhits > MAX_HITS ||
+                    ui.nview < 0 || ui.nview > ui.napps || strlen(ui.query) >= sizeof ui.query) insane++;
+            }
+            free(cz.px);
+        }
+        int reached = 0;
+        for (int k = 1; k <= HIT_LIGHTSET; k++) reached += kinds[k] > 0;
+        CHECK(!insane, "fuzz: state stays sane (%d bad states)", insane);
+        CHECK(launches > 0 && exits > 0, "fuzz reached launches (%d) and the power button (%d)", launches, exits);
+        CHECK(reached >= 14, "fuzz touched %d kinds of buttons", reached);
+        checks += steps;
+    }
+
     free(c.px);
     printf("%d checks, %d failed\n", checks, fails);
     return fails != 0;

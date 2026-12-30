@@ -31,7 +31,8 @@ a KOReader plugin that you start from NickelMenu.
 
 YouTube is one of about 800 apps in **Claude Apps**, a native launcher (`launcher/`, C + FBInk)
 for the Kobo. The apps include games, tools, network clients and creative apps, and each one is
-a KOReader plugin in `apps/`. To build your own app, see `AGENTS.md`.
+a KOReader plugin in `apps/`. The launcher's screens, settings and files are described in
+`docs/launcher.md`; what changed recently is in `CHANGELOG.md`. To build your own app, see `AGENTS.md`.
 
 ## Install
 

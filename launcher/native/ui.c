@@ -537,6 +537,8 @@ static int is_pseudo(const char *cat)
 
 static const UI *sort_ui;
 static int cmp_used(const void *a, const void *b);
+static int cmp_fav(const void *a, const void *b);
+static const UI *fav_ui;
 static int cmp_label(const void *a, const void *b)
 {
     return strcasecmp(sort_ui->apps[*(const int *)a].label, sort_ui->apps[*(const int *)b].label);
@@ -559,6 +561,7 @@ void ui_defaults(Settings *s)
     s->descs = 1;
     s->idle_min = 10;
     s->home = HOME_ALL;
+    s->try_today = 1;
 }
 
 static const char *home_keys[NHOMESECS] = { "gauges", "light", "pinned", "continue", "recent", "new" };
@@ -568,8 +571,8 @@ static const int idle_choices[] = { 5, 10, 30, 60 };
 void ui_settings_parse(Settings *s, const char *t)
 {
     while (t && *t) {
-        char k[32], v[32];
-        if (sscanf(t, " %31[a-z0-9_] = %31[^\n]", k, v) == 2) {
+        char k[32], v[128]; // v: "home=" with every section is 39 characters
+        if (sscanf(t, " %31[a-z0-9_] = %127[^\n]", k, v) == 2) {
             int n = atoi(v);
             if (!strcmp(k, "theme")) for (int i = 0; i < NTHEMES; i++) { if (!strcasecmp(v, themes[i].name)) s->theme = i; }
             if (!strcmp(k, "layout")) for (int i = 0; i < NLAYOUTS; i++) { if (!strcasecmp(v, ui_layout_name(i))) s->layout = i; }
@@ -578,6 +581,8 @@ void ui_settings_parse(Settings *s, const char *t)
             if (!strcmp(k, "descs")) s->descs = n != 0;
             if (!strcmp(k, "idle")) for (int i = 0; i < 4; i++) { if (n == idle_choices[i]) s->idle_min = n; }
             if (!strcmp(k, "sort")) s->sort = !strcasecmp(v, "used") ? SORT_USED : SORT_AZ;
+            if (!strcmp(k, "night_auto")) s->night_auto = n != 0;
+            if (!strcmp(k, "try")) s->try_today = n != 0;
             if (!strcmp(k, "home")) { // comma-separated section names, or "none"
                 int m = 0;
                 for (int i = 0; i < NHOMESECS; i++) {
@@ -600,9 +605,9 @@ int ui_settings_format(const Settings *s, char *out, int n)
     char hs[64] = "";
     for (int i = 0; i < NHOMESECS; i++)
         if (s->home & (1 << i)) { if (hs[0]) strcat(hs, ","); strcat(hs, home_keys[i]); }
-    return snprintf(out, n, "theme=%s\nlayout=%s\nstart=%s\nclock24=%d\ndescs=%d\nidle=%d\nhome=%s\nsort=%s\n", ui_theme_name(s->theme),
+    return snprintf(out, n, "theme=%s\nlayout=%s\nstart=%s\nclock24=%d\ndescs=%d\nidle=%d\nhome=%s\nsort=%s\nnight_auto=%d\ntry=%d\n", ui_theme_name(s->theme),
                     ui_layout_name(s->layout), st[start], s->clock24, s->descs, s->idle_min, hs[0] ? hs : "none",
-                    s->sort == SORT_USED ? "used" : "az");
+                    s->sort == SORT_USED ? "used" : "az", s->night_auto, s->try_today);
 }
 
 int ui_load(UI *ui, const char *apps_txt, int (*keep)(const char *name))
@@ -709,9 +714,12 @@ void ui_set_cat(UI *ui, int cat)
         if (want_new ? a->isnew : want_fav ? a->fav : (cat == 0 || !strcmp(a->cat, cn))) ui->view[ui->nview++] = i;
     }
     sort_ui = ui;
-    if (ui->set.sort == SORT_USED && !want_new && !want_fav) // most opened first, then A-Z
+    if (want_fav) { // pin order, as on Home
+        fav_ui = ui;
+        qsort(ui->view, ui->nview, sizeof ui->view[0], cmp_fav);
+    } else if (ui->set.sort == SORT_USED && !want_new) // most opened first, then A-Z
         qsort(ui->view, ui->nview, sizeof ui->view[0], cmp_used);
-    else if (cat == 0 || want_new || want_fav) // alphabetical so the A-Z index works across categories
+    else if (cat == 0 || want_new) // alphabetical so the A-Z index works across categories
         qsort(ui->view, ui->nview, sizeof ui->view[0], cmp_label);
 }
 
@@ -827,16 +835,31 @@ void ui_set_favs(UI *ui, char names[][48], int n)
     for (int i = 0; i < ui->napps; i++) ui->apps[i].fav = 0;
     for (int k = 0; k < n; k++) {
         int i = ui_find_app(ui, names[k]);
-        if (i >= 0) ui->apps[i].fav = 1;
+        if (i >= 0 && !ui->apps[i].fav) ui->apps[i].fav = k + 1; // favorites.txt order = Home order
     }
     add_view(ui, "Favorites"); // always there: Home's "Pinned" row links to it
 }
 
-int ui_fav_names(const UI *ui, char names[][48], int max)
+static int cmp_fav(const void *a, const void *b)
+{
+    return fav_ui->apps[*(const int *)a].fav - fav_ui->apps[*(const int *)b].fav;
+}
+
+// pinned apps (indices into apps) in pin order; returns how many
+static int fav_list(const UI *ui, int *out, int max)
 {
     int n = 0;
-    for (int i = 0; i < ui->napps && n < max; i++)
-        if (ui->apps[i].fav) snprintf(names[n++], 48, "%s", ui->apps[i].name);
+    for (int i = 0; i < ui->napps && n < max; i++) if (ui->apps[i].fav) out[n++] = i;
+    fav_ui = ui;
+    qsort(out, n, sizeof out[0], cmp_fav);
+    return n;
+}
+
+int ui_fav_names(const UI *ui, char names[][48], int max)
+{
+    static int list[MAX_APPS];
+    int n = fav_list(ui, list, max < MAX_APPS ? max : MAX_APPS);
+    for (int k = 0; k < n; k++) snprintf(names[k], 48, "%s", ui->apps[list[k]].name);
     return n;
 }
 
@@ -851,6 +874,51 @@ static const char *stristr(const char *h, const char *n)
     return NULL;
 }
 
+// edit distance between a and b (lower case, at most 31 chars each), counting a swap of two
+// neighbouring letters as one edit; stops early once it is sure to exceed max
+static int typo_dist(const char *a, int la, const char *b, int lb, int max)
+{
+    int d[33][33];
+    if (la > 31 || lb > 31 || abs(la - lb) > max) return max + 1;
+    for (int i = 0; i <= la; i++) d[i][0] = i;
+    for (int j = 0; j <= lb; j++) d[0][j] = j;
+    for (int i = 1; i <= la; i++) {
+        int rowmin = 1 << 20;
+        for (int j = 1; j <= lb; j++) {
+            int cost = a[i - 1] != b[j - 1];
+            int v = d[i - 1][j] + 1;
+            if (d[i][j - 1] + 1 < v) v = d[i][j - 1] + 1;
+            if (d[i - 1][j - 1] + cost < v) v = d[i - 1][j - 1] + cost;
+            if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] && d[i - 2][j - 2] + 1 < v) v = d[i - 2][j - 2] + 1;
+            d[i][j] = v;
+            if (v < rowmin) rowmin = v;
+        }
+        if (rowmin > max) return max + 1;
+    }
+    return d[la][lb];
+}
+
+// 1 if a word of text (or its start, as long as the query) is within a typo or two of q
+static int typo_match(const char *text, const char *q)
+{
+    char lq[32];
+    int lqn = 0;
+    for (const char *p = q; *p && lqn < 31; p++) lq[lqn++] = (char)tolower((unsigned char)*p);
+    if (lqn < 4) return 0; // too short to guess what was meant
+    int max = lqn >= 7 ? 2 : 1;
+    const char *t = text;
+    while (*t) {
+        while (*t && !isalnum((unsigned char)*t)) t++;
+        char w[32];
+        int wn = 0;
+        while (*t && isalnum((unsigned char)*t)) { if (wn < 31) w[wn++] = (char)tolower((unsigned char)*t); t++; }
+        if (!wn) continue;
+        if (typo_dist(lq, lqn, w, wn, max) <= max) return 1;
+        if (wn > lqn && typo_dist(lq, lqn, w, lqn, max) <= max) return 1; // still typing the word
+    }
+    return 0;
+}
+
 static int search_rank(const App *a, const char *q)
 {
     const char *p = stristr(a->label, q);
@@ -858,6 +926,18 @@ static int search_rank(const App *a, const char *q)
     if (p && !isalnum((unsigned char)p[-1])) return 1; // a word of the label starts with it
     if (p) return 2;
     if (stristr(a->name, q) || stristr(a->desc, q) || stristr(a->cat, q)) return 3;
+    // several words: each one somewhere in the label, name, description or category
+    if (strchr(q, ' ')) {
+        char buf[MAX_QUERY];
+        snprintf(buf, sizeof buf, "%s", q);
+        int words = 0, found = 0;
+        for (char *w = strtok(buf, " "); w; w = strtok(NULL, " ")) {
+            words++;
+            if (stristr(a->label, w) || stristr(a->name, w) || stristr(a->desc, w) || stristr(a->cat, w)) found++;
+        }
+        if (words > 1 && found == words) return 3;
+    }
+    if (!strchr(q, ' ') && typo_match(a->label, q)) return 4; // a typo in the name
     return -1;
 }
 
@@ -1326,18 +1406,22 @@ static void render_home(UI *ui, Canvas *c, int y0, int y1)
         if (fw >= sh) rrect(c, sx, sy, fw, sh, sh / 2, 0, lc, lc);
         if (s->light) snprintf(buf, sizeof buf, "%d%%", s->light * 100 / s->light_max); else snprintf(buf, sizeof buf, "Off");
         text_c(c, sx + sw / 2, sy - P(12), buf, P(24), 1, T->sub);
+        // tap along the bar to jump there: five zones, Off / 25 / 50 / 75 / 100 %
+        for (int k = 0; k <= 4; k++) {
+            int tx = sx + sw * k / 4;
+            fill(c, tx - 1, sy + sh + P(4), 2, P(8), T->sub);
+            int zx = k == 0 ? sx - P(14) : sx + sw * (2 * k - 1) / 8, zx1 = k == 4 ? sx + sw + P(14) : sx + sw * (2 * k + 1) / 8;
+            add_hit(ui, zx, y, zx1 - zx, lh, HIT_LIGHTSET, k * 25);
+        }
         y += lh + gap;
     }
 
     // Sections: Pinned, Continue playing, Recent, New apps — as many as fit
     static int fav[MAX_APPS], cont[MAX_APPS], newl[MAX_APPS];
     int nfav = 0, ncont = 0, nnew = 0;
-    for (int i = 0; i < ui->napps; i++) {
-        if (ui->apps[i].fav) fav[nfav++] = i;
-        if (ui->apps[i].isnew) newl[nnew++] = i;
-    }
+    nfav = fav_list(ui, fav, MAX_APPS);
+    for (int i = 0; i < ui->napps; i++) if (ui->apps[i].isnew) newl[nnew++] = i;
     sort_ui = ui;
-    qsort(fav, nfav, sizeof fav[0], cmp_label);
     qsort(newl, nnew, sizeof newl[0], cmp_label);
     for (int i = 0; i < ui->nrecent; i++) if (ui->apps[ui->recent[i]].saved) cont[ncont++] = ui->recent[i];
     for (int i = 0; i < ui->napps; i++) {
@@ -1367,7 +1451,11 @@ static void render_home(UI *ui, Canvas *c, int y0, int y1)
         y += section_title(ui, c, y, secs[k].title, secs[k].n, 5, secs[k].view);
         y += app_row(ui, c, y, secs[k].list, secs[k].n, 5) + gap;
     }
-    if (!(hs & (HOME_PINNED | HOME_CONT | HOME_RECENT | HOME_NEW)) && y + P(80) <= y1)
+    if (ui->set.try_today && ui->ntries && y + row_h - gap <= y1) {
+        y += section_title(ui, c, y, "Try something new today", ui->ntries, 5, NULL);
+        y += app_row(ui, c, y, ui->tries, ui->ntries, 5) + gap;
+    }
+    if (!(hs & (HOME_PINNED | HOME_CONT | HOME_RECENT | HOME_NEW)) && !(ui->set.try_today && ui->ntries) && y + P(80) <= y1)
         text(c, M, y + P(50), "Choose what Home shows in Settings (the gear above).", P(26), 0, T->sub);
     else if (!ui->nrecent && !nfav && y + P(80) <= y1)
         text(c, M, y + P(50), "Tip: tap a category above, or the magnifier to search every app.", P(26), 0, T->sub);
@@ -1471,23 +1559,23 @@ enum { OPT_THEME, OPT_LAYOUT, OPT_SORT, OPT_START, OPT_CLOCK, OPT_DESCS, OPT_IDL
 static void render_settings(UI *ui, Canvas *c, int y0, int y1)
 {
     const int W = c->w, M = P(32), gap = P(14);
-    static const char *th[] = { "Claude", "Ocean", "Forest", "Ink", "Night" };
+    static const char *th[] = { "Claude", "Ocean", "Forest", "Ink", "Night", "Auto" };
     static const char *ly[] = { "Cards", "Grid", "List" };
     static const char *stt[] = { "Home", "All apps", "Last place" };
     static const char *clk[] = { "24-hour", "12-hour" };
     static const char *dsc[] = { "Show", "Hide" };
     static const char *idl[] = { "5 min", "10 min", "30 min", "1 hour" };
-    static const char *hms[] = { "Gauges", "Light", "Pinned", "Playing", "Recent", "New" };
+    static const char *hms[] = { "Gauges", "Light", "Pinned", "Playing", "Recent", "New", "Try" };
     static const char *srt[] = { "A to Z", "Most used first" };
     struct { const char *title, **choices; int n, cur; } opts[NOPTS] = {
-        { "Theme", th, 5, ui->set.theme },
+        { ui->set.night_auto ? "Theme (Auto: Night from 8 PM to 7 AM)" : "Theme", th, 6, ui->set.night_auto ? 5 : ui->set.theme },
         { "App layout", ly, 3, ui->set.layout },
         { "Sort apps", srt, 2, ui->set.sort == SORT_USED },
         { "Start on", stt, 3, ui->set.start },
         { "Clock", clk, 2, ui->set.clock24 ? 0 : 1 },
         { "App descriptions", dsc, 2, ui->set.descs ? 0 : 1 },
         { "Back to the Kobo home after", idl, 4, ui->set.idle_min == 5 ? 0 : ui->set.idle_min == 30 ? 2 : ui->set.idle_min == 60 ? 3 : 1 },
-        { "Home shows (tap to turn on or off)", hms, NHOMESECS, -1 },
+        { "Home shows (tap to turn on or off)", hms, NHOMESECS + 1, -1 },
     };
     int rh = (y1 - y0 - P(110)) / NOPTS;
     if (rh > P(170)) rh = P(170);
@@ -1498,8 +1586,8 @@ static void render_settings(UI *ui, Canvas *c, int y0, int y1)
         for (int i = 0; i < n; i++) {
             int x = M + i * (bw + gap);
             Col bc = head_accent();
-            if (o == OPT_THEME) bc = themes[i].night ? GREY(T->night ? 200 : 40) : themes[i].head;
-            int on = o == OPT_HOME ? (ui->set.home >> i) & 1 : i == opts[o].cur;
+            if (o == OPT_THEME) bc = i >= NTHEMES ? GREY(T->night ? 200 : 40) : themes[i].night ? GREY(T->night ? 200 : 40) : themes[i].head;
+            int on = o == OPT_HOME ? (i < NHOMESECS ? (ui->set.home >> i) & 1 : ui->set.try_today) : i == opts[o].cur;
             button(c, x, y + P(56), bw, bh, opts[o].choices[i], n > 5 ? P(27) : P(30), on, 1, bc);
             add_hit(ui, x, y + P(50), bw + gap, bh + P(12), HIT_OPT, o * 16 + i);
         }
@@ -1511,13 +1599,41 @@ static void render_settings(UI *ui, Canvas *c, int y0, int y1)
     text(c, M, y + P(76), "Press and hold an app to pin it to Home. Swipe sideways to turn pages.", P(22), 0, T->sub);
 }
 
+void ui_pick_tries(UI *ui, int daynum)
+{
+    static int cand[MAX_APPS];
+    int n = 0;
+    for (int i = 0; i < ui->napps; i++) {
+        const App *a = &ui->apps[i];
+        if (a->uses || a->fav || a->saved) continue;
+        int rec = 0;
+        for (int k = 0; k < ui->nrecent; k++) rec |= ui->recent[k] == i;
+        if (!rec) cand[n++] = i;
+    }
+    ui->ntries = 0;
+    unsigned s = (unsigned)daynum * 2654435761u + 12345u;
+    for (int k = 0; k < 5 && n > 0; k++) { // a partial shuffle seeded by the day
+        s = s * 1103515245u + 12345u;
+        int j = (int)((s >> 8) % (unsigned)n);
+        ui->tries[ui->ntries++] = cand[j];
+        cand[j] = cand[--n];
+    }
+}
+
+int ui_theme_now(const UI *ui)
+{
+    int t = ui->set.theme >= 0 && ui->set.theme < NTHEMES ? ui->set.theme : 0;
+    if (ui->set.night_auto && ui->st.have_time && (ui->st.now.tm_hour >= 20 || ui->st.now.tm_hour < 7)) t = THEME_NIGHT;
+    return t;
+}
+
 void ui_render(UI *ui, Canvas *c)
 {
     const int W = c->w, H = c->h;
     S = W / 1072.0f;
     if (ui->set.theme < 0 || ui->set.theme >= NTHEMES) ui->set.theme = 0;
     if (ui->set.layout < 0 || ui->set.layout >= NLAYOUTS) ui->set.layout = 0;
-    T = &themes[ui->set.theme];
+    T = &themes[ui_theme_now(ui)];
     const int M = P(32);
     char title[96], sub[128];
 
@@ -1601,7 +1717,12 @@ int ui_longpress(UI *ui, const Hit *h)
 {
     if (!h || h->kind != HIT_APP || h->arg < 0 || h->arg >= ui->napps) return UI_IGNORED;
     App *a = &ui->apps[h->arg];
-    a->fav = !a->fav;
+    if (a->fav) a->fav = 0;
+    else { // a new pin goes last
+        int mx = 0;
+        for (int i = 0; i < ui->napps; i++) if (ui->apps[i].fav > mx) mx = ui->apps[i].fav;
+        a->fav = mx + 1;
+    }
     ui->dirty_favs = 1;
     snprintf(ui->toast, sizeof ui->toast, a->fav ? "Pinned %s to Home" : "Unpinned %s", a->label);
     add_view(ui, "Favorites");
@@ -1651,7 +1772,8 @@ int ui_apply(UI *ui, const Hit *h)
         int o = h->arg / 16, v = h->arg % 16;
         Settings *s = &ui->set;
         Settings old = *s;
-        if (o == OPT_THEME && v < NTHEMES) s->theme = v;
+        if (o == OPT_THEME && v < NTHEMES) { s->theme = v; s->night_auto = 0; }
+        if (o == OPT_THEME && v == NTHEMES) { s->night_auto = 1; if (s->theme == THEME_NIGHT) s->theme = THEME_CLAUDE; }
         if (o == OPT_LAYOUT && v < NLAYOUTS) s->layout = v;
         if (o == OPT_START && v < NSTARTS) s->start = v;
         if (o == OPT_CLOCK) s->clock24 = v == 0;
@@ -1659,8 +1781,18 @@ int ui_apply(UI *ui, const Hit *h)
         if (o == OPT_IDLE) s->idle_min = idle_choices[v & 3];
         if (o == OPT_SORT && v < NSORTS) s->sort = v;
         if (o == OPT_HOME && v < NHOMESECS) s->home ^= 1 << v;
+        if (o == OPT_HOME && v == NHOMESECS) s->try_today = !s->try_today;
         if (!memcmp(&old, s, sizeof old)) return UI_IGNORED;
         ui->dirty_settings = 1;
+        return UI_REDRAW;
+    }
+    case HIT_LIGHTSET: {
+        Status *s = &ui->st;
+        if (s->light < 0 || s->light_max <= 0) return UI_IGNORED;
+        int v = (s->light_max * h->arg + 50) / 100;
+        if (v == s->light) return UI_IGNORED;
+        s->light = v;
+        ui->light_req = v + 1;
         return UI_REDRAW;
     }
     case HIT_LIGHT: {

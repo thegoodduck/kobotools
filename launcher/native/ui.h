@@ -11,7 +11,7 @@ typedef struct {
     int saved; // 1 = a game in progress is saved (<data>/<name>/game.lua): the tile says "Continue"
     char added[11]; // optional 5th field of apps.txt: the day the app was added, YYYY-MM-DD
     int isnew;      // 1 = added in the last NEW_DAYS days and not opened yet: the tile says "New"
-    int fav;        // 1 = pinned to Home (long-press a tile)
+    int fav;        // 0 = not pinned; else its place among the pinned apps (1 = pinned first)
     int uses;       // times opened from the launcher (usage.txt), for "Sort apps: Most used"
 } App;
 
@@ -47,6 +47,8 @@ typedef struct {
     int idle_min; // back to Nickel (which handles sleep) after this many idle minutes
     int home;     // HOME_* bits: which sections the Home screen shows
     int sort;     // SORT_*: order of apps in All and the category tabs
+    int night_auto; // 1 = the Night theme from 8 PM to 7 AM, `theme` the rest of the day
+    int try_today;  // 1 = Home shows "Try something new": apps you never opened, a new set each day
 } Settings;
 
 // Home screen sections (Settings.home bits), in the order Settings lists them
@@ -55,7 +57,8 @@ enum { HOME_GAUGES = 1, HOME_LIGHT = 2, HOME_PINNED = 4, HOME_CONT = 8, HOME_REC
 
 enum {
     HIT_NONE, HIT_EXIT, HIT_CAT, HIT_APP, HIT_PREV, HIT_NEXT, HIT_JUMP, HIT_INDEX, HIT_LETTER,
-    HIT_HOME, HIT_SEARCH, HIT_SETTINGS, HIT_KEY, HIT_OPT, HIT_LIGHT, HIT_MONITOR, HIT_BACK, HIT_NOP
+    HIT_HOME, HIT_SEARCH, HIT_SETTINGS, HIT_KEY, HIT_OPT, HIT_LIGHT, HIT_MONITOR, HIT_BACK, HIT_NOP,
+    HIT_LIGHTSET // arg = front light in % of its maximum
 };
 // HIT_KEY args: a character, or one of these
 enum { KEY_BKSP = 1, KEY_CLEAR = 2, KEY_SPACE = ' ' };
@@ -93,6 +96,7 @@ typedef struct {
     char toast[96]; // one-line message drawn at the bottom of the next render, then cleared
     Hit hits[MAX_HITS];
     int nhits;
+    int tries[5], ntries; // today's "Try something new" picks (filled by ui_pick_tries)
     int status_h;   // height of the status bar drawn by the last render (for minute refreshes)
     int clock_y0, clock_y1; // Home clock card rows drawn by the last render (0,0 = none)
 } UI;
@@ -139,4 +143,7 @@ int ui_longpress(UI *ui, const Hit *h);
 // redraw just the rows y0..y1 instead of the whole screen.
 void ui_search_rect(const UI *ui, const Canvas *c, int *y0, int *y1);
 const char *ui_theme_name(int t);
+int ui_theme_now(const UI *ui); // the theme drawn now (night_auto and the clock decide)
+// pick up to 5 apps never opened (no launches, not recent, not pinned, no saved game) for the day
+void ui_pick_tries(UI *ui, int daynum);
 const char *ui_layout_name(int l);

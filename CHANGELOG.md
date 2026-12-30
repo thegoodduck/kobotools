@@ -176,3 +176,197 @@ The credit check was a false alarm (Viktor asked to restart), so rounds go on un
   parsing them on the PC: 21 ms → 20 ms (31 ms → 20 ms over rounds 8 and 12, measured the same way; most of what's
   left is the per-file cost of 800 small stubs).
 - Tests: the 7 apps pass 3 seeds × 150 random taps under ktmock; all 800 apps pass.
+
+## Merged to master (Dec 29, 1:36 PM Toronto)
+Viktor said merge: rounds 1–12 went to master (merge commit 423e5fb). Work goes on on
+`claude/ultimate-os`; newer rounds wait for another yes.
+
+## Round 13 — two more crash hunts, RSS and Random start faster (Dec 29)
+- Two more soaks over all 800 apps (seeds 6 and 7, 200 random taps each): no crashes.
+- `tools/stubify-deep.py` has a short list of top-level lines that are safe to run when the app
+  opens rather than at every KOReader start, which converted the last two big candidates: RSS
+  Reader (`_G.KT_RSS_PARSE`, used only by the RSS app) and Random Tools (it opened /dev/urandom and
+  reseeded Lua's random numbers at every KOReader start; now it does both when you open it).
+- All main.lua files: 0.88 MB → 0.83 MB; parsing them on the PC: about 14.3 ms → 12.9 ms
+  (three runs each, on a quieter machine than the earlier rounds' figures).
+- Tests: RSS and Random pass 3 seeds × 150 random taps under ktmock.
+
+## Round 14 — Vanguard, a turn-based tactics campaign (Dec 29)
+- **Vanguard** (Games): lead a Knight, Archer, Mage and Cleric through 8 battles on 8 × 10 maps
+  with forest (+1 defence, slow), water and rock, against goblins, wolves, slingers, brutes,
+  shamans and finally the Warlord. Tap a hero, a light blue square to move, then a red-framed foe:
+  a badge on every foe in reach shows the exact damage (or KO), since there are no dice. The
+  archer can't shoot adjacent foes, the mage's blast splashes half onto neighbours, the cleric
+  heals. Heroes level up every few kills; foes get tougher each battle. Undo move, Next hero,
+  battle log; the campaign is saved when you leave.
+- Foes plan their moves: heal a hurt ally (shamans), take a kill, prefer forest, focus the mage
+  and cleric; with nothing in reach they walk around water and rock toward the nearest hero.
+- Tests: `test.lua` (9,267 checks: movement and costs, passing allies, ranges, forest defence,
+  splash, heals, levels, walking around obstacles, no two units on a square, nothing off the map,
+  same seed = same battle, saves are plain data; a simple bot wins about 1 campaign in 11 and
+  reaches battle 6 on average) and a scripted UI test (40 turns of moves, taps, Wait, Undo,
+  End turn, the between-battle panel, log and rules), plus 3 seeds × 300 random taps.
+- Outpost and Vanguard now take their random numbers from the high bits of their generator (the
+  low bits repeat every few draws, which made Vanguard's maps patchy). Outpost's simple planner
+  now thrives in about 4 games of 10.
+
+## Round 15 — launcher polish: Auto theme, light presets, pins keep their order (Dec 29)
+- **Theme → Auto**: your chosen theme by day and the Night theme from 8 PM to 7 AM. At the
+  switch the launcher does one full flashing refresh; tapping any other theme turns Auto off.
+  Saved as `night_auto=1` in home.conf.
+- **Front light**: tap along the light bar on Home to jump straight to off, 25, 50, 75 or 100%
+  (small ticks mark the spots); − and + still step by 10%.
+- **Pinned apps keep their order**: Home's Pinned row and the Pinned view follow the order in
+  favorites.txt, and a new pin goes last (before, they were sorted A to Z).
+- Tests: launcher checks 11,926 → 12,209 (Auto theme at 6 AM, 7 AM, 9 PM and without a clock;
+  light zones; pin order after pinning, unpinning and pinning again). ARM build passes its qemu
+  self-test.
+
+## Round 16 — System Monitor: Storage page (Dec 29)
+- **Storage** page in System Monitor: free space on the books partition and the system, the
+  biggest folders on the Kobo (hidden ones too, like .adds and .kobotools) and, separately, which
+  kobotools apps keep the most data (caches, saves, downloads), as bars with sizes. It measures
+  when you open the page (du can take a few seconds on a big library), never in the background;
+  tap Storage again to measure again. Swipe sideways cycles all four pages.
+- The buttons are now two rows: the four pages, then Pause / Resume and "Every 2 s" (interval).
+- Tests: du parsing and path quoting (29 checks in `test.lua`), a new scripted UI test (every
+  page, the measurement, pause, interval), and 3 seeds × 150 random taps under ktmock;
+  `KT_ONBOARD=<folder>` points the page at another folder for testing.
+
+## Round 17 — reopen and broken-save tests for every app (Dec 29)
+- `KT_REOPEN=1 tools/ktmock/run-all.sh` opens each app, taps around, closes it, then opens it again
+  on the same data with another tap sequence, so saved games, settings and caches written by the
+  first run are read back. All 801 apps pass (80 taps per run); 89 of them had a game in progress
+  saved and restored it, and 447 settings files were written and read again.
+- Broken saves: the 89 saved games were then replaced with a save of the wrong shape and each app
+  opened again: none crashed.
+- No app needed a fix this round; the test is in the tools for future changes.
+
+## Round 18 — Hamlet, a village-building puzzle with a daily challenge (Dec 29)
+- **Hamlet** (Games): fill a 6 × 6 village with 36 buildings, choosing one of two offered each
+  turn (the other stays on offer). Houses like parks and wells and hate mills, shops want houses
+  but not other shops, parks score double in groups of three, mills belong on the edge, wells
+  want space, towers count the kinds of building in their row and column.
+- While a building is chosen, every empty square shows what placing it there would add or cost,
+  so each move is a small puzzle. Tap a placed building to see its points and why.
+- **Daily village**: the same tiles for everyone on the same date, with today's best kept for
+  30 days; or New for a random village. Undo takes back the last building. Saved when you leave.
+- Tests: `test.lua` (144 checks: every scoring rule, park groups, the offer, gain = actual score
+  change, 36 placements always fill the board, same date = same village; a greedy player averages
+  87 points against 45 placing at random), a scripted UI test that fills the board through taps,
+  3 seeds × 250 random taps, and the reopen test.
+
+## Round 19 — "Try something new today" on Home (Dec 29)
+- With 800+ apps, most never get opened. Home now ends with **Try something new today**: five
+  apps you have never opened (not launched, not recent, not pinned, no saved game), a fresh set
+  each day and the same set all day. It shows whenever there's room below the other sections.
+- Settings → Home shows has a seventh button, **Try**, to turn it off (saved as `try=0`, so
+  layouts saved before this round keep it on).
+- Tests: launcher checks 12,209 → 12,757 (picks distinct and never opened, same day = same picks,
+  next day = others, shown when there's room, all five when other sections are hidden, off
+  switch); ARM build passes its qemu self-test.
+
+## Round 20 — the launcher under a random-tap fuzz test (Dec 29)
+- `launcher/native/test.sh` now ends with a fuzz run: random taps, long presses and page turns at
+  random points of the screen, on both screen sizes, with the theme, layout, Home sections, sort
+  order, Auto theme, battery, clock and front light changed every thousand steps. After each step
+  the state must be sane (screen, tab, page, search text and hit list all in range) and the next
+  render clean under AddressSanitizer and UBSan.
+- A long run of 40,000 steps (`KT_FUZZ=40000`, about 4 minutes) passed with no memory errors and
+  no bad states, reaching app launches, the power button and every kind of button. The default
+  run in test.sh is 4,000 steps (about 35 seconds for all 16,760 checks).
+
+## Round 21 — Chess move generator checked with perft (Dec 29)
+- New `apps/kt_chess.koplugin/test.lua` runs the Chess app's own engine code (taken straight from
+  app.lua, so it tests what ships) and counts every legal move sequence from well-known positions
+  ("perft"), the standard way to prove a chess move generator right: the start position to depth
+  4 (197,281), "Kiwipete" to depth 3 (97,862, full of castling, pins and en passant) and
+  "position 3" to depth 4 (43,238). All counts match.
+- Also checked: castling through or out of check, losing castling rights when a rook is
+  captured, an en passant capture that would expose the king, checkmate and stalemate, and that
+  make / unmake restore every position exactly.
+- The default run (part of tools/test-all.sh) takes the first depths in 0.02 s;
+  `KT_PERFT_DEEP=1` runs the deepest counts in about 0.2 s. No bug found: the engine was right.
+
+## Round 22 — rules checks for Sudoku, Checkers and Battleship (Dec 29)
+- `tools/lib/engine.lua` loads the rules part of an app (between its `-- ENGINE START` and
+  `-- ENGINE END` lines) into plain LuaJIT, so tests check the code that ships.
+- **Sudoku**: 24 generated puzzles (Easy, Medium, Hard): every solution is a valid sudoku, every
+  clue agrees with it, every puzzle has exactly one solution, and all 24 met their level's
+  solving-technique target.
+- **Checkers**: move counts from the opening match the published English draughts perft numbers
+  to depth 5 (7,361; depth 6, 36,768, with `KT_PERFT_DEEP=1`); captures are mandatory, double
+  jumps take both pieces, men are crowned on the far row, make / unmake restore the board.
+- **Battleship**: 500 random fleets are all legal (right sizes, straight, no overlaps); in 300
+  games the computer never shoots a square twice and always sinks the fleet, in 50.5 shots on
+  average (worst 66 of 100).
+- No bugs found in these engines; the checks now run in tools/test-all.sh.
+
+## Round 23 — search forgives typos and takes several words (Dec 29)
+- **Typos**: when you type 4 letters or more, an app whose name has a word within one typo of
+  what you typed (two typos from 7 letters) is found too, listed after the exact matches:
+  "minesweper" finds Minesweeper, "sudoko" Sudoku, "wether" Weather, "battelship" Battleship. A
+  swap of two letters counts as one typo, and a word you're still typing counts too.
+- **Several words**: "card patience" finds the apps that mention both words anywhere in the name,
+  description or category, not only the exact phrase.
+- Fixed a test that kept a pointer to a button from before a redraw (the test, not the launcher).
+- Tests: launcher checks 16,760 → 16,767 (typos found in the top 5, nonsense finds nothing,
+  exact name still first, every two-word result has both words) plus the fuzz run; ARM build passes
+  its qemu self-test.
+
+## Round 24 — daily runs in Delve and Vanguard (Dec 29)
+- **Delve → Daily** and **Vanguard → Daily**: the same dungeon (or the same maps and foes) for
+  everyone on the same date, like Hamlet's daily village. Today's best (deepest floor, or battles
+  won) shows on the end screen. Normal runs are unchanged.
+- Tests: both scripted UI tests now start a daily run through its button and confirm box and play
+  on; 3 seeds × 200 random taps each.
+
+## Round 25 — Minesweeper boards that never need a guess (Dec 29)
+- **Minesweeper** now deals boards that can be cleared from your first tap by logic alone, the way
+  a careful player reasons (a number whose mines are all found clears the rest, a number with
+  exactly as many hidden squares as missing mines flags them, and the same on the difference
+  between two overlapping numbers). No more 50/50 guesses at the end. If no such board turns up
+  within 0.4 s (unlikely), you get an ordinary one; the status line says "no guessing needed"
+  when the board is one, and remembers it across a saved game.
+- Tests: new `apps/kt_mines.koplugin/test.lua` (607 checks): 40 boards per level, all with the
+  right number of mines, a safe first tap and safe neighbours, all 120 no-guess and confirmed
+  by the solver, each built in under 0.45 s (about 1 ms each on the PC), opening every safe square
+  wins; the solver refuses a board that needs a guess. Random taps and the reopen test pass.
+
+## Round 26 — a guide to the launcher (Dec 29)
+- New `docs/launcher.md`: every screen, touch gesture and setting, the files the launcher keeps
+  (and how to reset each), how e-ink refreshes are chosen, and how to build, test and preview it.
+  The README points to it and to this changelog.
+
+## Round 27 — fuzzing the launcher's files finds a real bug (Dec 29)
+- **Fixed: Home lost its Recent and New rows after a restart.** The settings reader kept at most
+  31 characters of each value, and with every Home section on, the saved line
+  `home=gauges,light,pinned,continue,recent,new` is 39, so the last two sections were cut off
+  when the launcher next started (after any change in Settings). It now reads up to 127. This bug
+  came with round 7 and is on master too.
+- New test: 3,000 home.conf and usage.txt files full of junk (random bytes, half lines, huge
+  numbers, repeated keys) are read: settings always stay in range, save and load back unchanged,
+  and usage counts never go negative. Plus a check that every Home section survives a save and load.
+- Launcher checks: 19,769; ARM build passes its qemu self-test.
+
+## Round 28 — end-of-game summaries in Outpost and Hamlet (Dec 29)
+- **Outpost**: the end screen now draws your colonists sol by sol as bars, with the
+  12-to-thrive line, so you can see where the colony grew or shrank.
+- **Hamlet**: the final score is broken down by building, for example "12 houses +19 · 6 parks +10".
+- Tests: Hamlet's breakdown always adds up to the score and counts all 36 buildings (20 villages);
+  both apps' scripted UI tests reach their end screens; 2 seeds × 300 random taps each.
+
+## Round 29 — tests for the Updates app's safety rules (Dec 29)
+- **Updates** decides which files the PC may write on the Kobo. Its path rules now have their own test
+  (apps/kt_update.koplugin/test.lua, 1,694 checks): 8 allowed shapes, 26 refused ones (`..` escapes,
+  other KOReader plugins, spaces, shell characters, newlines, absolute paths, look-alike names),
+  20,000 random junk paths, every one of the repo's app files, and the rule that main.lua files
+  install last. All pass; no code behaviour changed (the rules just moved into a testable block).
+
+## Round 30 — Reversi started off-centre; fixed and tested (Dec 29)
+- **Bug fix, Reversi**: the four starting discs sat one column left of the centre (c4–d5 instead of
+  d4–e5), so every game began lopsided, with more room on the right. They now start on the true centre.
+- New rules test (apps/kt_reversi.koplugin/test.lua): start position, the 4 standard opening moves,
+  and perft counts against the published Othello numbers (4, 12, 56, 244, 1,396, 8,200, 55,092,
+  and 390,216 at depth 8 with KT_PERFT_DEEP=1), all matching. The old start fails 8 of these checks.
+  The AI search also leaves the board unchanged. 3 seeds × 400 random taps: no errors.
