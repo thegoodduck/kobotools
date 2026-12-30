@@ -3,6 +3,22 @@ return function(on_close)
     local K = require("ktkit")
     local st = K.settings("recipecost")
     local s = st:readSetting("s") or { name = "Pancakes", serves = 4, items = { { n = "Flour", pack = 2.5, packq = 1000, used = 200 }, { n = "Eggs", pack = 4.0, packq = 12, used = 2 }, { n = "Milk", pack = 1.6, packq = 1000, used = 300 }, { n = "Butter", pack = 4.5, packq = 454, used = 30 } } }
+    -- a damaged recipe file is repaired in place: every readable ingredient and detail is kept,
+    -- a damaged number reads as 0 (pack size 1), a damaged name as "?"
+    if type(s) ~= "table" then s = { name = "Recipe", serves = 1, items = {} } end
+    if type(s.name) ~= "string" then s.name = "Recipe" end
+    if type(s.serves) ~= "number" or s.serves ~= s.serves or s.serves < 1 then s.serves = 1 end
+    do
+        local items = {}
+        local function num(v, d) return (type(v) == "number" and v == v and v > -1e15 and v < 1e15) and v or d end
+        for i = 1, (type(s.items) == "table" and math.min(table.maxn(s.items), 10000) or 0) do
+            local it = s.items[i]
+            if type(it) == "table" then
+                items[#items + 1] = { n = type(it.n) == "string" and it.n or "?", pack = num(it.pack, 0), packq = num(it.packq, 1), used = num(it.used, 0) }
+            end
+        end
+        s.items = items
+    end
     local G
     local function save() st:saveSetting("s", s); st:flush() end
     local function cost(it) return (it.pack / math.max(1e-9, it.packq)) * it.used end

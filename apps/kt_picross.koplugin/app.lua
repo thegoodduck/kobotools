@@ -4,6 +4,7 @@ return function(on_close)
     K.seed()
     local st = K.settings("picross")
     local level = st:readSetting("level", 1)
+    if type(level) ~= "number" or level % 1 ~= 0 or level < 1 then level = 1 end -- a damaged level starts over at 1
     local N, sol, g, rowC, colC, G
     local function clues(line)
         local c, run = {}, 0
@@ -86,7 +87,21 @@ return function(on_close)
     local U = K.undo(function() return { g } end)
     G = K.game{ keep = { app = "picross",
         get = function() if solved() then return nil end return { level = level, N = N, sol = sol, g = g, rowC = rowC, colC = colC } end,
-        set = function(t) if t.level ~= level or type(t.g) ~= "table" or type(t.sol) ~= "table" or #t.g ~= t.N then return false end N, sol, g, rowC, colC = t.N, t.sol, t.g, t.rowC, t.colC end },
+        set = function(t)
+            -- a damaged saved picture is dropped for a new one; the clues are worked out again from the picture
+            if t.level ~= level or type(t.g) ~= "table" or type(t.sol) ~= "table" or t.N ~= N then return false end
+            for r = 1, N do
+                if type(t.sol[r]) ~= "table" or type(t.g[r]) ~= "table" then return false end
+                for c = 1, N do
+                    local v = t.g[r][c]
+                    if type(t.sol[r][c]) ~= "boolean" or (v ~= nil and v ~= 0 and v ~= 1 and v ~= 2) then return false end
+                end
+            end
+            local rc, cc = {}, {}
+            for r = 1, N do rc[r] = clues(t.sol[r]) end
+            for c = 1, N do local col = {} for r = 1, N do col[r] = t.sol[r][c] end cc[c] = clues(col) end
+            sol, g, rowC, colC = t.sol, t.g, rc, cc
+        end },
         title = "Picross Endless", color = K.C.navy, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "Next ▶", callback = function() U.reset(); if solved() then level = level + 1 end setup(); status(); G.redraw(true) end },
           { text = "Clear", callback = U.wrap(function() for r = 1, N do g[r] = {} end status(); G.redraw() end) },
