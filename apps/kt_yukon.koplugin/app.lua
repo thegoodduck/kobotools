@@ -7,7 +7,7 @@ return function(on_close)
     -- damaged counts read as 0; readable ones are kept
     if type(stats) ~= "table" then stats = {} end
     for _, k in ipairs{ "played", "won" } do if type(stats[k]) ~= "number" or stats[k] < 0 then stats[k] = 0 end end
-    local cols, found, sel, G
+    local cols, found, sel, counted, G
     local function red(c) return c.s == 2 or c.s == 3 end
     local function setup()
         local d = {}
@@ -21,10 +21,14 @@ return function(on_close)
             for j = 1, n do local c = d[k]; k = k + 1; c.up = (j >= i); cols[i][j] = c end
         end
         found = { 0, 0, 0, 0 }
-        sel = nil
+        sel, counted = nil, false
         stats.played = stats.played + 1; st:saveSetting("stats", stats); st:flush()
     end
     local function won() return found[1] + found[2] + found[3] + found[4] == 52 end
+    -- a deal is counted as won once, however often the finished board is tapped
+    local function countWin()
+        if won() and not counted then counted = true; stats.won = stats.won + 1; st:saveSetting("stats", stats); st:flush() end
+    end
     local function flipTops() for i = 1, 7 do local t = cols[i][#cols[i]]; if t then t.up = true end end end
     local function toFound(ci, idx)
         local c = cols[ci][idx]
@@ -59,7 +63,7 @@ return function(on_close)
         if i < 1 or i > 7 then return end
         if ty < ch + 30 then
             if sel and sel[2] == #cols[sel[1]] and toFound(sel[1], sel[2]) then sel = nil end
-            if won() then stats.won = stats.won + 1; st:saveSetting("stats", stats); st:flush() end
+            countWin()
             status(); G.redraw(won()); return
         end
         local cy = ch + 30
@@ -90,7 +94,7 @@ return function(on_close)
             else sel = { i, hit } end
             lastTap = { i, hit, now }
         else sel = nil end
-        if won() then stats.won = stats.won + 1; st:saveSetting("stats", stats); st:flush() end
+        countWin()
         status(); G.redraw(won())
     end
     setup()
@@ -113,7 +117,8 @@ return function(on_close)
           { text = "Auto → foundations", callback = U.wrap(function()
             local moved = true
             while moved do moved = false for i = 1, 7 do if #cols[i] > 0 and toFound(i, #cols[i]) then moved = true end end end
-            if won() then stats.won = stats.won + 1; st:saveSetting("stats", stats); st:flush() end
+            sel = nil -- the picked card may have gone home
+            countWin()
             status(); G.redraw() end) },
           { text = "Rules", callback = function() K.viewer("Yukon", "Build the four foundations up by suit from Ace to King. In the tableau, put a card on one rank higher of the opposite colour — and you may move ANY face-up card together with all the cards on top of it, even if they're not in order. Only Kings go to empty columns. Select a card, then tap a column; select a top card and tap the foundation row to send it home.") end } } } }
     status(); G.show()
