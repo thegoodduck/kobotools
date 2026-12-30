@@ -1,6 +1,7 @@
 -- Capture Five: five-in-a-row where you can also snip off pairs of enemy stones. Five in a row or five captures wins.
 return function(on_close)
     local K = require("ktkit")
+    -- ENGINE START
     local D = require("ktduel")
     local DIRS = { { 0, 1 }, { 1, 0 }, { 1, 1 }, { 1, -1 } }
     local ALL8 = { { 0, 1 }, { 1, 0 }, { 1, 1 }, { 1, -1 }, { 0, -1 }, { -1, 0 }, { -1, -1 }, { -1, 1 } }
@@ -46,7 +47,8 @@ return function(on_close)
             local p = s.b[s.last[1]][s.last[2]]
             for _, d in ipairs(DIRS) do if lineLen(s.b, s.n, s.last[1], s.last[2], p, d) >= 5 then return p end end
         end
-        if s.ply >= s.n * s.n then return 0 end
+        -- a draw only when the board is full (captured pairs free their points again)
+        if s.ply - 2 * (s.caps[1] + s.caps[2]) >= s.n * s.n then return 0 end
     end
     local ATT = { [0] = 1, 6, 35, 220, 50000 }
     local DEF = { [0] = 1, 4, 25, 900, 20000 }
@@ -99,6 +101,8 @@ return function(on_close)
         end end end
         return best or moves(s)[1]
     end
+    local function newState(opt) return { b = D.grid(opt.n, opt.n, nil), n = opt.n, turn = 1, caps = { 0, 0 }, ply = 0 } end
+    -- ENGINE END
     local COL = { K.BLACK, K.WHITE }
     local function geom(w, h, N)
         local cs = math.floor(math.min(w, h * 0.88) / N)
@@ -109,7 +113,7 @@ return function(on_close)
         names = { "Black", "White" }, ai = ai,
         options = { { key = "n", label = "Board", choices = { "13×13", "15×15", "19×19" }, values = { 13, 15, 19 }, default = 1 } },
         rules = "Win with FIVE in a row (across, down or diagonally) — or by capturing five pairs.\n\nCapture: if you place a stone so that exactly two enemy stones sit in a line between it and another of your stones (● ○ ○ ●), those two are removed. You can capture in several directions at once.\n\nPlaying into a gap between two enemy stones is safe — captures only happen when the capturing player places the outer stone.\n\nTap an empty point to place a stone.",
-        new = function(opt) return { b = D.grid(opt.n, opt.n, nil), n = opt.n, turn = 1, caps = { 0, 0 }, ply = 0 } end,
+        new = newState,
         moves = moves, play = play, over = over,
         status = function(s) return string.format("captures ● %d/5  ○ %d/5", s.caps[1], s.caps[2]) end,
         paint = function(bb, x, y, w, h, s, ui)

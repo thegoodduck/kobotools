@@ -1,6 +1,7 @@
 -- Chinese Checkers (Sternhalma): race your ten pegs across the star with steps and chains of jumps
 return function(on_close)
     local K = require("ktkit")
+    -- ENGINE START
     local D = require("ktduel")
     -- holes in cube coordinates (x, y, z), x + y + z = 0; the star is two overlapping big triangles
     local HOLES, AT = {}, {}
@@ -110,6 +111,12 @@ return function(on_close)
         return t + worst * 0.6
     end
     local function eval(s) return (side(s, 1) - side(s, 2)) * 10 end
+    local function newState()
+        local b = {}
+        for i = 1, NH do b[i] = home(1, i) and 1 or (home(2, i) and 2 or 0) end
+        return { b = b, turn = 1, ply = 0 }
+    end
+    -- ENGINE END
 
     -- drawing: axial projection, player 1 at the bottom
     local function geom(w, h)
@@ -128,11 +135,7 @@ return function(on_close)
         names = { "Blue", "Red" }, ai = "ab", ai_time = { 0.4, 1.5, 3.5 }, ai_depth = { 1, 30, 30 }, noise = 40,
         order = function(s, m) return m.gain end,
         rules = "Race your ten pegs from your point of the star (Blue at the bottom) into the opposite point. Blue moves first.\n\nOn your turn move one peg:\n• a step to an empty hole next to it, or\n• a jump over one neighbouring peg (yours or the enemy's) into the empty hole just beyond it, in a straight line. After a jump you may keep jumping, as long as each jump lands in an empty hole: long chains cross the board in one move.\n\nJumped pegs stay where they are; nothing is captured.\n\nYou win when the opposite point is full and holds at least one of your pegs (so a peg left at home can't block you). Pegs that reached the goal don't leave it again.\n\nTap a peg, then one of the marked holes: green for a step, orange for a jump.",
-        new = function()
-            local b = {}
-            for i = 1, NH do b[i] = home(1, i) and 1 or (home(2, i) and 2 or 0) end
-            return { b = b, turn = 1, ply = 0 }
-        end,
+        new = newState,
         moves = moves, play = play, over = over, eval = eval,
         status = function(s) return string.format("in the goal: Blue %d/10 · Red %d/10", inGoal(s, 1), inGoal(s, 2)) end,
         result_text = function(s, r, ctx)

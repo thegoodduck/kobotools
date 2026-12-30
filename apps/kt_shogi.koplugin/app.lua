@@ -1,6 +1,7 @@
 -- Shogi: Japanese chess: captured pieces change sides and can be dropped back in, promotion near the far side. AI or 2 players
 return function(on_close)
     local K = require("ktkit")
+    -- ENGINE START
     local D = require("ktduel")
     local N = 9
     -- piece = side * 20 + kind. Kinds: 1 King, 2 Rook, 3 Bishop, 4 Gold, 5 Silver, 6 Knight, 7 Lance,
@@ -193,6 +194,9 @@ return function(on_close)
         return b
     end
     local function emptyHand() return { 0, 0, 0, 0, 0, 0, 0, 0 } end
+    local function newState() return { b = setup(), hand = { emptyHand(), emptyHand() }, turn = 1, ply = 0 } end
+    local function over(s) if s.ply >= 400 then return 0 end end
+    -- ENGINE END
 
     -- layout: Gote's hand above the board, Sente's below
     local function geom(w, h)
@@ -251,10 +255,10 @@ return function(on_close)
             .. "promoted silver, knight, lance and pawn (red labels) move like a gold.\n\n"
             .. "Drops: a captured piece joins your hand (unpromoted). Instead of moving, tap it in your hand and drop it on any empty square. "
             .. "Not allowed: two unpromoted pawns of yours in one column, a pawn drop that checkmates at once, or a drop where the piece could never move.",
-        new = function() return { b = setup(), hand = { emptyHand(), emptyHand() }, turn = 1, ply = 0 } end,
+        new = newState,
         moves = function(s) return moves(s) end,
         play = play,
-        over = function(s) if s.ply >= 400 then return 0 end end,
+        over = over,
         eval = eval,
         status = function(s) if inCheck(s.b, s.turn) then return "Check!" end end,
         paint = function(bb, x, y, w, h, s, ui, ctx)
