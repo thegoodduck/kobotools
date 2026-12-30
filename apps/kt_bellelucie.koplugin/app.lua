@@ -103,7 +103,7 @@ return function(on_close)
             local fx, fy = fanXY(i, G.bw)
             if tx >= fx - 5 and tx < fx + fw - 5 and ty >= fy - 10 and ty < fy + ch + 20 then
                 local n = #fans[i]
-                local k = math.min(n, math.floor((tx - fx) / math.max(1, off)) + 1)
+                local k = math.max(1, math.min(n, math.floor((tx - fx) / math.max(1, off)) + 1)) -- the margin left of a fan is its first card
                 return i, k
             end
         end
