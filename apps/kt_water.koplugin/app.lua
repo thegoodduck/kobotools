@@ -6,11 +6,14 @@ return function(on_close)
     local goal = st:readSetting("goal", 8)
     local G
     local function today() return log[K.today()] or 0 end
+    -- glasses drawn: the goal, or more once you drink past it (up to 24). They used to keep the
+    -- goal's row height, so glasses past the goal were drawn over the history chart.
+    local function cells() return math.min(24, math.max(goal, today())) end
     local function set(n) log[K.today()] = math.max(0, n); st:saveSetting("log", log); st:flush(); G.set(today() .. " / " .. goal .. " glasses today"); G.redraw() end
     local function paint(bb, x, y, w, h)
         local gw = math.floor(w / 4)
-        local gh = math.floor(h * 0.5 / math.ceil(goal / 4))
-        for i = 1, math.max(goal, today()) do
+        local gh = math.floor(h * 0.5 / math.ceil(cells() / 4))
+        for i = 1, cells() do
             local gx, gy = x + ((i - 1) % 4) * gw, y + math.floor((i - 1) / 4) * gh
             local full = i <= today()
             K.poly(bb, { gx + 30, gy + 10, gx + gw - 30, gy + 10, gx + gw - 50, gy + gh - 10, gx + 50, gy + gh - 10 }, K.BLACK)
@@ -23,7 +26,7 @@ return function(on_close)
     local function tap(tx, ty)
         if ty > G.bh * 0.5 then return end
         local gw = math.floor(G.bw / 4)
-        local gh = math.floor(G.bh * 0.5 / math.ceil(goal / 4))
+        local gh = math.floor(G.bh * 0.5 / math.ceil(cells() / 4))
         local i = math.floor(ty / gh) * 4 + math.floor(tx / gw) + 1
         set(i == today() and i - 1 or i)
     end
