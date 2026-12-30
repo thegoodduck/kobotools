@@ -14,6 +14,7 @@ typedef struct {
     int fav;        // 0 = not pinned; else its place among the pinned apps (1 = pinned first)
     int uses;       // times opened from the launcher (usage.txt), for "Sort apps: Most used"
     int hidden;     // 1 = hidden (hidden.txt): only the Hidden view (Settings) lists it
+    unsigned grp;   // bit g set = a member of the user's group g (groups.txt)
 } App;
 
 typedef struct {
@@ -60,9 +61,11 @@ enum {
     HIT_NONE, HIT_EXIT, HIT_CAT, HIT_APP, HIT_PREV, HIT_NEXT, HIT_JUMP, HIT_INDEX, HIT_LETTER,
     HIT_HOME, HIT_SEARCH, HIT_SETTINGS, HIT_KEY, HIT_OPT, HIT_LIGHT, HIT_MONITOR, HIT_BACK, HIT_NOP,
     HIT_LIGHTSET, // arg = front light in % of its maximum
-    HIT_MENU      // a button of the app menu (press and hold an app); arg = MENU_*
+    HIT_MENU,     // a button of the app menu (press and hold an app); arg = MENU_*
+    HIT_GROUP     // the group sheet: arg = a group to add the app to / take it out of, GROUP_NEW, or GROUP_CREATE (name screen)
 };
-enum { MENU_OPEN, MENU_PIN, MENU_HIDE, MENU_CLOSE };
+enum { MENU_OPEN, MENU_PIN, MENU_HIDE, MENU_CLOSE, MENU_GROUPS };
+enum { GROUP_NEW = -1, GROUP_CREATE = -2 };
 // HIT_KEY args: a character, or one of these
 enum { KEY_BKSP = 1, KEY_CLEAR = 2, KEY_SPACE = ' ' };
 
@@ -70,11 +73,13 @@ typedef struct {
     int x, y, w, h, kind, arg;
 } Hit;
 
-enum { MODE_HOME, MODE_APPS, MODE_SEARCH, MODE_SETTINGS };
+enum { MODE_HOME, MODE_APPS, MODE_SEARCH, MODE_SETTINGS, MODE_NAME }; // MODE_NAME: type a new group's name
 
 #define MAX_APPS 1024
 #define CANVAS_BPP 3
-#define MAX_CATS 16
+#define MAX_GROUPS 8 // user-named groups of apps (Home rows, "Groups…" in the app menu)
+#define GROUP_NAME 25 // bytes, with the terminating 0
+#define MAX_CATS 24
 #define MAX_HITS 160
 #define MAX_RECENT 24
 #define MAX_QUERY 32
@@ -95,8 +100,13 @@ typedef struct {
     Settings set;
     Status st;
     // set by ui_apply / ui_longpress for the platform layer to act on, then cleared by it
-    int dirty_settings, dirty_favs, dirty_hidden, light_req; // light_req: new front-light level + 1 (0 = none)
-    int menu;       // app menu open for apps[menu - 1] (0 = closed): Open, Pin, Hide, Cancel
+    int dirty_settings, dirty_favs, dirty_hidden, dirty_groups, light_req; // light_req: new front-light level + 1 (0 = none)
+    int menu;       // app menu open for apps[menu - 1] (0 = closed): Open, Pin, Groups, Hide, Cancel
+    int menu_groups; // 1 = the menu shows its group sheet (add to / take out of each group, New group)
+    char groups[MAX_GROUPS][GROUP_NAME]; // the user's groups, in the order they were made
+    int ngroups;
+    char gname[GROUP_NAME]; // MODE_NAME: the name being typed
+    int gname_app, gname_prev; // MODE_NAME: the app the new group starts with, and the mode to go back to
     char toast[96]; // one-line message drawn at the bottom of the next render, then cleared
     Hit hits[MAX_HITS];
     int nhits;
@@ -126,6 +136,11 @@ int ui_fav_names(const UI *ui, char names[][48], int max);
 // Hidden app names (hidden.txt); ui_hidden_names writes them back (returns the count).
 void ui_set_hidden(UI *ui, char names[][48], int n);
 int ui_hidden_names(const UI *ui, char names[][48], int max);
+// groups.txt: one "Name|app,app,..." line per group. Unknown apps are skipped; a group with no apps
+// left is dropped. ui_groups_format writes them back (returns the length).
+void ui_set_groups(UI *ui, const char *text);
+int ui_groups_format(const UI *ui, char *out, int n);
+int ui_group_count(const UI *ui, int g); // apps in group g that are not hidden
 // Mark apps that have <datadir>/<name>/game.lua (a saved game in progress).
 void ui_mark_saved(UI *ui, const char *datadir);
 int ui_find_cat(const UI *ui, const char *name); // index of a category / view, or -1

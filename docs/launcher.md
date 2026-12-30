@@ -7,20 +7,28 @@ NickelMenu. It draws straight to the e-ink screen and starts KOReader only when 
 
 - **Home**: clock and date, gauges for battery, memory, storage and CPU (tap one to open System
   Monitor), the front light, then rows of apps: Pinned, Continue playing (games with a saved game),
-  Recent, New apps, and Try something new today (five apps you've never opened, a new set each day).
+  your groups (one row each), Recent, New apps, and Try something new today (five apps you've never opened, a new set each day).
   A red banner warns when the battery is at 15% or less and not charging.
 - **Tabs**: All and one tab per category. Swipe sideways, or tap ‹ › to turn pages; the A–Z
   button jumps to a letter.
 - **Search** (magnifier): an on-screen keyboard; results update as you type. Typos are forgiven
-  from 4 letters on ("minesweper" finds Minesweeper), and several words must all appear.
+  from 4 letters on ("minesweper" finds Minesweeper), initials work ("gol" finds Game of Life,
+  "toh" Tower of Hanoi), and several words must all appear. Results come in this order: names that
+  start with what you typed, names with a word that starts with it, initials, the rest of the
+  names, then descriptions; among equally good matches the apps you open most come first.
+- **Groups**: your own named sets of apps (up to 8, e.g. "Puzzles" or "Morning"). Each one gets a
+  row on Home, right after Pinned, and its "See all" opens the whole group.
 - **Settings** (gear).
 
 ## Touch
 
 - Tap an app to open it.
 - Press and hold an app (about 0.65 s) for its menu: its category, how often you opened it, its
-  description, and **Open**, **Pin to Home** / **Unpin**, **Hide** / **Unhide**, **Cancel**. A tap
-  above the menu or a swipe closes it. New pins go last.
+  description, and **Open**, **Pin to Home** / **Unpin**, **Groups…**, **Hide** / **Unhide**,
+  **Cancel**. A tap above the menu or a swipe closes it. New pins go last.
+- **Groups…** lists your groups (a tick marks the ones the app is in): tap one to add the app or
+  take it out, or **+ New group** to type a name (the app goes in it). A group goes away when its
+  last app leaves it.
 - **Hide** keeps an app out of All, the category tabs, search, Home's rows and "Try something new"
   (and unpins it). Settings › Hidden apps lists them; press and hold one there to unhide it.
 - Front light: − and + step by 10%; tap along the bar to jump to off, 25, 50, 75 or 100%.
@@ -53,6 +61,7 @@ leaves half a file):
 | `usage.txt` | how often each app was opened (`name count`) |
 | `opened.txt` | apps opened at least once (for the "New" tags) |
 | `hidden.txt` | hidden apps, one name per line |
+| `groups.txt` | your groups, one `Name|app,app,…` line each, in the order they were made |
 
 Delete any of them to reset that part.
 

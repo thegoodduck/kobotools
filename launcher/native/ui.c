@@ -550,7 +550,14 @@ static void monogram(Canvas *c, int x, int y, int s, const App *a, int saved_bad
 
 static int is_pseudo(const char *cat)
 {
-    return !strcmp(cat, "Favorites") || !strcmp(cat, "Recent") || !strcmp(cat, "Continue") || !strcmp(cat, "New") || !strcmp(cat, "Hidden");
+    return cat[0] == '@' || !strcmp(cat, "Favorites") || !strcmp(cat, "Recent") || !strcmp(cat, "Continue") || !strcmp(cat, "New") || !strcmp(cat, "Hidden");
+}
+// group views are the categories named "@<group name>"
+static int group_of_cat(const UI *ui, const char *cn)
+{
+    if (cn[0] != '@') return -1;
+    for (int g = 0; g < ui->ngroups; g++) if (!strcmp(ui->groups[g], cn + 1)) return g;
+    return -1;
 }
 
 static const UI *sort_ui;
@@ -666,7 +673,7 @@ int ui_load(UI *ui, const char *apps_txt, int (*keep)(const char *name))
         for (k = 1; k < ui->ncats; k++)
             if (!strcmp(ui->cats[k], ui->apps[i].cat)) break;
         if (k == ui->ncats) {
-            if (ui->ncats >= MAX_CATS - 5) continue; // keep room for the pseudo views
+            if (ui->ncats >= MAX_CATS - 5 - MAX_GROUPS) continue; // keep room for the pseudo views and groups
             snprintf(ui->cats[ui->ncats++], 32, "%s", ui->apps[i].cat);
         }
         count[k]++;
@@ -727,9 +734,11 @@ void ui_set_cat(UI *ui, int cat)
         return;
     }
     int want_new = !strcmp(cn, "New"), want_fav = !strcmp(cn, "Favorites"), want_hidden = !strcmp(cn, "Hidden");
+    int grp = group_of_cat(ui, cn), want_grp = cn[0] == '@';
     for (int i = 0; i < ui->napps; i++) {
         const App *a = &ui->apps[i];
         if (a->hidden != want_hidden) continue; // hidden apps show only in the Hidden view
+        if (want_grp) { if (grp >= 0 && (a->grp >> grp & 1)) ui->view[ui->nview++] = i; continue; }
         if (want_hidden || (want_new ? a->isnew : want_fav ? a->fav : (cat == 0 || !strcmp(a->cat, cn)))) ui->view[ui->nview++] = i;
     }
     sort_ui = ui;
@@ -738,7 +747,7 @@ void ui_set_cat(UI *ui, int cat)
         qsort(ui->view, ui->nview, sizeof ui->view[0], cmp_fav);
     } else if (ui->set.sort == SORT_USED && !want_new && !want_hidden) // most opened first, then A-Z
         qsort(ui->view, ui->nview, sizeof ui->view[0], cmp_used);
-    else if (cat == 0 || want_new || want_hidden) // alphabetical so the A-Z index works across categories
+    else if (cat == 0 || want_new || want_hidden || want_grp) // alphabetical so the A-Z index works across categories
         qsort(ui->view, ui->nview, sizeof ui->view[0], cmp_label);
 }
 
@@ -779,8 +788,9 @@ int ui_uses_format(const UI *ui, char *out, int n)
 void ui_set_mode(UI *ui, int mode)
 {
     ui->mode = mode;
-    ui->menu = 0;
+    ui->menu = ui->menu_groups = 0;
     ui->index_mode = 0;
+    if (mode == MODE_NAME) ui->gname[0] = 0;
     if (mode == MODE_SEARCH) { ui->query[0] = 0; ui_search(ui); }
     if (mode == MODE_APPS) ui_set_cat(ui, ui->cat);
 }
@@ -907,6 +917,131 @@ static int count_hidden(const UI *ui)
     int n = 0;
     for (int i = 0; i < ui->napps; i++) n += ui->apps[i].hidden;
     return n;
+}
+
+// --- groups (user-named sets of apps) ---------------------------------------------------------
+
+// a group name as shown and saved: letters, digits, spaces and a few marks, no '|' or control
+// characters, no spaces at the ends or twice in a row, first letter upper case, at most 24 bytes
+static void clean_group_name(char *out, const char *in)
+{
+    int n = 0;
+    for (const unsigned char *p = (const unsigned char *)in; *p && n < GROUP_NAME - 1; p++) {
+        int ch = *p;
+        if (!(isalnum(ch) || ch == ' ' || ch == '-' || ch == '\'' || ch == '&' || ch == '.' || ch == '!')) continue;
+        if (ch == ' ' && (n == 0 || out[n - 1] == ' ')) continue;
+        out[n++] = (char)ch;
+    }
+    while (n && out[n - 1] == ' ') n--;
+    out[n] = 0;
+    if (n) out[0] = (char)toupper((unsigned char)out[0]);
+}
+
+static int find_group(const UI *ui, const char *name)
+{
+    for (int g = 0; g < ui->ngroups; g++) if (!strcasecmp(ui->groups[g], name)) return g;
+    return -1;
+}
+
+int ui_group_count(const UI *ui, int g)
+{
+    int n = 0;
+    if (g < 0 || g >= ui->ngroups) return 0;
+    for (int i = 0; i < ui->napps; i++) n += !ui->apps[i].hidden && (ui->apps[i].grp >> g & 1);
+    return n;
+}
+
+static int group_members(const UI *ui, int g) // hidden ones too: a group goes when its last app leaves
+{
+    int n = 0;
+    for (int i = 0; i < ui->napps; i++) n += ui->apps[i].grp >> g & 1;
+    return n;
+}
+
+// the "@<name>" views follow ui->groups; the current view is kept when it still exists
+static void sync_group_views(UI *ui)
+{
+    char cur[32];
+    snprintf(cur, sizeof cur, "%s", ui->cats[ui->cat]);
+    int k = 0;
+    for (int i = 0; i < ui->ncats; i++)
+        if (ui->cats[i][0] != '@') { if (k != i) memcpy(ui->cats[k], ui->cats[i], 32); k++; }
+    ui->ncats = k;
+    for (int g = 0; g < ui->ngroups && ui->ncats < MAX_CATS; g++) snprintf(ui->cats[ui->ncats++], 32, "@%s", ui->groups[g]);
+    int c = ui_find_cat(ui, cur);
+    ui->cat = c >= 0 ? c : 0;
+}
+
+static void drop_group(UI *ui, int g)
+{
+    for (int i = 0; i < ui->napps; i++) {
+        unsigned m = ui->apps[i].grp, low = m & ((1u << g) - 1);
+        ui->apps[i].grp = low | ((m >> (g + 1)) << g);
+    }
+    memmove(ui->groups[g], ui->groups[g + 1], (size_t)(ui->ngroups - g - 1) * GROUP_NAME);
+    ui->ngroups--;
+}
+
+// a new group (or the one with that name); -1 when the name is empty or every group is taken
+static int add_group(UI *ui, const char *name)
+{
+    char cl[GROUP_NAME];
+    clean_group_name(cl, name);
+    if (!cl[0]) return -1;
+    int g = find_group(ui, cl);
+    if (g >= 0) return g;
+    if (ui->ngroups >= MAX_GROUPS) return -1;
+    snprintf(ui->groups[ui->ngroups], GROUP_NAME, "%s", cl);
+    return ui->ngroups++;
+}
+
+void ui_set_groups(UI *ui, const char *t)
+{
+    for (int i = 0; i < ui->napps; i++) ui->apps[i].grp = 0;
+    ui->ngroups = 0;
+    while (t && *t) {
+        const char *eol = strchr(t, '\n'), *bar = strchr(t, '|');
+        if (!eol) eol = t + strlen(t);
+        if (bar && bar < eol) {
+            char name[64];
+            snprintf(name, sizeof name, "%.*s", (int)(bar - t) < 63 ? (int)(bar - t) : 63, t);
+            int g = add_group(ui, name);
+            for (const char *p = bar + 1; g >= 0 && p < eol;) {
+                const char *e = p;
+                while (e < eol && *e != ',') e++;
+                char app[48];
+                snprintf(app, sizeof app, "%.*s", (int)(e - p) < 47 ? (int)(e - p) : 47, p);
+                int i = ui_find_app(ui, app);
+                if (i >= 0) ui->apps[i].grp |= 1u << g;
+                p = e + 1;
+            }
+        }
+        t = *eol ? eol + 1 : eol;
+    }
+    for (int g = ui->ngroups - 1; g >= 0; g--) if (!group_members(ui, g)) drop_group(ui, g);
+    sync_group_views(ui);
+}
+
+int ui_groups_format(const UI *ui, char *out, int n)
+{
+    int len = 0;
+    if (n > 0) out[0] = 0;
+    for (int g = 0; g < ui->ngroups; g++) {
+        int start = len, w = snprintf(out + len, n - len, "%s|", ui->groups[g]), first = 1;
+        if (w < 0 || w >= n - len) { if (n > 0) out[start] = 0; return start; }
+        len += w;
+        for (int i = 0; i < ui->napps; i++) {
+            if (!(ui->apps[i].grp >> g & 1)) continue;
+            w = snprintf(out + len, n - len, "%s%s", first ? "" : ",", ui->apps[i].name);
+            if (w < 0 || w >= n - len) { out[start] = 0; return start; } // full: drop this group's line
+            len += w;
+            first = 0;
+        }
+        if (len + 1 >= n) { out[start] = 0; return start; }
+        out[len++] = '\n';
+        out[len] = 0;
+    }
+    return len;
 }
 
 // --- search ------------------------------------------------------------------------------------
@@ -1548,6 +1683,21 @@ static void render_home(UI *ui, Canvas *c, int y0, int y1)
             y += hh + gap;
         }
     }
+    // the user's groups, right after the pins: one row each, while there is room
+    int grows = 0;
+    for (int g = 0; g < ui->ngroups; g++) {
+        static int gl[MAX_APPS];
+        int ng = 0;
+        for (int i = 0; i < ui->napps; i++) if (!ui->apps[i].hidden && (ui->apps[i].grp >> g & 1)) gl[ng++] = i;
+        if (!ng || y + row_h - gap > y1) continue;
+        sort_ui = ui;
+        qsort(gl, ng, sizeof gl[0], cmp_label);
+        char view[32];
+        snprintf(view, sizeof view, "@%s", ui->groups[g]);
+        y += section_title(ui, c, y, ui->groups[g], ng, 5, view);
+        y += app_row(ui, c, y, gl, ng, 5) + gap;
+        grows++;
+    }
     struct { const char *title, *view; int *list, n, bit; } secs[3] = {
         { "Continue playing", "Continue", cont, ncont, HOME_CONT }, { "Recent", "Recent", rec, nrec, HOME_RECENT },
         { "New apps", "New", newl, nnew, HOME_NEW },
@@ -1561,7 +1711,7 @@ static void render_home(UI *ui, Canvas *c, int y0, int y1)
         y += section_title(ui, c, y, "Try something new today", ui->ntries, 5, NULL);
         y += app_row(ui, c, y, ui->tries, ui->ntries, 5) + gap;
     }
-    if (!(hs & (HOME_PINNED | HOME_CONT | HOME_RECENT | HOME_NEW)) && !(ui->set.try_today && ui->ntries) && y + P(80) <= y1)
+    if (!(hs & (HOME_PINNED | HOME_CONT | HOME_RECENT | HOME_NEW)) && !grows && !(ui->set.try_today && ui->ntries) && y + P(80) <= y1)
         text(c, M, y + P(50), "Choose what Home shows in Settings (the gear above).", P(26), 0, T->sub);
     else if (!nrec && !nfav && y + P(80) <= y1)
         text(c, M, y + P(50), "Tip: tap a category above, or the magnifier to search every app.", P(26), 0, T->sub);
@@ -1571,6 +1721,8 @@ static void render_home(UI *ui, Canvas *c, int y0, int y1)
 static const char *kb_rows[] = { "1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm" };
 
 static int kb_top(const Canvas *c) { return c->h - P(24) - 5 * P(98) - 4 * P(12); }
+
+static void render_keyboard(UI *ui, Canvas *c, const char *ok, int ok_kind, int ok_arg);
 
 static void render_search(UI *ui, Canvas *c, int y0)
 {
@@ -1615,7 +1767,15 @@ static void render_search(UI *ui, Canvas *c, int y0)
             text_c(c, W / 2, by + rh / 2 + P(6), buf, P(28), 0, T->sub);
         }
     }
-    // keyboard
+    render_keyboard(ui, c, "Done", HIT_HOME, 0);
+}
+
+// On-screen keyboard at the bottom (search and the group name): digits, letters, backspace, and a
+// last row of Clear, space and the ok button.
+static void render_keyboard(UI *ui, Canvas *c, const char *ok, int ok_kind, int ok_arg)
+{
+    const int W = c->w, M = P(32);
+    int ky = kb_top(c);
     int kgap = P(12), kh = P(98), kw = (W - 2 * M - 9 * kgap) / 10;
     fill(c, 0, ky - P(14), W, c->h - ky + P(14), T->night ? GREY(18) : T->mono ? WHITE : GREY(238));
     if (T->mono) fill(c, 0, ky - P(14), W, 3, BLACK);
@@ -1641,7 +1801,7 @@ static void render_search(UI *ui, Canvas *c, int y0)
         }
     }
     int y = ky + 4 * (kh + kgap), bw = (W - 2 * M - 3 * kgap) / 4;
-    struct { const char *l; int w, kind, arg; } last[3] = { { "Clear", bw, HIT_KEY, KEY_CLEAR }, { "space", 2 * bw + kgap, HIT_KEY, KEY_SPACE }, { "Done", bw, HIT_HOME, 0 } };
+    struct { const char *l; int w, kind, arg; } last[3] = { { "Clear", bw, HIT_KEY, KEY_CLEAR }, { "space", 2 * bw + kgap, HIT_KEY, KEY_SPACE }, { ok, bw, ok_kind, ok_arg } };
     int x = M;
     for (int i = 0; i < 3; i++) {
         Col bg = i == 2 ? head_accent() : kmod;
@@ -1658,6 +1818,41 @@ void ui_search_rect(const UI *ui, const Canvas *c, int *y0, int *y1)
     S = c->w / 1072.0f;
     *y0 = P(60) + P(132);  // below the status bar and header
     *y1 = kb_top(c) - P(14); // above the keyboard
+}
+
+// New group: a name box, what happens next, and the keyboard; the ok key makes the group with the app in it.
+static void render_name(UI *ui, Canvas *c, int y0)
+{
+    const int W = c->w, M = P(32);
+    char buf[96];
+    int qh = P(96);
+    rrect(c, M, y0, W - 2 * M, qh, qh / 2, P(3), head_accent(), T->bg);
+    char cl[GROUP_NAME];
+    clean_group_name(cl, ui->gname);
+    if (ui->gname[0]) {
+        snprintf(buf, sizeof buf, "%s|", cl);
+        text(c, M + P(40), y0 + qh / 2 + P(14), buf, P(40), 1, T->ink);
+        snprintf(buf, sizeof buf, "%d / %d", (int)strlen(ui->gname), GROUP_NAME - 1);
+        text_r(c, W - M - P(36), y0 + qh / 2 + P(10), buf, P(26), 0, T->sub);
+    } else text(c, M + P(40), y0 + qh / 2 + P(12), "Type a name, e.g. Puzzles", P(34), 0, T->sub);
+    int y = y0 + qh + P(56);
+    const App *a = ui->gname_app >= 0 && ui->gname_app < ui->napps ? &ui->apps[ui->gname_app] : NULL;
+    if (a) {
+        snprintf(buf, sizeof buf, "%s goes in the new group.", a->label);
+        char f[160];
+        fit(f, sizeof f, buf, P(30), 1, W - 2 * M);
+        text(c, M, y, f, P(30), 1, T->ink);
+        y += P(46);
+    }
+    char ln[3][160];
+    int n = wrap(ln, 3, "The group gets a row on Home. Add more apps to it with press and hold, then Groups. A group goes when its last app leaves it.", P(28), 0, W - 2 * M);
+    for (int i = 0; i < n; i++) text(c, M, y + i * P(40), ln[i], P(28), 0, T->sub);
+    y += n * P(40) + P(20);
+    if (cl[0] && find_group(ui, cl) >= 0) {
+        fit(buf, sizeof buf, "A group with this name exists: the app joins it.", P(28), 1, W - 2 * M);
+        text(c, M, y, buf, P(28), 1, head_accent());
+    }
+    render_keyboard(ui, c, "Make", HIT_GROUP, GROUP_CREATE);
 }
 
 // Settings: one row per option, each a row of choice buttons.
@@ -1751,18 +1946,24 @@ int ui_theme_now(const UI *ui)
 }
 
 // App menu (press and hold an app): a sheet at the bottom with the app's name, category and
-// description, and Open / Pin / Hide / Cancel. The screen behind it is inert; a tap above closes it.
+// description, and Open / Pin / Groups / Hide / Cancel. The screen behind it is inert; a tap above
+// closes it. "Groups…" turns the sheet into the group list: tap a group to add the app to it or take
+// it out, or New group to name one.
 static void render_menu(UI *ui, Canvas *c)
 {
     const App *a = &ui->apps[ui->menu - 1];
     const int W = c->w, H = c->h, pad = P(36), gap = P(16);
     char lines[3][160], buf[192];
-    int dn = a->desc[0] ? wrap(lines, 3, a->desc, P(28), 0, W - 2 * pad) : 0;
+    int sheet = ui->menu_groups;
+    int dn = !sheet && a->desc[0] ? wrap(lines, 3, a->desc, P(28), 0, W - 2 * pad) : 0;
     int ic = P(116), bh = P(104);
-    int sh = P(36) + ic + P(26) + dn * P(40) + (dn ? P(16) : 0) + bh + P(44);
+    int grows = (ui->ngroups + 1) / 2;
+    int body = sheet ? P(56) + grows * (bh + gap) + bh : dn * P(40) + (dn ? P(16) : 0) + bh;
+    int sh = P(36) + ic + P(26) + body + P(44);
     int y0 = H - sh;
+    if (y0 < 0) y0 = 0;
     ui->nhits = 0;
-    add_hit(ui, 0, 0, W, y0, HIT_MENU, MENU_CLOSE);
+    add_hit(ui, 0, 0, W, y0 > 0 ? y0 : 1, HIT_MENU, MENU_CLOSE);
     Col acc = head_accent(), bg = T->night ? GREY(22) : WHITE;
     rrect(c, -P(4), y0, W + P(8), sh + P(60), P(40), P(5), acc, bg);
     int y = y0 + P(36);
@@ -1771,23 +1972,52 @@ static void render_menu(UI *ui, Canvas *c)
     fit(buf, sizeof buf, a->label, P(46), 1, W - pad - tx);
     text(c, tx, y + P(54), buf, P(46), 1, T->ink);
     const char *st = a->hidden ? "hidden" : a->saved ? "game in progress" : a->isnew ? "new" : NULL;
-    if (a->uses > 0 && !st) snprintf(buf, sizeof buf, "%s · opened %d time%s", a->cat, a->uses, a->uses == 1 ? "" : "s");
+    int ing = 0;
+    for (int g = 0; g < ui->ngroups; g++) ing += a->grp >> g & 1;
+    if (sheet) snprintf(buf, sizeof buf, "%s · in %d group%s", a->cat, ing, ing == 1 ? "" : "s");
+    else if (a->uses > 0 && !st) snprintf(buf, sizeof buf, "%s · opened %d time%s", a->cat, a->uses, a->uses == 1 ? "" : "s");
     else if (st) snprintf(buf, sizeof buf, "%s · %s", a->cat, st);
     else snprintf(buf, sizeof buf, "%s", a->cat);
     char sub[192];
     fit(sub, sizeof sub, buf, P(28), 0, W - pad - tx);
     text(c, tx, y + P(98), sub, P(28), 0, T->mono ? BLACK : cat_color(a->cat));
     y += ic + P(26);
+    if (sheet) {
+        text(c, pad, y + P(34), ui->ngroups ? "Tap a group to add this app or take it out:" : "No groups yet. Make one, and it gets a row on Home:", P(28), 0, T->sub);
+        y += P(56);
+        int gw = (W - 2 * pad - gap) / 2;
+        for (int g = 0; g < ui->ngroups; g++) {
+            int x = pad + (g % 2) * (gw + gap), gy = y + (g / 2) * (bh + gap);
+            int in = a->grp >> g & 1;
+            fit(buf, sizeof buf, ui->groups[g], P(32), 1, gw - P(150));
+            button(c, x, gy, gw, bh, buf, P(32), in, 1, acc);
+            if (in) { // a tick: this app is in the group
+                Col tk = luma(acc) > 160 ? BLACK : WHITE;
+                float tx0 = x + P(34), ty0 = gy + bh / 2.0f;
+                seg(c, tx0, ty0, tx0 + P(14), ty0 + P(14), P(7), tk);
+                seg(c, tx0 + P(14), ty0 + P(14), tx0 + P(40), ty0 - P(16), P(7), tk);
+            }
+            add_hit(ui, x - gap / 2, gy - gap / 2, gw + gap, bh + gap, HIT_GROUP, g);
+        }
+        y += grows * (bh + gap);
+        int full = ui->ngroups >= MAX_GROUPS;
+        button(c, pad, y, gw, bh, full ? "8 groups (the most)" : "+ New group", P(32), 0, !full, acc);
+        if (!full) add_hit(ui, pad - gap / 2, y - gap / 2, gw + gap, bh + gap, HIT_GROUP, GROUP_NEW);
+        button(c, pad + gw + gap, y, gw, bh, "Done", P(32), 0, 1, acc);
+        add_hit(ui, pad + gw + gap / 2, y - gap / 2, gw + gap, bh + gap, HIT_MENU, MENU_CLOSE);
+        return;
+    }
     for (int i = 0; i < dn; i++) text(c, pad, y + P(30) + i * P(40), lines[i], P(28), 0, T->sub);
     y += dn * P(40) + (dn ? P(16) : 0);
-    struct { const char *l; int arg, on; } b[4] = {
-        { "Open", MENU_OPEN, 1 }, { a->fav ? "Unpin" : "Pin to Home", MENU_PIN, 0 },
+    struct { const char *l; int arg, on; } b[5] = {
+        { "Open", MENU_OPEN, 1 }, { a->fav ? "Unpin" : "Pin to Home", MENU_PIN, 0 }, { "Groups…", MENU_GROUPS, 0 },
         { a->hidden ? "Unhide" : "Hide", MENU_HIDE, 0 }, { "Cancel", MENU_CLOSE, 0 },
     };
-    int bw = (W - 2 * pad - 3 * gap) / 4;
-    for (int i = 0; i < 4; i++) {
+    int bw = (W - 2 * pad - 4 * gap) / 5;
+    for (int i = 0; i < 5; i++) {
         int x = pad + i * (bw + gap);
-        button(c, x, y, bw, bh, b[i].l, P(32), b[i].on, 1, acc);
+        fit(buf, sizeof buf, b[i].l, P(29), 1, bw - P(16));
+        button(c, x, y, bw, bh, buf, P(29), b[i].on, 1, acc);
         add_hit(ui, x - gap / 2, y - gap / 2, bw + gap, bh + gap, HIT_MENU, b[i].arg);
     }
 }
@@ -1833,6 +2063,12 @@ static void render_screen(UI *ui, Canvas *c)
         toast_draw(ui, c, H - P(120));
         return;
     }
+    if (ui->mode == MODE_NAME) {
+        y += render_header(ui, c, y, "New group", "Name it, then tap Make", 1);
+        render_name(ui, c, y + P(16));
+        toast_draw(ui, c, kb_top(c) - P(110));
+        return;
+    }
     if (ui->mode == MODE_SEARCH) {
         snprintf(sub, sizeof sub, "Search %d apps by name or description", ui->napps - count_hidden(ui));
         y += render_header(ui, c, y, "Search", sub, 1);
@@ -1843,7 +2079,7 @@ static void render_screen(UI *ui, Canvas *c)
     // MODE_APPS
     Col acc = ui->cat == 0 ? (T->night ? GREY(220) : GREY(40)) : cat_color(cn);
     int pseudo = is_pseudo(cn);
-    snprintf(title, sizeof title, "%s", !strcmp(cn, "All") ? "All apps" : !strcmp(cn, "Favorites") ? "Pinned" : !strcmp(cn, "Hidden") ? "Hidden apps" : cn);
+    snprintf(title, sizeof title, "%s", !strcmp(cn, "All") ? "All apps" : !strcmp(cn, "Favorites") ? "Pinned" : !strcmp(cn, "Hidden") ? "Hidden apps" : cn[0] == '@' ? cn + 1 : cn);
     snprintf(sub, sizeof sub, "%d app%s · page %d of %d", ui->nview, ui->nview == 1 ? "" : "s", ui->page + 1, ui_pages(ui));
     y += render_header(ui, c, y, title, sub, pseudo);
     y += P(16);
@@ -1852,6 +2088,8 @@ static void render_screen(UI *ui, Canvas *c)
     if (ui->index_mode) render_index(ui, c, y + P(10), fy - P(24) - y, acc);
     else render_grid(ui, c, y, fy - P(24));
     if (!ui->nview) text(c, M, y + P(60), !strcmp(cn, "Favorites") ? "Nothing pinned yet: press and hold any app, then Pin." : !strcmp(cn, "Hidden") ? "No hidden apps." : "No apps here.", P(32), 0, T->sub);
+    else if (cn[0] == '@' && ui->page == ui_pages(ui) - 1 && ui->nview % ui_per_page(ui) && ui->nview % ui_per_page(ui) <= ui_per_page(ui) - layout_cols[ui->set.layout])
+        text(c, M, fy - P(50), "Press and hold an app, then Groups, to take it out of this group.", P(24), 0, T->sub);
     render_footer(ui, c, acc);
     toast_draw(ui, c, fy - P(100));
 }
@@ -1930,19 +2168,81 @@ int ui_longpress(UI *ui, const Hit *h)
 {
     if (!h || h->kind != HIT_APP || h->arg < 0 || h->arg >= ui->napps) return UI_IGNORED;
     ui->menu = h->arg + 1;
+    ui->menu_groups = 0;
     return UI_REDRAW;
+}
+
+// back from the name screen to where the group was asked for (search keeps its query)
+static void leave_name(UI *ui)
+{
+    int prev = ui->gname_prev;
+    if (prev < MODE_HOME || prev > MODE_SETTINGS) prev = MODE_HOME;
+    ui->mode = prev;
+    ui->gname[0] = 0;
+    if (prev == MODE_SEARCH) ui_search(ui);
+    if (prev == MODE_APPS) refresh_view(ui);
+}
+
+// add the app to group g, or take it out (a group with no apps left goes)
+static void toggle_group(UI *ui, App *a, int g)
+{
+    char name[GROUP_NAME];
+    snprintf(name, sizeof name, "%s", ui->groups[g]);
+    a->grp ^= 1u << g;
+    ui->dirty_groups = 1;
+    if (a->grp >> g & 1) snprintf(ui->toast, sizeof ui->toast, "Added %s to %s", a->label, name);
+    else if (group_members(ui, g)) snprintf(ui->toast, sizeof ui->toast, "Took %s out of %s", a->label, name);
+    else {
+        int viewing = ui->mode == MODE_APPS && group_of_cat(ui, ui->cats[ui->cat]) == g;
+        drop_group(ui, g);
+        sync_group_views(ui);
+        snprintf(ui->toast, sizeof ui->toast, "%s had no apps left, so it is gone", name);
+        if (viewing) { ui->mode = MODE_HOME; ui->menu = ui->menu_groups = 0; return; }
+    }
+    if (ui->mode == MODE_APPS && ui->cats[ui->cat][0] == '@') refresh_view(ui);
 }
 
 int ui_apply(UI *ui, const Hit *h)
 {
     if (!h) return UI_IGNORED;
-    if (ui->menu && h->kind != HIT_MENU) { ui->menu = 0; return UI_REDRAW; } // a swipe or a stale target: just close the menu
+    if (ui->menu && h->kind != HIT_MENU && h->kind != HIT_GROUP) { ui->menu = ui->menu_groups = 0; return UI_REDRAW; } // a swipe or a stale target: just close the menu
     switch (h->kind) {
+    case HIT_GROUP: {
+        if (ui->mode == MODE_NAME && h->arg == GROUP_CREATE) {
+            int ai = ui->gname_app;
+            char cl[GROUP_NAME];
+            clean_group_name(cl, ui->gname);
+            if (!cl[0]) { snprintf(ui->toast, sizeof ui->toast, "Type a name for the group first"); return UI_REDRAW; }
+            int existed = find_group(ui, cl) >= 0, g = add_group(ui, cl);
+            if (g < 0 || ai < 0 || ai >= ui->napps) { leave_name(ui); return UI_REDRAW; }
+            ui->apps[ai].grp |= 1u << g;
+            ui->dirty_groups = 1;
+            sync_group_views(ui);
+            if (existed) snprintf(ui->toast, sizeof ui->toast, "Added %s to %s", ui->apps[ai].label, ui->groups[g]);
+            else snprintf(ui->toast, sizeof ui->toast, "Made %s with %s in it", ui->groups[g], ui->apps[ai].label);
+            leave_name(ui);
+            return UI_REDRAW;
+        }
+        int ai = ui->menu - 1;
+        if (!ui->menu_groups || ai < 0 || ai >= ui->napps) return UI_IGNORED;
+        if (h->arg == GROUP_NEW) {
+            if (ui->ngroups >= MAX_GROUPS) return UI_IGNORED;
+            int prev = ui->mode;
+            ui_set_mode(ui, MODE_NAME);
+            ui->gname_app = ai;
+            ui->gname_prev = prev;
+            return UI_REDRAW;
+        }
+        if (h->arg < 0 || h->arg >= ui->ngroups) return UI_IGNORED;
+        toggle_group(ui, &ui->apps[ai], h->arg);
+        return UI_REDRAW;
+    }
     case HIT_MENU: {
         int ai = ui->menu - 1;
-        if (ai < 0 || ai >= ui->napps) { ui->menu = 0; return UI_REDRAW; }
+        if (ai < 0 || ai >= ui->napps) { ui->menu = ui->menu_groups = 0; return UI_REDRAW; }
         if (h->arg == MENU_OPEN) return UI_LAUNCH;
-        ui->menu = 0;
+        if (h->arg == MENU_GROUPS) { ui->menu_groups = 1; return UI_REDRAW; }
+        ui->menu = ui->menu_groups = 0;
         if (h->arg == MENU_PIN) toggle_pin(ui, &ui->apps[ai]);
         if (h->arg == MENU_HIDE) toggle_hidden(ui, &ui->apps[ai]);
         return UI_REDRAW;
@@ -1955,6 +2255,7 @@ int ui_apply(UI *ui, const Hit *h)
         ui_set_mode(ui, MODE_HOME);
         return UI_REDRAW;
     case HIT_BACK:
+        if (ui->mode == MODE_NAME) { leave_name(ui); return UI_REDRAW; }
         ui_set_mode(ui, ui->mode == MODE_APPS && !strcmp(ui->cats[ui->cat], "Hidden") ? MODE_SETTINGS : MODE_HOME);
         return UI_REDRAW;
     case HIT_SEARCH:
@@ -1969,6 +2270,15 @@ int ui_apply(UI *ui, const Hit *h)
         ui_set_cat(ui, h->arg);
         return UI_REDRAW;
     case HIT_KEY: {
+        if (ui->mode == MODE_NAME) {
+            size_t n = strlen(ui->gname);
+            if (h->arg == KEY_BKSP) { if (!n) return UI_IGNORED; ui->gname[n - 1] = 0; }
+            else if (h->arg == KEY_CLEAR) { if (!n) return UI_IGNORED; ui->gname[0] = 0; }
+            else if (n + 1 < sizeof ui->gname && !(h->arg == ' ' && (n == 0 || ui->gname[n - 1] == ' '))) { ui->gname[n] = (char)h->arg; ui->gname[n + 1] = 0; }
+            else return UI_IGNORED;
+            return UI_KEY;
+        }
+        if (ui->mode != MODE_SEARCH) return UI_IGNORED;
         size_t n = strlen(ui->query);
         if (h->arg == KEY_BKSP) { if (!n) return UI_IGNORED; ui->query[n - 1] = 0; }
         else if (h->arg == KEY_CLEAR) { if (!n) return UI_IGNORED; ui->query[0] = 0; }
