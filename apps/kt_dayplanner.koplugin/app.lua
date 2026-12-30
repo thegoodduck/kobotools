@@ -14,29 +14,35 @@ return function(on_close)
         for d, v in pairs(plans) do if K.dayNum(d) and K.dayNum(K.today()) - K.dayNum(d) < 30 then keep[d] = v end end
         plans = keep; st:saveSetting("plans", plans); st:flush()
     end
+    -- two columns of 9 hours (06-14, 15-23), so each hour is a tall enough touch target
+    local COLS = 2
+    local PER = math.ceil((END - START + 1) / COLS)
     local function paint(bb, x, y, w, h)
         local n = END - START + 1
-        local rh = math.floor(h / n)
+        local cw, rh = math.floor(w / COLS), math.floor(h / PER)
         local now = os.date("*t")
         local s = slots()
         for i = 0, n - 1 do
             local hr = START + i
-            local yy = y + i * rh
-            K.drawText(bb, string.format("%02d:00", hr), 26, x, yy, 120, rh, K.DARK, true)
+            local cx = x + math.floor(i / PER) * cw
+            local yy = y + (i % PER) * rh
+            K.drawText(bb, string.format("%02d:00", hr), 26, cx, yy, 100, rh, K.DARK, true)
             local e = s[tostring(hr)]
-            K.rbox(bb, x + 130, yy + 2, w - 130, rh - 4, e and CATS[e.c][2] or K.WHITE, K.LIGHT, 1, 8)
-            if e then K.drawTextL(bb, e.t, 28, x + 145, yy + math.floor((rh - 34) / 2), K.BLACK) end
+            local cat = e and CATS[e.c] or CATS[1]
+            K.rbox(bb, cx + 104, yy + 3, cw - 114, rh - 6, e and cat[2] or K.WHITE, K.LIGHT, 1, 8)
+            if e then K.drawWrapped(bb, e.t, 26, cx + 116, yy + 12, cw - 138, K.BLACK, false, 1.2) end
             if day == K.today() and now.hour == hr then
                 local my = yy + math.floor(rh * now.min / 60)
-                K.fill(bb, x + 120, my - 2, w - 120, 5, K.C.red)
-                K.circle(bb, x + 120, my, 10, K.C.red)
+                K.fill(bb, cx + 96, my - 2, cw - 106, 5, K.C.red)
+                K.circle(bb, cx + 96, my, 10, K.C.red)
             end
         end
     end
     local function tap(tx, ty)
-        local n = END - START + 1
-        local rh = math.floor(G.bh / n)
-        local hr = START + math.floor(ty / rh)
+        local cw, rh = math.floor(G.bw / COLS), math.floor(G.bh / PER)
+        local c, r = math.floor(tx / cw), math.floor(ty / rh)
+        if c < 0 or c >= COLS or r < 0 or r >= PER then return end
+        local hr = START + c * PER + r
         if hr > END then return end
         local s = slots()
         local e = s[tostring(hr)]
