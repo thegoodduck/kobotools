@@ -423,6 +423,7 @@ local function generatePuzzle(n, budget)
             end
         end
         if fallback and os.clock() - t0 > budget then return fallback end
+        if os.clock() - t0 > budget * 5 then return fallback end -- never spin forever (the caller says "try New")
     end
 end
 -- ===== end logic =====

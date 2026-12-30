@@ -4,6 +4,7 @@ return function(on_close)
     K.seed()
     local st = K.settings("futoshiki")
     local N = st:readSetting("n", 5)
+    if type(N) ~= "number" or N % 1 ~= 0 or N < 4 or N > 7 then N = 5 end -- a damaged setting must not stop the app from opening
     local sol, g, given, hs, vs, G -- hs[r][c]: relation between (r,c) and (r,c+1): 1 '<', 2 '>'
     local function latin(n)
         local s = {}

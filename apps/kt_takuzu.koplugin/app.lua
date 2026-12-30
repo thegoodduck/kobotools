@@ -5,6 +5,7 @@ return function(on_close)
     local st = K.settings("takuzu")
     local sizes = { 6, 8, 10 }
     local si = st:readSetting("size", 1)
+    if not sizes[si] then si = 1 end -- a damaged setting must not stop the app from opening
     local N, sol, givens, g, G
     local function valid(a, n)
         -- partial validity check for grid a (0 empty, 1, 2)

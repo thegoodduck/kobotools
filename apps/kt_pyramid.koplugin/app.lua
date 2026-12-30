@@ -338,9 +338,11 @@ function C.session(app, max_hist)
     max_hist = max_hist or 150
     function S:load()
         if not self.st then return nil end
-        self.stats = self.st:readSetting("stats") or {}
+        self.stats = self.st:readSetting("stats")
+        if type(self.stats) ~= "table" then self.stats = {} end
         local ok, g = pcall(function() return self.st:readSetting("game") end)
-        self.hist = self.st:readSetting("hist") or {}
+        self.hist = self.st:readSetting("hist")
+        if type(self.hist) ~= "table" then self.hist = {} end
         if ok then return g end
     end
     function S:save(g)
@@ -362,7 +364,9 @@ function C.session(app, max_hist)
     function S:clear() self.hist = {} end
     function S:stat(key)
         local s = self.stats[key]
-        if not s then s = { played = 0, won = 0 }; self.stats[key] = s end
+        if type(s) ~= "table" then s = {}; self.stats[key] = s end
+        if type(s.played) ~= "number" then s.played = 0 end
+        if type(s.won) ~= "number" then s.won = 0 end
         return s
     end
     return S
@@ -393,7 +397,16 @@ local __kt_app = function(on_close)
         st.stock = deck
         return st
     end
-    if type(g) ~= "table" or type(g.pyr) ~= "table" or #g.pyr ~= 28 then
+    -- a saved game (or undo step) from a damaged file is replaced by a new deal instead of breaking the app
+    local function okCard(id) return type(id) == "number" and id % 1 == 0 and id >= 16 and id < 80 and id % 16 >= 1 and id % 16 <= 13 end
+    local function okPile(p) if type(p) ~= "table" then return false end for _, v in ipairs(p) do if not okCard(v) then return false end end return true end
+    local function okGame(t)
+        if type(t) ~= "table" or type(t.pyr) ~= "table" or not okPile(t.stock) or not okPile(t.waste) then return false end
+        if type(t.recycles) ~= "number" or type(t.removed) ~= "number" or type(t.moves) ~= "number" then return false end
+        for i = 1, 28 do if t.pyr[i] ~= 0 and not okCard(t.pyr[i]) then return false end end
+        return true
+    end
+    if not okGame(g) then
         g = newGameState()
         S:clear()
     end
@@ -573,7 +586,7 @@ local __kt_app = function(on_close)
     local function undo()
         if g.over then msg = "Game finished - press New" refresh(false) return end
         local snap = S:pop()
-        if not snap then msg = "Nothing to undo" refresh(false) return end
+        if not okGame(snap) then S:clear() msg = "Nothing to undo" refresh(false) return end
         g, sel, msg = snap, nil, ""
         S:save(g)
         refresh(false)

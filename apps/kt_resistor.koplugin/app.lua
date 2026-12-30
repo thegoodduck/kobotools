@@ -9,6 +9,8 @@ return function(on_close)
     local sel = 1
     local G
     local tol = { { "Gold ±5%", gold }, { "Silver ±10%", silver }, { "Brown ±1%", K.C.brown }, { "Red ±2%", K.C.red } }
+    -- a damaged setting must not stop the app from opening
+    if type(b) ~= "table" or not (bandc[b[1]] and bandc[b[2]] and bandc[b[3]] and tol[b[4]]) then b = { 2, 3, 3, 1 } end
     local function value()
         local v = ((b[1] - 1) * 10 + (b[2] - 1)) * 10 ^ (b[3] - 1)
         local s
