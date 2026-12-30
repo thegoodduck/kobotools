@@ -1,6 +1,7 @@
 -- Mū tōrere: the Māori game on an eight-pointed star; block your opponent so they cannot move
 return function(on_close)
     local K = require("ktkit")
+    -- ENGINE START
     local D = require("ktduel")
     -- points 1..8 round the star (kewai), 0 is the centre (pūtahi)
     local function nb(k, d) return (k - 1 + d) % 8 + 1 end
@@ -37,6 +38,13 @@ return function(on_close)
         return #moves(t)
     end
     local function eval(s) return (mob(s, 1) - mob(s, 2)) * 10 end
+    local function newState()
+        local b = { [0] = 0 }
+        for k = 1, 4 do b[k] = 1 end
+        for k = 5, 8 do b[k] = 2 end
+        return { b = b, turn = 1, ply = 0 }
+    end
+    -- ENGINE END
     local COL = { K.BLACK, K.WHITE }
     local function pos(k, w, h)
         local cx, cy = math.floor(w / 2), math.floor(h / 2)
@@ -49,12 +57,7 @@ return function(on_close)
         app = "mutorere", title = "Mū tōrere", color = K.rgb(0x5A, 0x3A, 0x2A), on_close = on_close,
         names = { "Black", "White" }, ai = "ab", ai_time = { 0.3, 1, 2.5 }, ai_depth = { 2, 8, 40 }, noise = 30,
         rules = "A Māori game from Aotearoa New Zealand, played on an eight-pointed star.\n\nEach player has four pieces, starting on four neighbouring points of the star. The centre (the pūtahi) starts empty.\n\nOn your turn move one piece to an empty spot:\n• along the rim to a neighbouring point;\n• from a point into the centre, but only if that piece is next to one of your opponent's pieces;\n• from the centre out to any empty point.\n\nThere is only ever one empty spot, so every move is forced to some degree. If you cannot move, you lose. After " .. LIMIT .. " moves in all the game is a draw.\n\nTap a piece next to the empty spot (or the piece in the centre) to move it there.",
-        new = function()
-            local b = { [0] = 0 }
-            for k = 1, 4 do b[k] = 1 end
-            for k = 5, 8 do b[k] = 2 end
-            return { b = b, turn = 1, ply = 0 }
-        end,
+        new = newState,
         moves = moves, play = play, over = over, eval = eval,
         status = function(s) return string.format("move %d of %d", s.ply + 1, LIMIT) end,
         result_text = function(s, r)
