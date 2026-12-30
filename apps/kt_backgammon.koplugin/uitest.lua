@@ -2,6 +2,22 @@
 -- script reads the saved game, asks the rules engine for a legal move and taps it on the board,
 -- so hits, bar entries, the forced-move rules and the computer's replies all run in the app.
 local ui = ...
+-- the dialog a user sees on top (a toast takes no taps), and closing it the way they would:
+-- tap an InfoMessage, Close a viewer, Cancel a confirm box or a choice list
+local DLG = { InfoMessage = "^infomessage", TextViewer = "^button Close$", ConfirmBox = "^button Cancel$", ButtonDialog = "^button Cancel$" }
+local function topDialog()
+    for i = #ui.shown, 1, -1 do
+        local w = ui.shown[i]
+        if type(w) == "table" and not w.toast then return DLG[w.__name] and w or nil end
+    end
+end
+local function closeDialogs()
+    for _ = 1, 8 do
+        local w = topDialog()
+        if not w then return end
+        ui.press(DLG[w.__name])
+    end
+end
 local E = dofile("tools/lib/engine.lua")("apps/kt_backgammon.koplugin/app.lua", { "legalMoves" })
 local path = (os.getenv("KT_MOCK_DATA") or "/tmp/ktmock-backgammon") .. "/backgammon/state.lua"
 local function state() local ok, t = pcall(dofile, path) return ok and t and t.game end
@@ -18,8 +34,7 @@ local function tapAt(b)
 end
 local moved, turns, wrong = 0, 0, 0
 for _ = 1, 60 do
-    if has("OK") then ui.press("OK") end
-    if has("Close") then ui.press("Close") end
+    closeDialogs()
     local g = state()
     if g and g.turn == -1 then ui.timers(4) g = state() end
     -- no saved game yet (a new game is saved at its first roll), or white to roll
@@ -38,6 +53,7 @@ for _ = 1, 60 do
             local before = #g.dice
             tapAt(m[1] == 25 and 25 or m[1])
             tapAt(m[2])
+            closeDialogs() -- a won game's message
             local g2 = state()
             if not g2 or #g2.dice < before or g2.turn ~= 1 then moved = moved + 1
             else
@@ -48,6 +64,8 @@ for _ = 1, 60 do
         ui.timers(4)
     end
 end
+closeDialogs()
+ui.check(not topDialog(), "no dialog left open")
 ui.check(turns >= 20, "played at least 20 turns (" .. turns .. ")")
 ui.check(moved >= 40, "made at least 40 moves by tapping (" .. moved .. ")")
 ui.check(wrong == 0, "every legal move tapped was taken (" .. wrong .. " missed)")
