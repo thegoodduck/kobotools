@@ -3,7 +3,9 @@ return function(on_close)
     local K = require("ktkit")
     K.seed()
     local st = K.settings("linkup")
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
     local level = st:readSetting("level", 1)
+    if not okn(level, 1, 1e6) then level = 1 end -- a damaged level starts again at 1
     local N, ends, owner, paths, active, G, won
     local COLS = { K.C.red, K.C.blue, K.C.green, K.C.yellow, K.C.orange, K.C.purple, K.C.cyan, K.C.pink, K.C.brown, K.C.lime, K.C.navy, K.C.teal }
     local function setup()
@@ -163,7 +165,21 @@ return function(on_close)
     local U = K.undo(function() return { paths } end)
     G = K.game{ keep = { app = "linkup",
         get = function() if won then return nil end return { level = level, N = N, ends = ends, owner = owner, paths = paths } end,
-        set = function(t) if t.level ~= level or type(t.ends) ~= "table" or type(t.owner) ~= "table" or type(t.paths) ~= "table" or #t.owner ~= t.N then return false end N, ends, owner, paths, active, won = t.N, t.ends, t.owner, t.paths, nil, false end },
+        set = function(t)
+            -- a damaged saved puzzle is checked whole before use (ktkit then makes a new one)
+            if t.level ~= level or type(t.ends) ~= "table" or type(t.owner) ~= "table" or type(t.paths) ~= "table" or #t.owner ~= t.N then return false end
+            if t.N ~= math.min(9, 5 + math.floor((level - 1) / 2)) then return false end
+            local function col(v) return v == nil or okn(v, 1, #COLS) end
+            for r = 1, t.N do
+                if type(t.ends[r]) ~= "table" or type(t.owner[r]) ~= "table" then return false end
+                for c = 1, t.N do if not col(t.ends[r][c]) or not col(t.owner[r][c]) then return false end end
+            end
+            for k, p in pairs(t.paths) do
+                if not okn(k, 1, #COLS) or type(p) ~= "table" then return false end
+                for _, q in ipairs(p) do if type(q) ~= "table" or not okn(q[1], 1, t.N) or not okn(q[2], 1, t.N) then return false end end
+            end
+            N, ends, owner, paths, active, won = t.N, t.ends, t.owner, t.paths, nil, false
+        end },
         title = "Link Up", color = K.C.blue, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
         { { text = "Next ▶", callback = function() U.reset(); if won then level = level + 1 end setup(); rebuildOwner(); status(); G.redraw(true) end },
           { text = "Clear", callback = U.wrap(function() for col in pairs(paths) do paths[col] = {} end active = nil; won = false; rebuildOwner(); status(); G.redraw() end) },
