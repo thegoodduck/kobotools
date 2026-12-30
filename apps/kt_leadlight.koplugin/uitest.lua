@@ -16,9 +16,9 @@ local function saved()
     return ok and type(t) == "table" and type(t.game) == "table" and M.restore(t.game.s) or nil
 end
 local function played() return tonumber(file("state.lua"):match('%["played"%] = (%d+)') or "0") end
--- board 1012 x 976 at 1072 x 1448: squares of 132 from (176, 104); dice of 142 at x 146 + 288 k, y 788
-local function sq(c) local x, y = M.xy(c) ui.tapBoard((176 + (x - 0.5) * 132) / 1012, (104 + (y - 0.5) * 132) / 976) end
-local function die(k) ui.tapBoard((146 + (k - 1) * 288 + 71) / 1012, (788 + 71) / 976) end
+-- board 1012 x 976 at 1072 x 1448: squares of 126 from (191, 134); dice of 136 at x 151 + 287 (k - 1), y 788
+local function sq(c) local x, y = M.xy(c) ui.tapBoard((191 + (x - 0.5) * 126) / 1012, (134 + (y - 0.5) * 126) / 976) end
+local function die(k) ui.tapBoard((151 + (k - 1) * 287 + 68) / 1012, (788 + 68) / 976) end
 
 ui.check(has("Tint −") and has("Tint +") and has("Hint") and has("Undo") and has("New") and has("Records") and has("How to play"), "buttons")
 ui.press("How to play")
@@ -74,7 +74,7 @@ ui.check(not file("game.lua"):find('%["s"%]'), "a finished window is not kept to
 -- a tap beside the panel shows the window; again shows the panel; then the panel starts the next window
 sq(1)
 sq(1)
-ui.tapBoard((176 + 330) / 1012, (104 + 330) / 976)
+ui.tapBoard((191 + 315) / 1012, (134 + 315) / 976)
 local n = saved()
 ui.check(n and n.round == 1 and not n.over, "the panel starts a new window")
 die(1) die(2)

@@ -104,7 +104,7 @@ return function(on_close)
         end
         local left = M.ROUNDS - s.round + 1
         local r = "Round " .. s.round .. " of " .. M.ROUNDS .. (left == 1 and " (last)" or "") .. ": "
-        if not sel then return r .. "tap a die for the glass colour." end
+        if not sel then return r .. "tap a die for the colour." end
         local t = NAMES[val(sel)] .. " glass: tap a marked square"
         if not line then return t .. ", or a die for the line." end
         return t .. " in " .. lineText(val(line)) .. "."
@@ -116,9 +116,9 @@ return function(on_close)
     local function geo(w, h)
         local top = 92
         local tray = 196
-        local cs = math.floor(math.min(w - 40, h - top - tray - 28) / M.N)
+        local cs = math.floor(math.min(w - 120, h - top - tray - 58) / M.N)
         local gx = math.floor((w - cs * M.N) / 2)
-        local gy = top + 12
+        local gy = top + 42 -- room for the column numbers
         return cs, gx, gy, top, gy + cs * M.N + 16
     end
 
@@ -156,7 +156,10 @@ return function(on_close)
         local third = math.floor((w - 32) / 3)
         local boxes = {
             { s.over and "Done" or (s.round .. " / " .. M.ROUNDS), s.daily and ("Today's window") or "Round" },
-            { tostring(score), "Score" },
+            { tostring(score), (function()
+                for _, r in ipairs(M.RIBBONS) do if score < r[2] then return "Score  ·  " .. r[1]:lower() .. " at " .. r[2] end end
+                return "Score  ·  gold!"
+            end)() },
             { "", "Tints" },
         }
         for k = 1, 3 do
@@ -173,8 +176,16 @@ return function(on_close)
             end
         end
 
-        -- the window
+        -- the window, with its row and column numbers (what a line die points at)
         local tg = (not s.over) and targets() or {}
+        local lineDie = (not s.over) and sel and (line and { line } or others(sel)) or {}
+        local hot = {}
+        for _, l in ipairs(lineDie) do hot[val(l)] = true end
+        for k = 1, M.N do
+            local col = hot[k] and INK or K.DARK
+            K.drawText(bb, tostring(k), hot[k] and 30 or 24, gx + (k - 1) * cs, gy - 44, cs, 30, col, hot[k])
+            K.drawText(bb, tostring(k), hot[k] and 30 or 24, gx - 56, gy + (k - 1) * cs, 40, cs, col, hot[k])
+        end
         K.fill(bb, gx - 12, gy - 12, cs * M.N + 24, cs * M.N + 24, LEAD)
         local state = {}
         for id, p in ipairs(lay.panels) do state[id] = M.panel(s.g, p) end
@@ -343,7 +354,7 @@ return function(on_close)
         prev, s = s, t
         local v = s.g[c]
         clearPick()
-        local msg = NAMES[v]:gsub("^%l", string.upper) .. " glass set" .. (earned > 0 and ": a jewel, +1 tint." or ".")
+        local msg = "Set " .. NAMES[v] .. (earned > 0 and ", +1 tint." or ".")
         if s.over then
             finished()
             local sc = M.score(s)
