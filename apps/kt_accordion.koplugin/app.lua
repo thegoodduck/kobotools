@@ -19,10 +19,12 @@ return function(on_close)
         G.set(#piles == 1 and "One pile — you win!" or string.format("%d piles left   best %d%s", #piles, best, anyMove() and "" or "   (no moves left)"))
     end
     local PER = 8
-    local function geo(w) local cw = math.floor(w / PER) - 6; return cw, math.floor(cw * 1.3) end
+    -- cards a little shorter when needed so all 7 rows of the full deal fit on the board (the last row,
+    -- cards 49-52, used to fall off the bottom)
+    local function geo(w, h) local cw = math.floor(w / PER) - 6; return cw, math.min(math.floor(cw * 1.3), math.floor((h - 6) / 7) - 8) end
     local function paint(bb, x, y, w, h)
         K.fill(bb, x, y, w, h, K.C.felt)
-        local cw, ch = geo(w)
+        local cw, ch = geo(w, h)
         for i, c in ipairs(piles) do
             local cx, cy = x + ((i - 1) % PER) * (cw + 6) + 3, y + math.floor((i - 1) / PER) * (ch + 8) + 6
             if cy + ch > y + h then break end
@@ -32,7 +34,7 @@ return function(on_close)
         end
     end
     local function tap(tx, ty)
-        local cw, ch = geo(G.bw)
+        local cw, ch = geo(G.bw, G.bh)
         local i = math.floor(ty / (ch + 8)) * PER + math.floor(tx / (cw + 6)) + 1
         if not piles[i] then return end
         if sel and canMove(sel, i) then

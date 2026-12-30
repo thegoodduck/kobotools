@@ -128,6 +128,8 @@ function H.fakeK(store, A)
         A.G = G
         return G
     end
+    -- cards drawn by the last paint: A.drawn = { { x, y, w, h, rank, suit, faceup }, ... }
+    function K.card(bb, x, y, w, h, r, s, up) A.drawn = A.drawn or {}; A.drawn[#A.drawn + 1] = { x, y, w, h, r, s, up } end
     -- drawing: every other K function does nothing
     return setmetatable(K, { __index = function() return noop end })
 end
@@ -149,6 +151,7 @@ function H.open(name, opts)
     fn()(function() A.closed = true end)
     package.loaded["ktkit"] = prev
     function A.tap(x, y) A.o.tap(x, y) end
+    function A.paint() A.drawn = {}; A.o.paint({}, 0, 0, A.bw, A.bh); return A.drawn end
     function A.press(pat)
         for _, r in ipairs(A.o.rows or {}) do
             for _, sp in ipairs(r) do
