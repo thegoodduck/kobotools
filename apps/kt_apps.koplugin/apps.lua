@@ -160,6 +160,7 @@ return {
     { name = "outpost", label = "Outpost", desc = "Turn-based colony on a dusty planet: balance oxygen, water, food and power, survive storms and meteors for 40 sols", cat = "Games" },
     { name = "vanguard", label = "Vanguard", desc = "Turn-based tactics campaign: lead a knight, archer, mage and cleric through 8 battles on forest and river maps", cat = "Games" },
     { name = "hamlet", label = "Hamlet", desc = "Village-building puzzle: place 36 houses, parks, shops, mills, wells and towers where their neighbours score best; a new daily village every day", cat = "Games" },
+    { name = "prowl", label = "Prowl", desc = "Stealth puzzle: slip past lantern-carrying guards on their fixed routes, take every gem and reach the door; 24 heists and a daily one", cat = "Games" },
     { name = "morris", label = "Nine Men's Morris", desc = "Mills strategy board game vs computer or a friend", cat = "Games" },
     { name = "pig", label = "Pig Dice", desc = "Roll as long as you dare — a 1 loses your turn total. First to 100 vs CPU", cat = "Games" },
     { name = "futoshiki", label = "Futoshiki", desc = "Latin-square logic puzzle with greater-than signs, 4x4 to 7x7", cat = "Games" },
