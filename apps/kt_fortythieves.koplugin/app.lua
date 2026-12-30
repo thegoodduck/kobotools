@@ -195,7 +195,12 @@ return function(on_close)
             if t.found or t.col then
                 local r = moveTo(t.found and { found = true } or { col = t.col })
                 if r == true then return after() end
-                if r == "cap" then G.set("Too many cards to move at once: free a column first") end
+                if r == "cap" then
+                    -- say why, rather than picking up the tapped column (which hid this message)
+                    sel = nil
+                    G.set("Too many cards to move at once: free a column first")
+                    return G.redraw()
+                end
             end
             sel = nil
             G.redraw()

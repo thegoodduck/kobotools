@@ -245,18 +245,21 @@ end
 -- what moved between two states of a one-deck game. piles(state) -> { name = { cards } } (cards {r, s});
 -- returns { { to = name, below = card or nil, first = card, n = count, from = name } } for every pile that
 -- gained cards on top, or nil plus a reason when a card vanished or turned up twice.
-function H.moved(piles, before, after)
+-- key(card) names a card (default rank and suit; pass function(c) return c end to tell apart the
+-- cards of a two-deck game by identity, when before and after share their card tables)
+function H.moved(piles, before, after, key)
+    key = key or function(c) return c.s * 16 + c.r end
     local loc = {}
-    for name, p in pairs(piles(before)) do for i, c in ipairs(p) do loc[c.s * 16 + c.r] = { name, i } end end
+    for name, p in pairs(piles(before)) do for i, c in ipairs(p) do loc[key(c)] = { name, i } end end
     local out = {}
     for name, p in pairs(piles(after)) do
         local first
         for i, c in ipairs(p) do
-            local l = loc[c.s * 16 + c.r]
+            local l = loc[key(c)]
             if not first and (not l or l[1] ~= name) then first = i end
         end
         if first then
-            local l = loc[p[first].s * 16 + p[first].r]
+            local l = loc[key(p[first])]
             out[#out + 1] = { to = name, below = p[first - 1], first = p[first], n = #p - first + 1, from = l and l[1] }
         end
     end
