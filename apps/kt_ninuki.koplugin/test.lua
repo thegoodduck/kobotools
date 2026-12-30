@@ -1,6 +1,6 @@
 -- Ninuki-renju rules: pair captures in all eight directions (exactly two stones, not one or three,
 -- and placing into a flanked gap is safe), several pairs at once, five pairs win (or 7, or off),
--- five or more in a row wins, a full board is a draw, the computer takes a win, and random games.
+-- Black's first stone on the centre (move list and taps), five or more in a row wins, a full board is a draw, the computer takes a win, and random games.
 -- Run: luajit apps/kt_ninuki.koplugin/test.lua
 local n, bad = 0, 0
 local function check(ok, what) n = n + 1; if not ok then bad = bad + 1; print("FAIL " .. what) end end
@@ -37,7 +37,37 @@ local function S(N, stones, turn, caps, goal)
 end
 do
     local s = g.new(opt, {})
-    check(s.n == 15 and s.goal == 5 and s.turn == 1 and #g.moves(s) == 225, "start: empty 15x15, five pairs to win, Black first")
+    local ms = g.moves(s)
+    check(s.n == 15 and s.goal == 5 and s.turn == 1 and #ms == 1 and ms[1][1] == 8 and ms[1][2] == 8,
+        "start: empty 15x15, five pairs to win, Black first, and the only first move is the centre")
+    local t = g.play(s, ms[1])
+    check(#g.moves(t) == 224, "after the centre stone, White may play any of the 224 empty points")
+end
+-- the first stone: a human tap off the centre is refused with a message, a tap on the centre plays there
+for _, N in ipairs({ 13, 15, 19 }) do
+    local s = g.new({ n = N, goal = 5 }, {})
+    local w, h = 1000, 1100
+    local cs = math.floor(math.min(w, h - 70) / N)
+    local ox, oy = math.floor((w - cs * (N - 1)) / 2), 70 + math.floor((h - 70 - cs * (N - 1)) / 2)
+    local function xy(r, c) return ox + (c - 1) * cs, oy + (r - 1) * cs end
+    local said
+    local ctx = { info = function(t) said = t end }
+    local m = math.ceil(N / 2)
+    local x, y = xy(1, 1)
+    local r1 = g.tap(s, {}, x, y, w, h, ctx)
+    check(r1 == nil and type(said) == "string" and said:find("centre"), N .. "x" .. N .. ": first tap in the corner refused with a message")
+    said = nil
+    x, y = xy(m, m + 1)
+    check(g.tap(s, {}, x, y, w, h, ctx) == nil and said, N .. "x" .. N .. ": first tap next to the centre refused")
+    said = nil
+    x, y = xy(m, m)
+    local r2 = g.tap(s, {}, x, y, w, h, ctx)
+    check(type(r2) == "table" and r2[1] == m and r2[2] == m and said == nil, N .. "x" .. N .. ": first tap on the centre plays it")
+    local t = g.play(s, r2)
+    x, y = xy(1, 1)
+    local r3 = g.tap(t, {}, x, y, w, h, ctx)
+    check(type(r3) == "table" and r3[1] == 1 and r3[2] == 1 and said == nil, N .. "x" .. N .. ": White's first stone may go anywhere")
+    check(R.ai(s, 2)[1] == m and R.ai(s, 2)[2] == m, N .. "x" .. N .. ": the computer opens in the centre too")
 end
 -- pair captures in all eight directions
 for _, d in ipairs(R.DIR8) do
