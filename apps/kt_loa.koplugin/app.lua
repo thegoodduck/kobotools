@@ -76,6 +76,40 @@ return function(on_close)
         local d2, c2 = spread(s.b, 2)
         return (g2 - g1) * 6 + (d2 - d1) * 10 + (c2 - c1) * 1.5 + (n1 - n2) * 0.5
     end
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    local function okState(s)
+        if not okn(s.turn, 1, 2) or not okn(s.ply, 0, 1e6) or type(s.b) ~= "table" then return false end
+        for r = 1, N do
+            if type(s.b[r]) ~= "table" then return false end
+            for c, v in pairs(s.b[r]) do if not okn(c, 1, N) or (v ~= 1 and v ~= 2) then return false end end
+        end
+        return true
+    end
+    -- a damaged save is repaired before the duel engine reads it: settings out of range go back
+    -- to their defaults, the score keeps its readable numbers, a damaged saved game is dropped for a new one
+    do
+        local st = K.settings("loa")
+        local dirty = false
+        for _, k in ipairs({ "mode", "level" }) do
+            local v = st:readSetting(k)
+            if v ~= nil and not okn(v, 1, 3) then st:delSetting(k); dirty = true end
+        end
+        for _, k in ipairs({ "score_cpu", "score_2p" }) do
+            local v = st:readSetting(k)
+            if v ~= nil then
+                local f = type(v) == "table" and v or {}
+                for i = 1, 3 do if type(f[i]) ~= "number" then f[i] = 0; dirty = true end end
+                if f ~= v then dirty = true end
+                st:saveSetting(k, f)
+            end
+        end
+        local sv = st:readSetting("game")
+        if sv ~= nil then
+            local ok, good = pcall(function() return type(sv) == "table" and type(sv.S) == "table" and okState(sv.S) end)
+            if not ok or not good then st:delSetting("game"); dirty = true end
+        end
+        if dirty then st:flush() end
+    end
     D.run{
         app = "loa", title = "Lines of Action", color = K.C.navy, on_close = on_close,
         names = { "Black", "White" }, ai = "ab", ai_time = { 0.3, 1.2, 3 }, ai_depth = { 1, 3, 30 }, noise = 12,

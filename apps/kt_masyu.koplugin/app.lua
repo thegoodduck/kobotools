@@ -5,8 +5,13 @@ return function(on_close)
     local st = K.settings("masyu")
     local SIZES = { 6, 7, 8 }
     local LEVELS = { "Easy 6×6", "Medium 7×7", "Hard 8×8" }
-    local level = st:readSetting("level") or 1
-    local solved = st:readSetting("solved") or { 0, 0, 0 }
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    local level = st:readSetting("level")
+    if not okn(level, 1, #SIZES) then level = 1 end
+    -- a damaged tally keeps what is readable
+    local solved = st:readSetting("solved")
+    if type(solved) ~= "table" then solved = {} end
+    for i = 1, #SIZES do if not okn(solved[i], 0, math.huge) then solved[i] = 0 end end
     local N, pearls, h, v, x, done, G
     -- h[r][c]: line from cell (r,c) to (r,c+1); v[r][c]: from (r,c) to (r+1,c); 1 = line, 2 = marked "no line"
 
@@ -446,7 +451,27 @@ return function(on_close)
     end
     -- restore an unfinished puzzle
     local saved = st:readSetting("game")
-    if type(saved) == "table" and tonumber(saved.N) and type(saved.pearls) == "table" then
+    -- a damaged saved puzzle is replaced by a new one instead of stopping the app from opening
+    local function okRows(rows, n, okv)
+        if rows == nil then return true end
+        if type(rows) ~= "table" then return false end
+        for r = 1, n do
+            local row = rows[r]
+            if row ~= nil then
+                if type(row) ~= "table" then return false end
+                for c, x in pairs(row) do if not okn(c, 1, n) or not okv(x) then return false end end
+            end
+        end
+        return true
+    end
+    local function okSaved(t)
+        if type(t) ~= "table" or type(t.pearls) ~= "table" then return false end
+        local okN = false
+        for _, z in ipairs(SIZES) do if t.N == z then okN = true end end
+        local function line(x) return x == 1 or x == 2 end
+        return okN and okRows(t.pearls, t.N, function(x) return x == "b" or x == "w" end) and okRows(t.h, t.N, line) and okRows(t.v, t.N, line)
+    end
+    if okSaved(saved) then
         N, pearls, h, v, done = saved.N, saved.pearls, saved.h or {}, saved.v or {}, false
         for r = 1, N do pearls[r] = pearls[r] or {}; h[r] = h[r] or {}; v[r] = v[r] or {} end
     else
