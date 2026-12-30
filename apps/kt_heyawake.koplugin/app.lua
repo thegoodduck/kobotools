@@ -11,6 +11,10 @@ return function(on_close)
     local LEVELS = { "Easy 6×6", "Medium 7×7", "Hard 8×8", "Expert 9×9" }
     local level = st:readSetting("level") or 1
     local solved = st:readSetting("solved") or { 0, 0, 0, 0 }
+    -- damaged settings: a bad size goes back to Easy, bad counts read as 0 (readable ones are kept)
+    if not SIZES[level] then level = 1 end
+    if type(solved) ~= "table" then solved = {} end
+    for i = 1, #LEVELS do if type(solved[i]) ~= "number" or solved[i] < 0 then solved[i] = 0 end end
     -- cur: 0 empty, 1 shaded, 2 dot
     local N, room, nrooms, clue, sol, cur, undo, done, showErr
     local G
@@ -149,8 +153,18 @@ return function(on_close)
     end
     local function fresh() newPuzzle(function() status(); G.redraw(true) end) end
     local saved = st:readSetting("game")
-    if type(saved) == "table" and saved.N == SIZES[level] and type(saved.room) == "table" and type(saved.clues) == "table"
-        and type(saved.cur) == "table" and type(saved.sol) == "table" and tonumber(saved.nrooms) then
+    -- a damaged saved puzzle is replaced by a new one instead of stopping the app from opening
+    local function okSaved(t)
+        local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+        if type(t) ~= "table" or t.N ~= SIZES[level] or type(t.room) ~= "table" or type(t.clues) ~= "table" then return false end
+        if type(t.cur) ~= "table" or type(t.sol) ~= "table" or not okn(t.nrooms, 1, t.N * t.N) then return false end
+        for i = 1, t.N * t.N do
+            if not okn(t.room[i], 1, t.nrooms) or not okn(t.sol[i], 0, 1) or not okn(t.cur[i], 0, 2) then return false end
+        end
+        for _, p in ipairs(t.clues) do if type(p) ~= "table" or not okn(p[1], 1, t.nrooms) or not okn(p[2], 0, t.N * t.N) then return false end end
+        return true
+    end
+    if okSaved(saved) then
         N, room, nrooms, sol, cur = saved.N, saved.room, saved.nrooms, saved.sol, saved.cur
         clue = {}
         for _, p in ipairs(saved.clues) do clue[p[1]] = p[2] end

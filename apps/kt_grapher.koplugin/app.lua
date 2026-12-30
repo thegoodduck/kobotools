@@ -4,6 +4,12 @@ return function(on_close)
     local st = K.settings("grapher")
     local fns = st:readSetting("fns") or { "sin(x)", "x^2/4 - 1", "", "" }
     local view = st:readSetting("view") or { -6, 6, -4, 4 }
+    -- damaged settings: keep every readable function, a damaged one reads as empty; a bad view goes back to the default
+    if type(fns) ~= "table" then fns = {} end
+    for i = 1, 4 do if type(fns[i]) ~= "string" then fns[i] = "" end end
+    local function okv(v) return type(v) == "number" and v == v and v > -1e12 and v < 1e12 end
+    if type(view) ~= "table" or not (okv(view[1]) and okv(view[2]) and okv(view[3]) and okv(view[4]))
+        or view[1] >= view[2] or view[3] >= view[4] then view = { -6, 6, -4, 4 } end
     local COLS = { K.C.red, K.C.blue, K.C.green, K.C.purple }
     local compiled, traceX = {}, nil
     local G

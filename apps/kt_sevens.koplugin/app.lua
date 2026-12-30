@@ -5,6 +5,9 @@ return function(on_close)
     K.seed()
     local st = K.settings("sevens")
     local stats = st:readSetting("stats", { games = 0, wins = 0 })
+    -- damaged counts read as 0; readable ones are kept
+    if type(stats) ~= "table" then stats = {} end
+    for _, k in ipairs{ "games", "wins" } do if type(stats[k]) ~= "number" or stats[k] < 0 then stats[k] = 0 end end
     local LIMIT = 50
     local NAMES = { "You", "West", "North", "East" }
     local SUITCH = { "♠", "♥", "♦", "♣" }
@@ -238,6 +241,17 @@ return function(on_close)
             end,
             set = function(t)
                 if type(t.hands) ~= "table" or #t.hands ~= 4 or type(t.scores) ~= "table" then return false end
+                -- a damaged saved game (bad cards, scores or runs) is dropped for a new one
+                local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+                for p = 1, 4 do
+                    if type(t.hands[p]) ~= "table" or not okn(t.scores[p], 0, math.huge) then return false end
+                    for _, c in ipairs(t.hands[p]) do if type(c) ~= "table" or not okn(c.r, 1, 13) or not okn(c.s, 1, 4) then return false end end
+                end
+                if #t.hands[1] == 0 or (t.lo ~= nil and type(t.lo) ~= "table") or (t.hi ~= nil and type(t.hi) ~= "table") then return false end
+                for s = 1, 4 do
+                    local a, b = t.lo and t.lo[s], t.hi and t.hi[s]
+                    if (a == nil) ~= (b == nil) or (a ~= nil and not (okn(a, 1, 7) and okn(b, 7, 13))) then return false end
+                end
                 hands, scores, roundNo = t.hands, t.scores, tonumber(t.roundNo) or 1
                 lo, hi = {}, {}
                 for s = 1, 4 do lo[s] = t.lo and tonumber(t.lo[s]) or nil; hi[s] = t.hi and tonumber(t.hi[s]) or nil end
