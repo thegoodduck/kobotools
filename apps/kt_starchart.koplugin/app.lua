@@ -11,7 +11,7 @@ return function(on_close)
     local function save() st:saveSetting("kids", kids); st:saveSetting("stars", stars); st:saveSetting("goal", goal); st:flush() end
     local function monday()
         local today = K.dayNum(K.today())
-        local wd = (tonumber(os.date("%w", today * 86400 + 43200)) + 6) % 7
+        local wd = (tonumber(K.dayDate("%w", today)) + 6) % 7
         return today - wd + week * 7
     end
     local function starPoly(bb, cx, cy, r, col)
@@ -23,8 +23,8 @@ return function(on_close)
     local function paint(bb, x, y, w, h)
         local m = monday()
         local cw, rh = geom(w, h)
-        K.drawText(bb, "Week of " .. os.date("%d %b %Y", m * 86400 + 43200), 30, x, y + 4, w, 40, K.C.navy, true)
-        for d = 0, 6 do K.drawText(bb, os.date("%a", (m + d) * 86400 + 43200), 22, x + 150 + d * cw, y + 46, cw, 30, K.DARK, true) end
+        K.drawText(bb, "Week of " .. K.dayDate("%d %b %Y", m), 30, x, y + 4, w, 40, K.C.navy, true)
+        for d = 0, 6 do K.drawText(bb, K.dayDate("%a", (m + d)), 22, x + 150 + d * cw, y + 46, cw, 30, K.DARK, true) end
         for i, kname in ipairs(kids) do
             local ky = y + 80 + (i - 1) * rh
             local col = KC[(i - 1) % #KC + 1]

@@ -11,7 +11,7 @@ return function(on_close)
         for k = 13, 0, -1 do
             local d = K.ymd(today - k)
             local v = s.log[d]
-            vals[#vals + 1] = { os.date("%a", (today - k) * 86400 + 43200):sub(1, 2), v or 0 }
+            vals[#vals + 1] = { K.dayDate("%a", (today - k)):sub(1, 2), v or 0 }
             if v then debt = debt + (s.need - v) end
         end
         local logged = 0

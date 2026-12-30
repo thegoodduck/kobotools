@@ -14,7 +14,7 @@ return function(on_close)
         x = (x + (x % 65536) * math.floor(x / 65536) + 1) % 2147483648
         return lcg(lcg(x))
     end
-    local function ym(dn) local t = os.date("*t", dn * 86400 + 43200); return t.year, t.month end
+    local function ym(dn) local t = K.dayDate("*t", dn); return t.year, t.month end
     local function art(bb, x, y, w, h, m)
         local state = mixSeed(seed + m * 97)
         -- exact LCG: 1103515245 split in 16-bit halves (a plain multiply passes 2^53 and loses bits)
@@ -39,8 +39,8 @@ return function(on_close)
         K.fill(bb, x, y + ah, w, h - ah, K.WHITE)
         local first = K.dayNum(string.format("%04d-%02d-01", yr, mo))
         local nextm = K.dayNum(string.format("%04d-%02d-01", mo == 12 and yr + 1 or yr, mo == 12 and 1 or mo + 1))
-        local wd = (tonumber(os.date("%w", first * 86400 + 43200)) + 6) % 7
-        K.drawText(bb, os.date("%B %Y", first * 86400 + 43200):upper(), 44, x, y + ah + 10, w, 60, K.BLACK, true)
+        local wd = (tonumber(K.dayDate("%w", first)) + 6) % 7
+        K.drawText(bb, K.dayDate("%B %Y", first):upper(), 44, x, y + ah + 10, w, 60, K.BLACK, true)
         local cw = math.floor((w - 20) / 7)
         local ch = math.floor((h - ah - 120) / 6)
         for i, n in ipairs({ "MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN" }) do K.drawText(bb, n, 20, x + 10 + (i - 1) * cw, y + ah + 74, cw, 30, i >= 6 and K.C.red or K.DARK, true) end

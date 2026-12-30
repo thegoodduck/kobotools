@@ -21,7 +21,7 @@ return function(on_close)
         local days = {}
         for i, t in ipairs(times) do local d = t:sub(1, 10); if not days[#days] or days[#days].d ~= d then days[#days + 1] = { d = d, from = i } end; days[#days].to = i end
         local cw = math.floor((w - 220) / math.max(1, #days))
-        for j, dy in ipairs(days) do K.drawText(bb, os.date("%a %d", K.dayNum(dy.d) * 86400 + 43200), 28, x + 220 + (j - 1) * cw, y, cw, 50, K.BLACK, true) end
+        for j, dy in ipairs(days) do K.drawText(bb, K.dayDate("%a %d", K.dayNum(dy.d)), 28, x + 220 + (j - 1) * cw, y, cw, 50, K.BLACK, true) end
         local rh = math.floor((h - 160) / #KINDS)
         for i, k in ipairs(KINDS) do
             local yy = y + 60 + (i - 1) * rh

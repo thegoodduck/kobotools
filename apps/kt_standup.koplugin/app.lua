@@ -9,7 +9,7 @@ return function(on_close)
     local SECT = { { "y", "Yesterday I…", K.C.blue }, { "t", "Today I will…", K.C.green }, { "b", "Blockers", K.C.red } }
     local function paint(bb, x, y, w, h)
         local e = log[day] or {}
-        K.drawText(bb, os.date("%A %d %B", K.dayNum(day) * 86400 + 43200), 32, x, y + 6, w, 44, K.C.navy, true)
+        K.drawText(bb, K.dayDate("%A %d %B", K.dayNum(day)), 32, x, y + 6, w, 44, K.C.navy, true)
         local sh = math.floor((h - 80) / 3)
         for i, s in ipairs(SECT) do
             local sy = y + 60 + (i - 1) * sh
@@ -35,7 +35,7 @@ return function(on_close)
               for k = 6, 0, -1 do
                   local d = K.ymd(today - k)
                   local e = log[d]
-                  if e then t[#t + 1] = os.date("%a %d %b", (today - k) * 86400 + 43200) .. "\n  Did: " .. (e.y or "—") .. "\n  Plan: " .. (e.t or "—") .. (e.b and ("\n  Blocked: " .. e.b) or "") end
+                  if e then t[#t + 1] = K.dayDate("%a %d %b", (today - k)) .. "\n  Did: " .. (e.y or "—") .. "\n  Plan: " .. (e.t or "—") .. (e.b and ("\n  Blocked: " .. e.b) or "") end
               end
               K.viewer("This week", #t > 0 and table.concat(t, "\n\n") or "Nothing logged this week.")
           end } } } }

@@ -7,7 +7,7 @@ return function(on_close)
     local function load(offset)
         offset = offset or 1
         local dn = K.dayNum(K.today()) - offset
-        day = os.date("%Y/%m/%d", dn * 86400 + 43200)
+        day = K.dayDate("%Y/%m/%d", dn)
         K.work("Loading page views…", function() return K.getJSON("https://wikimedia.org/api/rest_v1/metrics/pageviews/top/en.wikipedia/all-access/" .. day, { ["User-Agent"] = "kobotools/2.0 (KOReader app)" }) end, function(d)
             local arts = d and d.items and d.items[1] and d.items[1].articles
             if not arts then if offset < 3 then load(offset + 1) else K.info("Page views not available yet.") end return end

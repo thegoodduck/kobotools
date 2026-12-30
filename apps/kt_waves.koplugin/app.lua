@@ -26,7 +26,7 @@ return function(on_close)
             local yy = y + math.floor(h * 0.4) + (i - 1) * rh
             local wv = tonumber(dd.wave_height_max[i]) or 0
             local col = wv < 1 and K.C.green or (wv < 2.5 and K.C.orange or K.C.red)
-            K.drawTextL(bb, os.date("%a %d", K.dayNum(dd.time[i]) * 86400 + 43200), 28, x, yy + 10, K.BLACK, true)
+            K.drawTextL(bb, K.dayDate("%a %d", K.dayNum(dd.time[i])), 28, x, yy + 10, K.BLACK, true)
             K.fill(bb, x + 170, yy + 12, math.floor((w - 520) * math.min(1, wv / 5)), rh - 24, col)
             K.drawTextL(bb, string.format("%.1f m  %ds  %d°", wv, tonumber(dd.wave_period_max[i]) or 0, tonumber(dd.wave_direction_dominant[i]) or 0), 26, x + w - 330, yy + 12, K.BLACK)
         end

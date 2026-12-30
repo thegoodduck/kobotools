@@ -38,7 +38,7 @@ return function(on_close)
         local last
         for i, it in ipairs(t.items) do
             local dn = K.dayNum(it.date) -- a date typed as "tomorrow" used to crash the trip view
-            items[#items + 1] = { text = (it.date ~= last and ((dn and os.date("%a %d %b", dn * 86400 + 43200) or tostring(it.date)) .. "  ") or "      ") .. (it.time ~= "" and (it.time .. "  ") or "") .. it.what,
+            items[#items + 1] = { text = (it.date ~= last and ((dn and K.dayDate("%a %d %b", dn) or tostring(it.date)) .. "  ") or "      ") .. (it.time ~= "" and (it.time .. "  ") or "") .. it.what,
                 mandatory = it.ref ~= "" and it.ref or nil, callback = function()
                     K.choose(it.what, { "Delete" }, function() table.remove(t.items, i); save(); openTrip(t) end) end }
             last = it.date

@@ -13,13 +13,13 @@ return function(on_close)
         local k = (dn - K.dayNum(s.start)) % #p
         return p:sub(k + 1, k + 1)
     end
-    local function ym(dn) local t = os.date("*t", dn * 86400 + 43200); return t.year, t.month end
+    local function ym(dn) local t = K.dayDate("*t", dn); return t.year, t.month end
     local function paint(bb, x, y, w, h)
         local yr, mo = ym(month)
         local first = K.dayNum(string.format("%04d-%02d-01", yr, mo))
         local nextm = K.dayNum(string.format("%04d-%02d-01", mo == 12 and yr + 1 or yr, mo == 12 and 1 or mo + 1))
-        local wd = (tonumber(os.date("%w", first * 86400 + 43200)) + 6) % 7
-        K.drawText(bb, os.date("%B %Y", first * 86400 + 43200), 36, x, y + 4, w, 48, K.C.blue, true)
+        local wd = (tonumber(K.dayDate("%w", first)) + 6) % 7
+        K.drawText(bb, K.dayDate("%B %Y", first), 36, x, y + 4, w, 48, K.C.blue, true)
         local cw = math.floor((w - 20) / 7)
         local ch = math.floor((h - 200) / 6)
         for i, n in ipairs({ "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" }) do K.drawText(bb, n, 22, x + 10 + (i - 1) * cw, y + 56, cw, 30, K.DARK, true) end

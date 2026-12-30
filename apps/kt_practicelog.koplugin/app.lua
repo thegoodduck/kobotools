@@ -22,7 +22,7 @@ return function(on_close)
         -- 8 weeks of squares, GitHub-style
         local cell = math.floor(math.min((w - 80) / 8, (h - 260) / 7))
         local start = today - 55
-        local wd0 = (tonumber(os.date("%w", start * 86400 + 43200)) + 6) % 7
+        local wd0 = (tonumber(K.dayDate("%w", start)) + 6) % 7
         start = start - wd0
         for k = 0, 55 + wd0 do
             local dn = start + k

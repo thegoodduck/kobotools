@@ -40,8 +40,8 @@ return function(on_close)
         for i = 2, shown do K.line(bb, px(i - 1), py(cum[i - 1]), px(i), py(cum[i]), 5, K.C.purple) end
         for i = 1, shown do local wds = s.words[K.ymd(d0 + i - 1)] or 0; if wds > 0 then K.circle(bb, px(i), py(cum[i]), 5, K.C.purple) end end
         if today >= d0 and today <= d1 then K.fill(bb, px(today - d0 + 1), cy, 2, ch, K.C.orange) end
-        K.drawTextL(bb, os.date("%d %b", d0 * 86400 + 43200), 20, cx, cy + ch + 4, K.DARK)
-        local e = os.date("%d %b", d1 * 86400 + 43200)
+        K.drawTextL(bb, K.dayDate("%d %b", d0), 20, cx, cy + ch + 4, K.DARK)
+        local e = K.dayDate("%d %b", d1)
         K.drawTextL(bb, e, 20, cx + cw - K.textWidth(e, 20), cy + ch + 4, K.DARK)
         local need = math.max(0, s.goal - total)
         local par = math.floor(s.goal * math.min(days, math.max(0, today - d0 + 1)) / days)

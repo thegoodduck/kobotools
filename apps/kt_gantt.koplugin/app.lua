@@ -24,10 +24,10 @@ return function(on_close)
         local function px(d) return tx0 + (d - a) / days * tw end
         -- week grid
         for d = a, b do
-            local wd = tonumber(os.date("%w", d * 86400 + 43200))
+            local wd = tonumber(K.dayDate("%w", d))
             if wd == 1 then
                 K.fill(bb, px(d), y + 40, 1, h - 40, K.LIGHT)
-                K.drawTextL(bb, os.date("%d %b", d * 86400 + 43200), 18, px(d) + 3, y + 10, K.DARK)
+                K.drawTextL(bb, K.dayDate("%d %b", d), 18, px(d) + 3, y + 10, K.DARK)
             end
             if wd == 0 or wd == 6 then K.fill(bb, px(d), y + 40, math.ceil(tw / days), h - 40, K.rgb(0xF4, 0xF4, 0xF8)) end
         end

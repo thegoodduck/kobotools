@@ -31,7 +31,7 @@ return function(on_close)
                     end
                     local d = K.dayNum(h.date) - today
                     local base = h.localName .. (h.localName ~= h.name and (" (" .. h.name .. ")") or "")
-                    items[#items + 1] = { base = base, text = base .. (h.global == false and "  · some regions" or ""), mandatory = os.date("%a %d %b", K.dayNum(h.date) * 86400 + 43200) .. (d >= 0 and d < 60 and ("  in " .. d .. "d") or "") }
+                    items[#items + 1] = { base = base, text = base .. (h.global == false and "  · some regions" or ""), mandatory = K.dayDate("%a %d %b", K.dayNum(h.date)) .. (d >= 0 and d < 60 and ("  in " .. d .. "d") or "") }
                     seen[key] = items[#items]
                     ::continue::
                 end
