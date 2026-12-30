@@ -205,6 +205,7 @@ end
 -- ===== end kit =====
 
 -- ===== Tic-Tac-Toe =====
+-- ENGINE START
 local LINES3 = {
     { 1, 2, 3 }, { 4, 5, 6 }, { 7, 8, 9 },
     { 1, 4, 7 }, { 2, 5, 8 }, { 3, 6, 9 },
@@ -263,6 +264,8 @@ local function aiMove(b, me)
     end
     return moves[math.random(#moves)]
 end
+
+-- ENGINE END
 
 _G.KT_APPS = rawget(_G, "KT_APPS") or {}
 local __kt_app = function(on_close)

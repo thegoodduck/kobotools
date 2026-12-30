@@ -204,6 +204,7 @@ function K.root(L, o)
 end
 -- ===== end kit =====
 -- ===== Nim =====
+-- ENGINE START
 local MAXS = 7 -- sticks per heap (slots across the board)
 
 local function xor(a, b)
@@ -251,6 +252,8 @@ local function optimalMove(h, misere)
 end
 
 local function num(x) return type(x) == "number" and x or 0 end
+
+-- ENGINE END
 
 _G.KT_APPS = rawget(_G, "KT_APPS") or {}
 local __kt_app = function(on_close)
