@@ -17,6 +17,13 @@ return function(on_close)
     local function reroll(i) local old = plot[i]; repeat plot[i] = r(parts[KEYS[i]]) until plot[i] ~= old end
     gen()
     local cardH
+    -- saved plots from a damaged file: keep every one that is still readable text
+    local function savedPlots(st)
+        local s = st:readSetting("saved")
+        local out = {}
+        for _, p in ipairs(type(s) == "table" and s or {}) do if type(p) == "string" then out[#out + 1] = p end end
+        return out
+    end
     G = K.game{ title = "Plot Generator", color = K.C.red, on_close = on_close, paint = function(bb, x, y, w, h)
         local labels = { "Hero", "Goal", "Obstacle", "Setting", "Twist" }
         cardH = math.floor((h - 10) / 5)
@@ -33,10 +40,10 @@ return function(on_close)
         local i = math.floor(ty / cardH) + 1
         if plot[i] then reroll(i); G.redraw() end
     end, rows = { { { text = "New plot", bg = K.C.lred, callback = function() gen(); G.redraw(true) end },
-        { text = "Save", callback = function() local st = K.settings("plotgen"); local s = st:readSetting("saved") or {}
+        { text = "Save", callback = function() local st = K.settings("plotgen"); local s = savedPlots(st)
             local p1 = plot[1]:gsub("^%l", string.upper)
             s[#s + 1] = p1 .. " " .. plot[2] .. " " .. plot[4] .. ", " .. plot[3] .. ". " .. plot[5]
             st:saveSetting("saved", s); st:flush(); K.info("Saved", 1) end },
-        { text = "Saved", callback = function() local s = K.settings("plotgen"):readSetting("saved") or {}; K.viewer("Saved plots", #s > 0 and table.concat(s, "\n\n") or "None yet") end } } } }
+        { text = "Saved", callback = function() local s = savedPlots(K.settings("plotgen")); K.viewer("Saved plots", #s > 0 and table.concat(s, "\n\n") or "None yet") end } } } }
     G.set("Tap a card to re-roll just that part"); G.show()
 end

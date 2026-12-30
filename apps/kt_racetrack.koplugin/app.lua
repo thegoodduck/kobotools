@@ -135,6 +135,45 @@ return function(on_close)
         local cs = math.floor(math.min(w / (GW + 1), h / (GH + 1)))
         return cs, math.floor((w - cs * GW) / 2), math.floor((h - cs * GH) / 2)
     end
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    local function okf(v) return type(v) == "number" and v == v and v > -1e9 and v < 1e9 end
+    local function okState(s)
+        if not okn(s.turn, 1, 2) or type(s.t) ~= "table" or type(s.cars) ~= "table" then return false end
+        if s.after ~= nil and type(s.after) ~= "boolean" then return false end
+        for _, k in ipairs({ "a1", "a2", "a3", "p1", "p2", "p3", "w" }) do if not okf(s.t[k]) then return false end end
+        for p = 1, 2 do
+            local c = s.cars[p]
+            if type(c) ~= "table" or not okn(c.x, -GW, 2 * GW) or not okn(c.y, -GH, 2 * GH) or not okn(c.vx, -GW, GW) or not okn(c.vy, -GH, GH)
+                or not okf(c.th) or not okn(c.crashes, 0, 1e6) or (c.done ~= nil and type(c.done) ~= "boolean") or type(c.trail) ~= "table" then return false end
+            for _, q in ipairs(c.trail) do if type(q) ~= "table" or not okf(q[1]) or not okf(q[2]) then return false end end
+        end
+        return true
+    end
+    -- a damaged save is repaired before the duel engine reads it: settings out of range go back
+    -- to their defaults, the score keeps its readable numbers, a damaged saved game is dropped for a new one
+    do
+        local st = K.settings("racetrack")
+        local dirty = false
+        for _, k in ipairs({ "mode", "level" }) do
+            local v = st:readSetting(k)
+            if v ~= nil and not okn(v, 1, 3) then st:delSetting(k); dirty = true end
+        end
+        for _, k in ipairs({ "score_cpu", "score_2p" }) do
+            local v = st:readSetting(k)
+            if v ~= nil then
+                local f = type(v) == "table" and v or {}
+                for i = 1, 3 do if type(f[i]) ~= "number" then f[i] = 0; dirty = true end end
+                if f ~= v then dirty = true end
+                st:saveSetting(k, f)
+            end
+        end
+        local sv = st:readSetting("game")
+        if sv ~= nil then
+            local ok, good = pcall(function() return type(sv) == "table" and type(sv.S) == "table" and okState(sv.S) end)
+            if not ok or not good then st:delSetting("game"); dirty = true end
+        end
+        if dirty then st:flush() end
+    end
     D.run{
         app = "racetrack", title = "Racetrack", color = K.C.teal, on_close = on_close, square = false,
         names = { "Blue", "Red" }, ai = ai, version = 1,
