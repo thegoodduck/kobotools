@@ -33,14 +33,27 @@ O.TECH = {
     { id = "smelter", name = "Smelter", cost = 10, text = "Mines make 5 metal." },
 }
 
+-- exact LCG: seed * 1103515245 can pass 2^53, where doubles drop low bits (the old one-line version
+-- fell into a shared 10466-step cycle), so the multiplier is split: 1103515245 = 16838 * 65536 + 20077
+local function lcg(x)
+    return ((x * 16838 % 32768) * 65536 + x * 20077 + 12345) % 2147483648
+end
+-- a new game's seed: nearby seeds (dates, clock times) would otherwise give games that differ by a
+-- fixed step in every draw (e.g. the first draw cycling over consecutive days); low half x high half breaks that
+local function mixSeed(x)
+    x = lcg(math.floor(x) % 2147483648)
+    x = (x + (x % 65536) * math.floor(x / 65536) + 1) % 2147483648
+    return lcg(lcg(x))
+end
 local function rnd(s, n) -- deterministic: the seed is in the state, so a saved game goes on the same way
-    s.seed = (s.seed * 1103515245 + 12345) % 2147483648
+    s.seed = lcg(s.seed % 2147483648)
     return math.floor(s.seed / 65536) % n + 1 -- high bits: the low bits of this generator repeat quickly
 end
 O.rnd = rnd
+O.mixSeed = mixSeed
 
 function O.new(seed)
-    local s = { seed = (seed or 1) % 2147483648, sol = 1, lots = {}, log = {}, techs = {}, storm = 0, state = "play",
+    local s = { seed = mixSeed(seed or 1), sol = 1, lots = {}, log = {}, techs = {}, storm = 0, state = "play",
                 hist = {}, lost = 0, arrived = 0 }
     for k, v in pairs(O.START) do s[k] = v end
     for i = 1, O.LOTS do s.lots[i] = false end

@@ -114,5 +114,28 @@ local d1, d2 = H.daily("2026-12-29"), H.daily("2026-12-29")
 check(d1.offer[1] == d2.offer[1] and d1.offer[2] == d2.offer[2] and d1.seed == d2.seed and d1.daily == "2026-12-29", "daily village")
 check(H.daily("2026-12-30").seed ~= d1.seed, "another day, another village")
 
+-- the random generator is the exact LCG (checked against 64-bit integer maths), has no short cycle,
+-- and nearby seeds (consecutive days, Next) do not step through the same pattern
+do
+    local r = { seed = 1767052800 }
+    local ref, ok = 1767052800ULL, true
+    for _ = 1, 2000 do
+        H.rnd(r, 6)
+        ref = (ref * 1103515245ULL + 12345ULL) % 2147483648ULL
+        if tonumber(ref) ~= r.seed then ok = false end
+    end
+    check(ok, "rnd is exact")
+    local seen, rep = {}, false
+    for _ = 1, 30000 do H.rnd(r, 6); if seen[r.seed] then rep = true end; seen[r.seed] = true end
+    check(not rep, "no repeat in 30000 draws (the inexact version cycled every 10466)")
+    -- seeds a fixed step apart (like the daily seeds of one month): with a linear start the draws of
+    -- neighbouring games differ by a constant, so the day-to-day differences take only one or two values
+    local runs, diffs, nd = {}, {}, 0
+    for d = 1, 28 do runs[d] = H.rnd({ seed = H.mixSeed((20270200 + d) * 7919 + 17) }, 20) end
+    check(H.new(5).seed == H.new(5).seed, "same seed, same game")
+    for d = 2, 28 do local k = (runs[d] - runs[d - 1]) % 20; if not diffs[k] then diffs[k] = true; nd = nd + 1 end end
+    check(nd >= 6, "nearby seeds give unrelated games (" .. nd .. " different day-to-day steps)")
+end
+
 print(string.format("%d checks, %d failed", checks, fails))
 os.exit(fails == 0 and 0 or 1)

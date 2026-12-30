@@ -144,6 +144,7 @@ end
 -- ===== end kit =====
 
 -- ===== Word Guess =====
+-- ENGINE START
 local WORDS_TEXT = ""
     .. "about actor after agree alarm alert allow along angry apron argue arise armor avoid award badge "
     .. "basic beard begin below berry black blame blank blast bleak bless block bloom board bonus booth "
@@ -173,10 +174,6 @@ local WORDS_TEXT = ""
 for w in WORDS_TEXT:gmatch("%a+") do WORDS[#WORDS + 1] = w:upper() end
 local MAXG = 6
 local ROWS_KB = { "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM" }
-local GREY_P = Blitbuffer.COLOR_GRAY_B
-local GREY_A = Blitbuffer.COLOR_GRAY_7
-
-local WG = Game:extend{ name = "kt_wordguess_screen" }
 
 local function evaluate(guess, word)
     local res, left = {}, {}
@@ -194,10 +191,54 @@ local function evaluate(guess, word)
 end
 
 local function todayKey() return os.date("%Y%m%d") end
-local function dailyWord()
-    local n = tonumber(todayKey()) - 20000000
-    return WORDS[((n * 1103515245 + 12345) % 2147483648) % #WORDS + 1]
+-- daily word: every word once per round of #WORDS days, in an order shuffled per round, so it is
+-- the same for everyone on a date and a word does not come back within weeks (the old hash of the
+-- date walked the list in two alternating strides and repeated words after about two months)
+local function dayCount(key) -- days since 2000-03-01 from "YYYYMMDD" (civil calendar, no time zones)
+    local y, m, d = tonumber(key:sub(1, 4)), tonumber(key:sub(5, 6)), tonumber(key:sub(7, 8))
+    if m <= 2 then y, m = y - 1, m + 12 end
+    return (y - 2000) * 365 + math.floor((y - 2000) / 4) - math.floor((y - 2000) / 100) + math.floor((y - 2000) / 400)
+        + math.floor((153 * (m - 3) + 2) / 5) + d - 1
 end
+local function shuffled(round) -- Fisher-Yates with an exact LCG (multiplier split so no product passes 2^53)
+    local t = {}
+    for i = 1, #WORDS do t[i] = i end
+    local r = round % 2147483648
+    for i = #t, 2, -1 do
+        r = ((r * 16838 % 32768) * 65536 + r * 20077 + 12345) % 2147483648
+        local j = math.floor(r / 2147483648 * i) + 1
+        t[i], t[j] = t[j], t[i]
+    end
+    return t
+end
+local order, orderRound = nil, nil
+local GAP = 30 -- the end of one round and the start of the next share no word
+local function dailyWordFor(key)
+    local days = dayCount(key)
+    local round = math.floor(days / #WORDS)
+    if orderRound ~= round then
+        order, orderRound = shuffled(round), round
+        local prev = shuffled(round - 1) -- its last GAP entries are never moved, so this matches what was shown
+        local tail = {}
+        for i = #prev - GAP + 1, #prev do tail[prev[i]] = true end
+        local j = math.floor(#order / 2)
+        for i = 1, GAP do
+            if tail[order[i]] then
+                while tail[order[j]] do j = j + 1 end
+                order[i], order[j] = order[j], order[i]
+                j = j + 1
+            end
+        end
+    end
+    return WORDS[order[days % #WORDS + 1]]
+end
+local function dailyWord() return dailyWordFor(todayKey()) end
+-- ENGINE END
+
+local GREY_P = Blitbuffer.COLOR_GRAY_B
+local GREY_A = Blitbuffer.COLOR_GRAY_7
+
+local WG = Game:extend{ name = "kt_wordguess_screen" }
 
 local function newStats()
     return { played = 0, wins = 0, streak = 0, maxstreak = 0, dist = { 0, 0, 0, 0, 0, 0 } }
@@ -215,7 +256,7 @@ function WG:save()
     self.set:saveSetting("stats", self.stats)
     self.set:saveSetting("mode", self.mode)
     if self.mode == "daily" then
-        self.set:saveSetting("daily", { date = todayKey(), guesses = self.guesses })
+        self.set:saveSetting("daily", { date = todayKey(), word = self.word, guesses = self.guesses })
     else
         self.set:saveSetting("rand", { word = self.word, guesses = self.guesses })
     end
@@ -231,6 +272,8 @@ function WG:load()
         self.word = dailyWord()
         local d = self.set:readSetting("daily")
         g = (type(d) == "table" and d.date == todayKey() and type(d.guesses) == "table") and d.guesses or {}
+        -- a daily game saved with its word (since Dec 2026) goes on with that word, even if the pick changes
+        if #g > 0 and type(d.word) == "string" and #d.word == 5 then self.word = d.word end
     else
         local r = self.set:readSetting("rand")
         if type(r) == "table" and type(r.word) == "string" and #r.word == 5 and type(r.guesses) == "table" then

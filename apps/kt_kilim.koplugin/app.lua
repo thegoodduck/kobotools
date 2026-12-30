@@ -11,9 +11,18 @@ return function(on_close)
         { "Berry", { { 120, 30, 80 }, { 220, 90, 120 }, { 250, 220, 200 }, { 50, 30, 60 }, { 230, 160, 60 } } },
     }
     local G
+    -- start state from the seed: an exact LCG step (1103515245 split in 16-bit halves), then low half x high
+    -- half, so seeds next to each other (Next, months) do not give pictures that step through the same pattern
+    local function mixSeed(x)
+        local function lcg(v) return ((v * 16838 % 32768) * 65536 + v * 20077 + 12345) % 2147483648 end
+        x = lcg(math.floor(x) % 2147483648)
+        x = (x + (x % 65536) * math.floor(x / 65536) + 1) % 2147483648
+        return lcg(lcg(x))
+    end
     local function paint(bb, x, y, w, h)
-        local state = seed
-        local function rnd(n) state = (state * 1103515245 + 12345) % 2147483648; return math.floor(state / 2147483648 * n) + 1 end
+        local state = mixSeed(seed)
+        -- exact LCG: 1103515245 split in 16-bit halves (a plain multiply passes 2^53 and loses bits)
+        local function rnd(n) state = ((state * 16838 % 32768) * 65536 + state * 20077 + 12345) % 2147483648; return math.floor(state / 2147483648 * n) + 1 end
         local P = PALS[pal][2]
         local cache = {}
         local function C(i) if not cache[i] then local c = P[(i - 1) % #P + 1]; cache[i] = K.rgb(c[1], c[2], c[3]) end return cache[i] end

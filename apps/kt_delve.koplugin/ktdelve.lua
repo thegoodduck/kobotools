@@ -38,15 +38,28 @@ D.ENEMIES = {
     hydra = { name = "Ash Hydra", hp = { 105, 105 }, boss = true, moves = { { a = 9, poison = 2 }, { b = 12, str = 2 }, { a = 5, hits = 3 }, { a = 17 } } },
 }
 
+-- exact LCG: seed * 1103515245 can pass 2^53, where doubles drop low bits (the old one-line version
+-- fell into a shared 10466-step cycle), so the multiplier is split: 1103515245 = 16838 * 65536 + 20077
+local function lcg(x)
+    return ((x * 16838 % 32768) * 65536 + x * 20077 + 12345) % 2147483648
+end
+-- a new game's seed: nearby seeds (dates, clock times) would otherwise give games that differ by a
+-- fixed step in every draw (e.g. the first draw cycling over consecutive days); low half x high half breaks that
+local function mixSeed(x)
+    x = lcg(math.floor(x) % 2147483648)
+    x = (x + (x % 65536) * math.floor(x / 65536) + 1) % 2147483648
+    return lcg(lcg(x))
+end
 local function rnd(s, n)
-    s.seed = (s.seed * 1103515245 + 12345) % 2147483648
+    s.seed = lcg(s.seed % 2147483648)
     return math.floor(s.seed / 65536) % n + 1
 end
 D.rnd = rnd
+D.mixSeed = mixSeed
 local function shuffle(s, t) for i = #t, 2, -1 do local j = rnd(s, i); t[i], t[j] = t[j], t[i] end return t end
 
 function D.new(seed)
-    local s = { seed = seed or 1, hp = 60, maxhp = 60, gold = 0, floor = 0, deck = {}, state = "map", log = "", won = false }
+    local s = { seed = mixSeed(seed or 1), hp = 60, maxhp = 60, gold = 0, floor = 0, deck = {}, state = "map", log = "", won = false }
     for i, c in ipairs(D.STARTER) do s.deck[i] = c end
     D.makeChoices(s)
     return s

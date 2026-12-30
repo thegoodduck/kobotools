@@ -16,10 +16,24 @@ H.INFO = {
 -- how often each kind comes up (out of 20)
 local WEIGHTS = { house = 7, park = 4, shop = 3, mill = 3, well = 2, tower = 1 }
 
+-- exact LCG: seed * 1103515245 can pass 2^53, where doubles drop low bits (the old one-line version
+-- fell into a shared 10466-step cycle), so the multiplier is split: 1103515245 = 16838 * 65536 + 20077
+local function lcg(x)
+    return ((x * 16838 % 32768) * 65536 + x * 20077 + 12345) % 2147483648
+end
+-- a new game's seed: nearby seeds (dates, clock times) would otherwise give games that differ by a
+-- fixed step in every draw (e.g. the first draw cycling over consecutive days); low half x high half breaks that
+local function mixSeed(x)
+    x = lcg(math.floor(x) % 2147483648)
+    x = (x + (x % 65536) * math.floor(x / 65536) + 1) % 2147483648
+    return lcg(lcg(x))
+end
 local function rnd(s, n)
-    s.seed = (s.seed * 1103515245 + 12345) % 2147483648
+    s.seed = lcg(s.seed % 2147483648)
     return math.floor(s.seed / 65536) % n + 1
 end
+H.rnd = rnd
+H.mixSeed = mixSeed
 
 local function draw(s)
     local r = rnd(s, 20)
@@ -31,7 +45,7 @@ local function draw(s)
 end
 
 function H.new(seed)
-    local s = { seed = (seed or 1) % 2147483648, grid = {}, turn = 1, state = "play", offer = {} }
+    local s = { seed = mixSeed(seed or 1), grid = {}, turn = 1, state = "play", offer = {} }
     s.start_seed = s.seed
     for i = 1, H.TURNS do s.grid[i] = false end
     s.offer = { draw(s), draw(s) }

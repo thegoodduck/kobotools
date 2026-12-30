@@ -6,10 +6,19 @@ return function(on_close)
     local STYLES = { "Swiss modern", "Sunburst", "Waves", "Mid-century", "Minimal" }
     local SCH = { { K.C.navy, K.C.orange, K.rgb(0xF4, 0xEC, 0xD8) }, { K.C.red, K.C.yellow, K.BLACK }, { K.C.teal, K.C.lyellow, K.C.navy }, { K.C.purple, K.C.pink, K.WHITE }, { K.C.green, K.C.lbrown, K.C.brown } }
     local G
+    -- start state from the seed: an exact LCG step (1103515245 split in 16-bit halves), then low half x high
+    -- half, so seeds next to each other (Next, months) do not give pictures that step through the same pattern
+    local function mixSeed(x)
+        local function lcg(v) return ((v * 16838 % 32768) * 65536 + v * 20077 + 12345) % 2147483648 end
+        x = lcg(math.floor(x) % 2147483648)
+        x = (x + (x % 65536) * math.floor(x / 65536) + 1) % 2147483648
+        return lcg(lcg(x))
+    end
     local function save() st:saveSetting("s", s); st:flush() end
     local function paint(bb, x, y, w, h)
-        local state = s.seed
-        local function rnd() state = (state * 1103515245 + 12345) % 2147483648; return state / 2147483648 end
+        local state = mixSeed(s.seed)
+        -- exact LCG: 1103515245 split in 16-bit halves (a plain multiply passes 2^53 and loses bits)
+        local function rnd() state = ((state * 16838 % 32768) * 65536 + state * 20077 + 12345) % 2147483648; return state / 2147483648 end
         local C = SCH[math.floor(rnd() * #SCH) + 1]
         local bw = math.floor(math.min(w - 80, (h - 40) * 0.66))
         local bh = math.floor(bw * 1.5)
