@@ -205,6 +205,7 @@ end
 -- ===== end kit =====
 
 -- ===== Connect 4 =====
+-- ENGINE START
 local COLS, ROWS = 7, 6
 local ORDER = { 4, 3, 5, 2, 6, 1, 7 } -- centre first for better pruning
 local WIN_SCORE = 100000
@@ -368,6 +369,8 @@ local function aiPick(b, h, me, max_depth, budget)
     end
     return best_move, reached
 end
+
+-- ENGINE END
 
 local LEVELS = {
     { name = "Easy", depth = 2, random = 0.3 },
