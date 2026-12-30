@@ -52,7 +52,8 @@ return function(on_close)
         local function pt(p) return type(p) == "table" and okn(p[1], 1, N) and okn(p[2], 1, N) end
         if type(s.pos) ~= "table" or not pt(s.pos[1]) or not pt(s.pos[2]) or not okn(s.turn, 1, 2) or not okn(s.ply, 0, 1e6) then return false end
         if type(s.walls) ~= "table" or not okn(s.walls[1], 0, 10) or not okn(s.walls[2], 0, 10) then return false end
-        for _, w in ipairs({ s.h, s.v }) do
+        for _, k in ipairs({ "h", "v" }) do
+            local w = s[k]
             if type(w) ~= "table" then return false end
             for k, x in pairs(w) do if not okn(k, 1, 64) or not (x == 1 or x == 2 or x == true) then return false end end
         end
