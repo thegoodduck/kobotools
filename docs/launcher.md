@@ -2,6 +2,7 @@
 
 The native launcher (`launcher/native/`, C + FBInk) is what opens when you pick **Claude Apps** in
 NickelMenu. It draws straight to the e-ink screen and starts KOReader only when you open an app.
+New to kobotools? Start with the shorter [user guide](guide.md).
 
 ## Screens
 

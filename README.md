@@ -1,5 +1,8 @@
 # kobotools: YouTube on a Kobo e-reader
 
+**Just installed it?** Read the [user guide](docs/guide.md) (launcher, updates over Wi-Fi, System
+Monitor, the newest games). Every launcher screen, setting and file is in [docs/launcher.md](docs/launcher.md).
+
 ![YouTube playing on a Kobo Clara Colour](docs/media/youtube-on-kobo-action.gif)
 
 **[▶ Watch the full demo (78 s, MP4)](docs/media/youtube-on-kobo.mp4)**
@@ -32,9 +35,11 @@ a KOReader plugin that you start from NickelMenu.
 YouTube is one of about 800 apps in **Claude Apps**, a native launcher (`launcher/`, C + FBInk)
 for the Kobo. The apps include games, tools, network clients and creative apps, and each one is
 a KOReader plugin in `apps/`. The launcher's screens, settings and files are described in
-`docs/launcher.md`; what changed recently is in `CHANGELOG.md`. To build your own app, see `AGENTS.md`.
+`docs/launcher.md`; a guide for new users is in `docs/guide.md`; what changed recently is in
+`CHANGELOG.md`. To build your own app, see `AGENTS.md`.
 
 ## Install
 
 You need a Kobo with NickelMenu and KOReader installed. Run `install.sh` with the Kobo
-mounted, then pick **Claude Apps** in NickelMenu.
+mounted, then pick **Claude Apps** in NickelMenu. After that, the **Updates** app can install new and
+changed apps over Wi-Fi, from GitHub or from your PC (see `docs/guide.md`).
