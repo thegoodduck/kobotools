@@ -545,10 +545,12 @@ int main(int argc, char **argv)
                     if (m == MODE_APPS) ui_set_cat(&ui, th % ui.ncats);
                     if (m == MODE_SEARCH) { snprintf(ui.query, sizeof ui.query, "%s", th & 1 ? "e" : "chess"); ui_search(&ui); }
                     if (th == 2) snprintf(ui.toast, sizeof ui.toast, "A toast that is fairly long to test fitting the pill");
+                    if ((th + l + m) % 3 == 0) ui.menu = (th * 131 + l * 17 + m * 5) % ui.napps + 1; // with the app menu up
                     ui_render(&ui, &cz);
                     char what[96];
                     snprintf(what, sizeof what, "%dx%d %s %s mode %d", cz.w, cz.h, ui_theme_name(th), ui_layout_name(l), m);
                     check_hits(&ui, &cz, what);
+                    ui.menu = 0;
                 }
         free(cz.px);
     }

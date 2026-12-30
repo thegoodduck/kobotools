@@ -1398,7 +1398,7 @@ static void render_home(UI *ui, Canvas *c, int y0, int y1)
     } else text(c, M + P(30), y + P(130), "Claude Apps", P(72), 1, T->ink);
     int nsaved = 0;
     for (int i = 0; i < ui->napps; i++) nsaved += ui->apps[i].saved;
-    snprintf(buf, sizeof buf, "%d apps", ui->napps);
+    snprintf(buf, sizeof buf, "%d apps", ui->napps - count_hidden(ui));
     text_r(c, W - M - P(30), y + P(112), buf, P(40), 1, T->ink);
     if (nsaved) { snprintf(sub, sizeof sub, "%d game%s in progress", nsaved, nsaved == 1 ? "" : "s"); text_r(c, W - M - P(30), y + P(154), sub, P(26), 0, T->sub); }
     y += ch + gap;
@@ -1777,7 +1777,7 @@ static void render_screen(UI *ui, Canvas *c)
     const char *cn = ui->cats[ui->cat];
 
     if (ui->mode == MODE_HOME) {
-        snprintf(sub, sizeof sub, "%d apps · press and hold one to pin or hide it", ui->napps);
+        snprintf(sub, sizeof sub, "%d apps · press and hold one to pin or hide it", ui->napps - count_hidden(ui));
         y += render_header(ui, c, y, "Claude Apps", sub, 0);
         y += P(16);
         y += render_tabs(ui, c, y) + P(22);
@@ -1792,7 +1792,7 @@ static void render_screen(UI *ui, Canvas *c)
         return;
     }
     if (ui->mode == MODE_SEARCH) {
-        snprintf(sub, sizeof sub, "Search %d apps by name or description", ui->napps);
+        snprintf(sub, sizeof sub, "Search %d apps by name or description", ui->napps - count_hidden(ui));
         y += render_header(ui, c, y, "Search", sub, 1);
         render_search(ui, c, y + P(16));
         toast_draw(ui, c, kb_top(c) - P(110));
