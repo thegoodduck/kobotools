@@ -35,6 +35,29 @@ if type(ui) == "table" and ui.check then
         return
     end
     if step == "none" then return end
+    if step == "comma" then -- number fields typed with a decimal comma; then an unreadable one is refused
+        local function addRow()
+            for _, l in ipairs(ui.labels()) do if l:find("＋ Add", 1, true) then return "^" .. l:gsub("%p", "%%%0") .. "$" end end
+            return "＋ Add"
+        end
+        local function form() local top = ui.shown[#ui.shown] return top and top.fields and top end
+        ui.press(addRow())
+        local f, nums = form(), 0
+        for _, fd in ipairs(f and f.fields or {}) do if fd.input_type == "number" then fd.text = "12,50"; nums = nums + 1 end end
+        ui.press("Save$")
+        print("comma: " .. nums .. " number fields")
+        if nums == 0 then return end
+        ui.press(addRow())
+        f = form()
+        for _, fd in ipairs(f and f.fields or {}) do if fd.input_type == "number" then fd.text = "12,5,0" end end
+        ui.press("Save$")
+        local top = ui.shown[#ui.shown]
+        check(top and top.__name == "InfoMessage" and tostring(top.text):find("must be a number", 1, true), "comma: an unreadable number gets a message")
+        if top and top.__name == "InfoMessage" then require("ui/uimanager"):close(top) end
+        check(form() ~= nil, "comma: the form is back")
+        if form() then ui.press("Cancel") end
+        return
+    end
     if step == "dates" then -- day numbers under the time zone in TZ
         local tz = os.getenv("TZ") or "(local)"
         local n0, n1 = K.dayNum("1990-01-01"), K.dayNum("2040-12-31")
@@ -489,6 +512,7 @@ check(dropped == 0, "no undamaged duel save dropped")
 print(string.format("duel apps: %d tested of %d, %d resumed unchanged", #sample(duels, 16), #duels, resumedSame))
 
 -- 3) record apps: add entries, reopen (entries unchanged), damage, reopen
+local commaApps = 0
 local recs = appsUsing("K\\.records") -- a grep pattern (it was "K%.records", which matched no app)
 check(#recs >= 10, "record apps found (" .. #recs .. ")")
 for _, a in ipairs(sample(recs, 8)) do
@@ -512,6 +536,24 @@ for _, a in ipairs(sample(recs, 8)) do
         for _, x in ipairs(after or {}) do if deepEq(r, x) then found = true break end end
         check(found, a .. ": an entry comes back unchanged")
     end
+    -- a number typed as "12,50" is saved as 12.5; "12,5,0" is refused and saves nothing
+    local before2 = entries() or {}
+    out = mock(a, d, 0, "KT_MOCK_SCRIPT=apps/kt_kit.koplugin/test.lua KT_KIT_STEP=comma")
+    local nf = tonumber(out:match("comma: (%d+) number fields") or "")
+    local after2 = entries() or {}
+    check(errorsOf(out) == 0 and nf and #after2 == #before2 + 1, a .. ": comma entry saved once\n" .. out)
+    if nf and nf > 0 then
+        local newest
+        for _, r in ipairs(after2) do
+            local seen = false
+            for _, x in ipairs(before2) do if deepEq(r, x) then seen = true break end end
+            if not seen then newest = r end
+        end
+        local has = false
+        for _, v in pairs(newest or {}) do if v == 12.5 then has = true end end
+        check(has, a .. ": \"12,50\" saved as 12.5")
+        commaApps = commaApps + 1
+    end
     for m = 0, 2 do
         sh(string.format("rm -rf '%s' && cp -r '%s.keep' '%s'", d, d, d))
         damage(d, m, m + 1)
@@ -521,7 +563,7 @@ for _, a in ipairs(sample(recs, 8)) do
     sh(string.format("rm -rf '%s' '%s.keep'", d, d))
 end
 
-print(string.format("record apps: %d tested of %d", #sample(recs, 8), #recs))
+print(string.format("record apps: %d tested of %d, %d with number fields read \"12,50\" as 12.5", #sample(recs, 8), #recs, commaApps))
 
 -- 4) calculator apps: use, damage (3 ways), reopen
 local calcs = appsUsing("K\\.calcApp")
