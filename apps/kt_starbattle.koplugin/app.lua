@@ -3,7 +3,9 @@ return function(on_close)
     local K = require("ktkit")
     K.seed()
     local st = K.settings("starbattle")
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
     local level = st:readSetting("level", 1)
+    if not okn(level, 1, 1e6) then level = 1 end
     local N, reg, star, G
     local function setup()
         N = math.min(10, 4 + level)
@@ -80,7 +82,17 @@ return function(on_close)
     local U = K.undo(function() return { star } end)
     G = K.game{ keep = { app = "starbattle",
         get = function() if solved() then return nil end return { level = level, N = N, reg = reg, star = star } end,
-        set = function(t) if t.level ~= level or type(t.reg) ~= "table" or type(t.star) ~= "table" or #t.reg ~= t.N then return false end N, reg, star = t.N, t.reg, t.star end },
+        set = function(t)
+            -- a damaged saved game is dropped for the new one: check everything before using any of it
+            if t.level ~= level or t.N ~= N or type(t.reg) ~= "table" or type(t.star) ~= "table" then return false end
+            for r = 1, N do
+                if type(t.reg[r]) ~= "table" or (t.star[r] ~= nil and type(t.star[r]) ~= "table") then return false end
+                for c = 1, N do if not okn(t.reg[r][c], 1, N) then return false end end
+                for c, v in pairs(t.star[r] or {}) do if not okn(c, 1, N) or not okn(v, 1, 2) then return false end end
+            end
+            N, reg, star = t.N, t.reg, t.star
+            for r = 1, N do star[r] = star[r] or {} end
+        end },
         title = "Star Battle", color = K.C.red, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "Next ▶", callback = function() U.reset(); if solved() then level = level + 1 end setup(); status(); G.redraw(true) end },
           { text = "Clear", callback = U.wrap(function() for r = 1, N do star[r] = {} end status(); G.redraw() end) },

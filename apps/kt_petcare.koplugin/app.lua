@@ -4,6 +4,19 @@ return function(on_close)
     local st = K.settings("petcare")
     local pets = st:readSetting("pets") or { { name = "Pet", kind = "dog", vet = "" } }
     local log = st:readSetting("log") or {}
+    -- repair a damaged file, keeping every pet and every check that is still readable
+    if type(pets) ~= "table" then pets = {} end
+    if type(log) ~= "table" then log = {} end
+    for i = #pets, 1, -1 do
+        local p = pets[i]
+        if type(p) ~= "table" then table.remove(pets, i)
+        else
+            if type(p.name) ~= "string" then p.name = "Pet" end
+            if type(p.kind) ~= "string" then p.kind = "" end
+            if type(p.vet) ~= "string" then p.vet = "" end
+        end
+    end
+    for key, v in pairs(log) do if type(key) ~= "string" or type(v) ~= "string" then log[key] = nil end end
     local TASKS = { "Breakfast", "Dinner", "Walk", "Water", "Medicine", "Play" }
     local m
     local build

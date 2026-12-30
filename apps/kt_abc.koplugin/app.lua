@@ -8,8 +8,13 @@ return function(on_close)
     local CFG = { { 5, 3 }, { 6, 4 }, { 6, 5 } }
     local LEVELS = { "Easy 5×5 · A–C", "Medium 6×6 · A–D", "Hard 6×6 · A–E" }
     local LET = { "A", "B", "C", "D", "E", "F" }
-    local level = st:readSetting("level") or 1
-    local solved = st:readSetting("solved") or { 0, 0, 0 }
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    local level = st:readSetting("level")
+    if not okn(level, 1, #CFG) then level = 1 end
+    -- a damaged tally keeps what is readable
+    local solved = st:readSetting("solved")
+    if type(solved) ~= "table" then solved = {} end
+    for i = 1, #CFG do if not okn(solved[i], 0, math.huge) then solved[i] = 0 end end
     local N, L, P, sol, cur, given, undo, done, showErr, pen
     local G
     local BLANK = -1
@@ -191,7 +196,23 @@ return function(on_close)
     end
     local function fresh() newPuzzle(function() status(); G.redraw(true) end) end
     local saved = st:readSetting("game")
-    if type(saved) == "table" and saved.N == CFG[level][1] and saved.L == CFG[level][2] and type(saved.cur) == "table" and type(saved.sol) == "table" then
+    -- a damaged saved puzzle is replaced by a new one instead of stopping the app from opening
+    local function okSaved(t)
+        if type(t) ~= "table" or t.N ~= CFG[level][1] or t.L ~= CFG[level][2] or type(t.cur) ~= "table" or type(t.sol) ~= "table" then return false end
+        for i = 1, t.N * t.N do
+            if not okn(t.cur[i], BLANK, t.L) or not okn(t.sol[i], 0, t.L) then return false end
+        end
+        for _, side in ipairs({ "top", "bottom", "left", "right" }) do
+            if type(t[side]) ~= "table" then return false end
+            for k = 1, t.N do if not okn(t[side][k], 0, t.L) then return false end end
+        end
+        if t.given ~= nil and type(t.given) ~= "table" then return false end
+        for _, p in ipairs(t.given or {}) do
+            if type(p) ~= "table" or not okn(p[1], 1, t.N * t.N) or not okn(p[2], BLANK, t.L) then return false end
+        end
+        return true
+    end
+    if okSaved(saved) then
         N, L, sol, cur = saved.N, saved.L, saved.sol, saved.cur
         P = { top = saved.top, bottom = saved.bottom, left = saved.left, right = saved.right }
         given = {}

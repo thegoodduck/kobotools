@@ -3,7 +3,23 @@ return function(on_close)
     local K = require("ktkit")
     K.seed()
     local st = K.settings("lightup")
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
     local level = st:readSetting("level", 1)
+    if not okn(level, 1, 1e6) then level = 1 end
+    -- rows of a saved grid: each nil (if allowed) or a table of { column = value } with good values
+    local function okRows(rows, n, okv, needRow)
+        if rows == nil and not needRow then return true end
+        if type(rows) ~= "table" then return false end
+        for r = 1, n do
+            local row = rows[r]
+            if row == nil then if needRow then return false end
+            elseif type(row) ~= "table" then return false
+            else for c, v in pairs(row) do if not okn(c, 1, n) or not okv(v) then return false end end end
+        end
+        return true
+    end
+    local function isBool(v) return type(v) == "boolean" end
+    local function isTrue(v) return v == true end
     local N, blk, num, bulb, mark, G
     local function setup()
         N = math.min(10, 5 + math.floor(level / 2))
@@ -85,7 +101,11 @@ return function(on_close)
     local U = K.undo(function() return { bulb, mark } end)
     G = K.game{ keep = { app = "lightup",
         get = function() if solved() then return nil end return { level = level, N = N, blk = blk, num = num, bulb = bulb, mark = mark } end,
-        set = function(t) if t.level ~= level or type(t.blk) ~= "table" or type(t.bulb) ~= "table" or #t.blk ~= t.N then return false end N, blk, num, bulb, mark = t.N, t.blk, t.num or {}, t.bulb, t.mark or {}; for r = 1, N do num[r] = num[r] or {}; mark[r] = mark[r] or {}; bulb[r] = bulb[r] or {}; blk[r] = blk[r] or {} end end },
+        set = function(t)
+            -- a damaged saved game is dropped for the new one: check everything before using any of it
+            if t.level ~= level or t.N ~= N or type(t.blk) ~= "table" or #t.blk ~= N or type(t.bulb) ~= "table" or not okRows(t.blk, N, isBool) or not okRows(t.bulb, N, isTrue)
+                or not okRows(t.mark, N, isTrue) or not okRows(t.num, N, function(v) return okn(v, 0, 4) end) then return false end
+            N, blk, num, bulb, mark = t.N, t.blk, t.num or {}, t.bulb, t.mark or {}; for r = 1, N do num[r] = num[r] or {}; mark[r] = mark[r] or {}; bulb[r] = bulb[r] or {}; blk[r] = blk[r] or {} end end },
         title = "Light Up", color = K.C.yellow, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "Next ▶", callback = function() U.reset(); if solved() then level = level + 1 end setup(); status(); G.redraw(true) end },
           { text = "Clear", callback = U.wrap(function() for r = 1, N do bulb[r], mark[r] = {}, {} end status(); G.redraw() end) },

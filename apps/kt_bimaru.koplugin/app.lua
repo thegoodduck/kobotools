@@ -3,7 +3,9 @@ return function(on_close)
     local K = require("ktkit")
     K.seed()
     local st = K.settings("bimaru")
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
     local level = st:readSetting("level", 1)
+    if not okn(level, 1, 1e6) then level = 1 end
     local N, ship, g, rc, cc, hints, fleet, G
     local function setup()
         N = math.min(10, 5 + level)
@@ -95,7 +97,18 @@ return function(on_close)
     local U = K.undo(function() return { g } end)
     G = K.game{ keep = { app = "bimaru",
         get = function() if solved() then return nil end return { level = level, N = N, ship = ship, g = g, rc = rc, cc = cc, hints = hints, fleet = fleet } end,
-        set = function(t) if t.level ~= level or type(t.g) ~= "table" or type(t.ship) ~= "table" or #t.g ~= t.N then return false end N, ship, g, rc, cc, hints, fleet = t.N, t.ship, t.g, t.rc, t.cc, t.hints or {}, t.fleet; for r = 1, N do ship[r] = ship[r] or {} end end },
+        set = function(t)
+            -- a damaged saved game is dropped for the new one: check everything before using any of it
+            if t.level ~= level or t.N ~= N or type(t.g) ~= "table" or type(t.ship) ~= "table" or type(t.rc) ~= "table" or type(t.cc) ~= "table" or type(t.fleet) ~= "table" then return false end
+            if t.hints ~= nil and type(t.hints) ~= "table" then return false end
+            for i = 1, N do
+                if type(t.g[i]) ~= "table" or not okn(t.rc[i], 0, N) or not okn(t.cc[i], 0, N) then return false end
+                if t.ship[i] ~= nil and type(t.ship[i]) ~= "table" then return false end
+                for k = 1, N do if not okn(t.g[i][k], 0, 2) then return false end end
+            end
+            if #t.fleet == 0 then return false end
+            for _, len in ipairs(t.fleet) do if not okn(len, 1, N) then return false end end
+            N, ship, g, rc, cc, hints, fleet = t.N, t.ship, t.g, t.rc, t.cc, t.hints or {}, t.fleet; for r = 1, N do ship[r] = ship[r] or {} end end },
         title = "Bimaru", color = K.C.navy, square = true, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "Next ▶", callback = function() U.reset(); if solved() then level = level + 1 end setup(); status(); G.redraw(true) end },
           { text = "Fill water", callback = function()

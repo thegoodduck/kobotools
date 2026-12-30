@@ -2,6 +2,24 @@
 return function(on_close)
     local K = require("ktkit")
     local function due(r) return (K.dayNum(r.last) or K.dayNum(K.today())) + math.floor((r.months or 6) * 30.4) - K.dayNum(K.today()) end
+    -- repair a damaged task list before the list reads it, keeping every task that is still readable
+    do
+        local st = K.settings("homeupkeep")
+        local recs = st:readSetting("records")
+        if recs ~= nil then
+            local fixed, dirty = {}, type(recs) ~= "table"
+            for _, r in ipairs(type(recs) == "table" and recs or {}) do
+                if type(r) == "table" then
+                    if type(r.task) ~= "string" then r.task = "(untitled task)"; dirty = true end
+                    if type(r.months) ~= "number" then r.months = 6; dirty = true end
+                    if r.last ~= nil and type(r.last) ~= "string" then r.last = nil; dirty = true end
+                    if type(r.note) ~= "string" then r.note = ""; dirty = true end
+                    fixed[#fixed + 1] = r
+                else dirty = true end
+            end
+            if dirty then st:saveSetting("records", fixed); st:flush() end
+        end
+    end
     K.records{ app = "homeupkeep", title = "Home Upkeep", noun = "task", on_close = on_close,
         fields = { { key = "task", label = "Task", hint = "e.g. Replace furnace filter" }, { key = "months", label = "Every N months", num = true, default = 6 },
             { key = "last", label = "Last done (YYYY-MM-DD)", default = K.today }, { key = "note", label = "Notes (parts, sizes…)", default = "" } },

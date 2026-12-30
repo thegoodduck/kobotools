@@ -63,6 +63,43 @@ return function(on_close)
         end
         return p
     end
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    local function okState(s)
+        if not okn(s.turn, 1, 2) or not okn(s.ply, 0, 1e6) or type(s.b) ~= "table" then return false end
+        if s.passed ~= nil and type(s.passed) ~= "boolean" then return false end
+        for r = 1, E.R do
+            if type(s.b[r]) ~= "table" then return false end
+            for c, v in pairs(s.b[r]) do
+                if not okn(c, 1, E.C) or not okn(v, 11, 27) or v % 10 < 1 or v % 10 > 7 then return false end
+            end
+        end
+        return true
+    end
+    -- a damaged save is repaired before the duel engine reads it: settings out of range go back
+    -- to their defaults, the score keeps its readable numbers, a damaged saved game is dropped for a new one
+    do
+        local st = K.settings("janggi")
+        local dirty = false
+        for _, k in ipairs({ "mode", "level" }) do
+            local v = st:readSetting(k)
+            if v ~= nil and not okn(v, 1, 3) then st:delSetting(k); dirty = true end
+        end
+        for _, k in ipairs({ "score_cpu", "score_2p" }) do
+            local v = st:readSetting(k)
+            if v ~= nil then
+                local f = type(v) == "table" and v or {}
+                for i = 1, 3 do if type(f[i]) ~= "number" then f[i] = 0; dirty = true end end
+                if f ~= v then dirty = true end
+                st:saveSetting(k, f)
+            end
+        end
+        local sv = st:readSetting("game")
+        if sv ~= nil then
+            local ok, good = pcall(function() return type(sv) == "table" and type(sv.S) == "table" and okState(sv.S) end)
+            if not ok or not good then st:delSetting("game"); dirty = true end
+        end
+        if dirty then st:flush() end
+    end
     D.run{
         app = "janggi", title = "Janggi", color = K.rgb(0x10, 0x60, 0x40), on_close = on_close, square = false,
         names = { "Cho", "Han" }, ai = "ab", ai_time = { 0.5, 1.5, 4 }, ai_depth = { 2, 30, 30 }, noise = 70,

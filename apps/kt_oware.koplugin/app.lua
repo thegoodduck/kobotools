@@ -106,6 +106,40 @@ return function(on_close)
     end
     local WOOD, DARKW, HOLE = K.rgb(0xC8, 0x92, 0x5A), K.rgb(0x8A, 0x5A, 0x2E), K.rgb(0x6E, 0x42, 0x1E)
     local SEED = K.rgb(0xF2, 0xE6, 0xC8)
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    local function okState(s)
+        if not okn(s.turn, 1, 2) or not okn(s.ply, 0, 1e6) or type(s.pits) ~= "table" or type(s.store) ~= "table" then return false end
+        if s.cap ~= nil and not okn(s.cap, 0, 48) then return false end
+        local n = 0
+        for i = 1, 12 do if not okn(s.pits[i], 0, 48) then return false end n = n + s.pits[i] end
+        for p = 1, 2 do if not okn(s.store[p], 0, 48) then return false end n = n + s.store[p] end
+        return n == 48 -- every seed is somewhere
+    end
+    -- a damaged save is repaired before the duel engine reads it: settings out of range go back
+    -- to their defaults, the score keeps its readable numbers, a damaged saved game is dropped for a new one
+    do
+        local st = K.settings("oware")
+        local dirty = false
+        for _, k in ipairs({ "mode", "level" }) do
+            local v = st:readSetting(k)
+            if v ~= nil and not okn(v, 1, 3) then st:delSetting(k); dirty = true end
+        end
+        for _, k in ipairs({ "score_cpu", "score_2p" }) do
+            local v = st:readSetting(k)
+            if v ~= nil then
+                local f = type(v) == "table" and v or {}
+                for i = 1, 3 do if type(f[i]) ~= "number" then f[i] = 0; dirty = true end end
+                if f ~= v then dirty = true end
+                st:saveSetting(k, f)
+            end
+        end
+        local sv = st:readSetting("game")
+        if sv ~= nil then
+            local ok, good = pcall(function() return type(sv) == "table" and type(sv.S) == "table" and okState(sv.S) end)
+            if not ok or not good then st:delSetting("game"); dirty = true end
+        end
+        if dirty then st:flush() end
+    end
     D.run{
         app = "oware", title = "Oware", color = K.rgb(0x8A, 0x5A, 0x2E), on_close = on_close, square = false,
         names = { "South", "North" }, ai = "ab", ai_time = { 0.3, 1.2, 3 }, ai_depth = { 2, 30, 30 }, noise = 30,

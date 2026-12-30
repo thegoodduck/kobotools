@@ -11,8 +11,13 @@ return function(on_close)
     local SIZES = { 5, 6, 7, 8 }
     local EXTRA = { 3, 2, 0, 0 } -- extra given numbers on the easier sizes
     local LEVELS = { "Easy 5×5", "Medium 6×6", "Hard 7×7", "Expert 8×8" }
-    local level = st:readSetting("level") or 1
-    local solved = st:readSetting("solved") or { 0, 0, 0, 0 }
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    local level = st:readSetting("level")
+    if not okn(level, 1, #SIZES) then level = 1 end
+    -- a damaged tally keeps what is readable
+    local solved = st:readSetting("solved")
+    if type(solved) ~= "table" then solved = {} end
+    for i = 1, #SIZES do if not okn(solved[i], 0, math.huge) then solved[i] = 0 end end
     local N, P, val, notes, sel, done, undo
     local notesMode = false
     local G, build
@@ -145,8 +150,31 @@ return function(on_close)
         save(); status(); G.redraw(done)
     end
     local saved = st:readSetting("game")
-    if type(saved) == "table" and tonumber(saved.N) and type(saved.h) == "table" and type(saved.v) == "table"
-        and type(saved.giv) == "table" and type(saved.sol) == "table" then
+    -- a damaged saved puzzle is replaced by a new one instead of stopping the app from opening
+    local function okSaved(t)
+        if type(t) ~= "table" or type(t.h) ~= "table" or type(t.v) ~= "table" or type(t.giv) ~= "table" or type(t.sol) ~= "table" then return false end
+        local n = t.N
+        local okN = false
+        for _, z in ipairs(SIZES) do if n == z then okN = true end end
+        if not okN then return false end
+        if (t.val ~= nil and type(t.val) ~= "table") or (t.notes ~= nil and type(t.notes) ~= "table") then return false end
+        for i = 1, n * n do
+            if not okn(t.giv[i], 0, n) or not okn(t.sol[i], 1, n) then return false end
+            if t.val and t.val[i] ~= nil and not okn(t.val[i], 0, n) then return false end
+            if t.notes and t.notes[i] ~= nil and not okn(t.notes[i], 0, 2 ^ n - 1) then return false end
+        end
+        for r = 1, n do
+            for _, rows in ipairs({ t.h, t.v }) do
+                local row = rows[r]
+                if row ~= nil then
+                    if type(row) ~= "table" then return false end
+                    for c = 1, n do if row[c] ~= nil and not okn(row[c], 0, 2) then return false end end
+                end
+            end
+        end
+        return true
+    end
+    if okSaved(saved) then
         N = saved.N
         P = { N = N, h = saved.h, v = saved.v, giv = saved.giv, sol = saved.sol }
         val, notes, undo = saved.val or {}, saved.notes or {}, {}

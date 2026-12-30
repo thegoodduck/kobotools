@@ -4,6 +4,23 @@ return function(on_close)
     local st = K.settings("networth")
     local items = st:readSetting("items") or { { name = "Chequing", v = 2500, debt = false }, { name = "Savings", v = 8000, debt = false }, { name = "Credit card", v = 900, debt = true } }
     local hist = st:readSetting("hist") or {}
+    -- repair a damaged file, keeping every account and chart point that is still readable
+    if type(items) ~= "table" then items = {} end
+    if type(hist) ~= "table" then hist = {} end
+    for i = #items, 1, -1 do
+        local it = items[i]
+        if type(it) ~= "table" then table.remove(items, i)
+        else
+            if type(it.name) ~= "string" then it.name = "Account" end
+            if type(it.v) ~= "number" then it.v = 0 end
+            if type(it.debt) ~= "boolean" then it.debt = false end
+        end
+    end
+    for i = #hist, 1, -1 do
+        local e = hist[i]
+        if type(e) ~= "table" or type(e[2]) ~= "number" then table.remove(hist, i)
+        elseif type(e[1]) ~= "string" then e[1] = "?" end
+    end
     local G
     local function save() st:saveSetting("items", items); st:saveSetting("hist", hist); st:flush() end
     local function totals() local a, d = 0, 0 for _, it in ipairs(items) do if it.debt then d = d + it.v else a = a + it.v end end return a, d end

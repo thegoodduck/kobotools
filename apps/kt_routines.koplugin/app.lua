@@ -6,6 +6,21 @@ return function(on_close)
         { name = "Morning", steps = { "Drink water", "Stretch 5 min", "Make bed", "Plan the day" } },
         { name = "Evening", steps = { "Tidy 10 min", "Prepare tomorrow", "Read 20 pages", "Screens off" } } }
     local done = st:readSetting("done") or {}
+    -- repair a damaged file, keeping every routine, step and tick that is still readable
+    if type(routines) ~= "table" then routines = {} end
+    if type(done) ~= "table" then done = {} end
+    for i = #routines, 1, -1 do
+        local r = routines[i]
+        if type(r) ~= "table" then table.remove(routines, i)
+        else
+            if type(r.name) ~= "string" then r.name = "Routine " .. i end
+            -- an unreadable step keeps its place, so today's ticks still match their steps
+            local steps = {}
+            for j, x in ipairs(type(r.steps) == "table" and r.steps or {}) do steps[j] = type(x) == "string" and x or "(step)" end
+            r.steps = steps
+        end
+    end
+    for k, v in pairs(done) do if type(k) ~= "string" or v ~= true then done[k] = nil end end
     local m
     local top
     local function save() st:saveSetting("routines", routines); st:saveSetting("done", done); st:flush() end

@@ -10,10 +10,17 @@ return function(on_close)
     }
     local st = K.settings("blackout")
     local page = st:readSetting("page", 1)
-    local keep = st:readSetting("keep_" .. page) or {}
+    if not PAGES[page] then page = 1 end
+    local keep = {}
     local words, boxes = {}, {}
     local G
-    local function load() words = {} for w in PAGES[page]:gmatch("%S+") do words[#words + 1] = w end keep = st:readSetting("keep_" .. page) or {} end
+    -- a damaged set of kept words keeps the marks that are still readable
+    local function load()
+        words = {} for w in PAGES[page]:gmatch("%S+") do words[#words + 1] = w end
+        keep = st:readSetting("keep_" .. page)
+        if type(keep) ~= "table" then keep = {} end
+        for k, v in pairs(keep) do if v ~= true or type(k) ~= "number" then keep[k] = nil end end
+    end
     local function paint(bb, x, y, w, h)
         boxes = {}
         local px, lh = 38, 64
