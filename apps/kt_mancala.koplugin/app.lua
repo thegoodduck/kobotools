@@ -205,6 +205,7 @@ function K.root(L, o)
 end
 -- ===== end kit =====
 -- ===== Kalah logic =====
+-- ENGINE START
 -- pits 1..6 = player 1 (bottom, left->right), 7 = P1 store, 8..13 = player 2 (top, right->left), 14 = P2 store
 local function newPits()
     local p = {}
@@ -308,6 +309,7 @@ local function chooseMove(p, who, level)
     end
     return best
 end
+-- ENGINE END
 -- ===== end logic =====
 -- ===== Mancala UI =====
 local GRAY_9, GRAY_B, GRAY_D = Blitbuffer.COLOR_GRAY_9, Blitbuffer.COLOR_GRAY_B, Blitbuffer.COLOR_GRAY_D
