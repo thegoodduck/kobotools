@@ -3,7 +3,7 @@
 // Prints the chosen app's name and exits 0; exits 1 on Exit, the power button or idle timeout.
 // Expects Nickel to be stopped already (claude-apps-kbmenu.sh does that).
 // Files next to apps.txt: recent.txt, opened.txt, favorites.txt (pinned apps), home.conf (settings),
-// usage.txt (how often each app was opened).
+// usage.txt (how often each app was opened), hidden.txt (apps kept out of the lists).
 #include "fbink.h"
 #include "ui.h"
 #include <dirent.h>
@@ -414,6 +414,16 @@ static void save_favs(const UI *ui)
     save_text("favorites.txt", buf);
 }
 
+static void save_hidden(const UI *ui)
+{
+    static char names[MAX_APPS][48];
+    static char buf[MAX_APPS * 50];
+    int n = ui_hidden_names(ui, names, MAX_APPS), len = 0;
+    buf[0] = 0;
+    for (int i = 0; i < n; i++) len += snprintf(buf + len, sizeof buf - len, "%s\n", names[i]);
+    save_text("hidden.txt", buf);
+}
+
 static void save_settings(const UI *ui)
 {
     char buf[512];
@@ -455,6 +465,7 @@ int main(int argc, char **argv)
     {
         static char favs[MAX_APPS][48];
         ui_set_favs(&ui, favs, load_names("favorites.txt", favs, MAX_APPS));
+        ui_set_hidden(&ui, favs, load_names("hidden.txt", favs, MAX_APPS)); // after the pins: hiding unpins
     }
     {
         static char text[MAX_APPS * 56];
@@ -484,8 +495,16 @@ int main(int argc, char **argv)
     if (getenv("KT_SELFTEST")) {
         Canvas t = { 1072, 1448, malloc((size_t)1072 * 1448 * CANVAS_BPP) };
         if (!t.px) return 3;
-        int mode0 = ui.mode;
-        for (int m = MODE_HOME; m <= MODE_SETTINGS; m++) { ui_set_mode(&ui, m); ui_render(&ui, &t); }
+        int mode0 = ui.mode, timing = getenv("KT_TIMING") != NULL;
+        static const char *mn[] = { "home", "apps", "search", "settings" };
+        for (int m = MODE_HOME; m <= MODE_SETTINGS; m++) {
+            ui_set_mode(&ui, m);
+            for (int pass = 0; pass < (timing ? 2 : 1); pass++) { // KT_TIMING=1: cold and warm (glyphs cached) render times
+                long long t0 = now_ms();
+                ui_render(&ui, &t);
+                if (timing) printf("render %s %s: %lld ms\n", mn[m], pass ? "warm" : "cold", now_ms() - t0);
+            }
+        }
         ui.mode = mode0;
         ui_render(&ui, &t);
         printf("selftest ok: %d apps, tab %s page %d, %lld ms\n", ui.napps, ui.cats[ui.cat], ui.page + 1, now_ms() - t_start);
@@ -614,7 +633,7 @@ int main(int argc, char **argv)
         else h = ui_hit(&ui, ax, ay);
         if (!h) continue;
 
-        if (h->kind == HIT_APP || h->kind == HIT_EXIT || h->kind == HIT_KEY || h->kind == HIT_MONITOR) {
+        if (h->kind == HIT_APP || h->kind == HIT_EXIT || h->kind == HIT_KEY || h->kind == HIT_MONITOR || h->kind == HIT_MENU) {
             ui_press(&ui, &c, h); // flash the target so the tap feels registered
             blit(&c, h->x, h->y, h->w, h->h, 0);
         }
@@ -622,6 +641,8 @@ int main(int argc, char **argv)
         int r = ui_apply(&ui, h);
         if (ui.light_req) { set_light(ui.light_req - 1); ui.light_req = 0; }
         if (ui.dirty_settings) { save_settings(&ui); ui.dirty_settings = 0; }
+        if (ui.dirty_favs) { save_favs(&ui); ui.dirty_favs = 0; }     // Pin / Unpin in the app menu
+        if (ui.dirty_hidden) { save_hidden(&ui); ui.dirty_hidden = 0; } // Hide / Unhide
         if (r == UI_KEY) { // search typing: redraw only the query and results
             int y0, y1;
             ui_render(&ui, &c);
@@ -649,7 +670,7 @@ int main(int argc, char **argv)
             printf("%s\n", ui.apps[ai].name);
             ret = 0;
             break;
-        } else if (h->kind == HIT_APP || h->kind == HIT_EXIT || h->kind == HIT_KEY || h->kind == HIT_MONITOR) {
+        } else if (h->kind == HIT_APP || h->kind == HIT_EXIT || h->kind == HIT_KEY || h->kind == HIT_MONITOR || h->kind == HIT_MENU) {
             ui_render(&ui, &c); // ignored: undo the press highlight
             blit(&c, h->x, h->y, h->w, h->h, 0);
         }
