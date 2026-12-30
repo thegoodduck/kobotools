@@ -370,3 +370,6 @@ Viktor said merge: rounds 1–12 went to master (merge commit 423e5fb). Work goe
   and perft counts against the published Othello numbers (4, 12, 56, 244, 1,396, 8,200, 55,092,
   and 390,216 at depth 8 with KT_PERFT_DEEP=1), all matching. The old start fails 8 of these checks.
   The AI search also leaves the board unchanged. 3 seeds × 400 random taps: no errors.
+
+## Merged to master (Dec 29, 7:37 PM Toronto)
+- Rounds 13–30 merged into master on Viktor's word (merge commit 1a1c208, no conflicts). The Updates app now gets them from master.
