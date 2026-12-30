@@ -54,7 +54,7 @@ return function(on_close)
             local c = cards[row][j]
             if c then K.card(bb, x + pos(row, j, w, cw) + 2, y + 20 + (row - 1) * dy, cw - 4, ch, c.r, c.s, free(row, j)) end
         end end
-        local by = y + h - ch - 30
+        local by = y + h - math.floor(ch * 1.4) - 16 -- the stock and waste cards are drawn 1.4x: keep them on the board
         if #stock > 0 then K.card(bb, x + math.floor(w * 0.25), by, math.floor(cw * 1.4), math.floor(ch * 1.4), 1, 1, false) end
         K.drawText(bb, #stock .. " left", 26, x + math.floor(w * 0.25), by - 40, math.floor(cw * 1.4), 36, K.WHITE, true)
         local top = waste[#waste]
@@ -64,7 +64,7 @@ return function(on_close)
         local cw = math.floor(G.bw / 10)
         local ch = math.floor(cw * 1.4)
         local dy = math.floor(ch * 0.55)
-        local by = G.bh - ch - 30
+        local by = G.bh - math.floor(ch * 1.4) - 16
         if ty > by and tx > G.bw * 0.25 and tx < G.bw * 0.25 + cw * 1.4 then
             if #stock > 0 then waste[#waste + 1] = table.remove(stock); streak = 0 end
             status(); G.redraw(); return
