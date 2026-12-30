@@ -484,8 +484,16 @@ int main(int argc, char **argv)
     if (getenv("KT_SELFTEST")) {
         Canvas t = { 1072, 1448, malloc((size_t)1072 * 1448 * CANVAS_BPP) };
         if (!t.px) return 3;
-        int mode0 = ui.mode;
-        for (int m = MODE_HOME; m <= MODE_SETTINGS; m++) { ui_set_mode(&ui, m); ui_render(&ui, &t); }
+        int mode0 = ui.mode, timing = getenv("KT_TIMING") != NULL;
+        static const char *mn[] = { "home", "apps", "search", "settings" };
+        for (int m = MODE_HOME; m <= MODE_SETTINGS; m++) {
+            ui_set_mode(&ui, m);
+            for (int pass = 0; pass < (timing ? 2 : 1); pass++) { // KT_TIMING=1: cold and warm (glyphs cached) render times
+                long long t0 = now_ms();
+                ui_render(&ui, &t);
+                if (timing) printf("render %s %s: %lld ms\n", mn[m], pass ? "warm" : "cold", now_ms() - t0);
+            }
+        }
         ui.mode = mode0;
         ui_render(&ui, &t);
         printf("selftest ok: %d apps, tab %s page %d, %lld ms\n", ui.napps, ui.cats[ui.cat], ui.page + 1, now_ms() - t_start);
