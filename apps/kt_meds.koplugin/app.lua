@@ -16,7 +16,13 @@ return function(on_close)
                 K.choose(md.name, { "Take a dose now", "Undo last dose", "Edit", "Delete" }, function(a)
                     if a == 1 then log[#log + 1] = { d = K.today(), t = os.date("%H:%M"), n = md.name }
                     elseif a == 2 then for k = #log, 1, -1 do if log[k].n == md.name and log[k].d == K.today() then table.remove(log, k) break end end
-                    elseif a == 3 then K.form("Edit", { { "Name", md.name }, { "Doses per day", md.times, num = true } }, function(v) md.name = v[1]; md.times = tonumber(v[2]) or 1; save(); build() end) return
+                    elseif a == 3 then K.form("Edit", { { "Name", md.name }, { "Doses per day", md.times, num = true } }, function(v)
+                        -- doses are logged by name: carry them over, so a renamed medicine still shows what was taken today
+                        if v[1] ~= "" and v[1] ~= md.name then
+                            for _, e in ipairs(log) do if e.n == md.name then e.n = v[1] end end
+                            md.name = v[1]
+                        end
+                        md.times = tonumber(v[2]) or 1; save(); build() end) return
                     else table.remove(meds, i) end
                     save(); build()
                 end) end }

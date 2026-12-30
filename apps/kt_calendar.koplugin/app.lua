@@ -2,6 +2,30 @@
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local plugin_dir = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or "."
 
+-- ENGINE START
+-- Pure calendar arithmetic (no os.time, so no time zone or DST effects).
+local function daysIn(y, m)
+    if m == 2 then return (y % 4 == 0 and (y % 100 ~= 0 or y % 400 == 0)) and 29 or 28 end
+    return (m == 4 or m == 6 or m == 9 or m == 11) and 30 or 31
+end
+local function weekday(y, m, d) -- 0 = Sunday
+    if m < 3 then y = y - 1 end
+    local t = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 }
+    return (y + math.floor(y / 4) - math.floor(y / 100) + math.floor(y / 400) + t[m] + d) % 7
+end
+local function addMonths(y, m, delta)
+    local k = m - 1 + delta
+    return y + math.floor(k / 12), k % 12 + 1
+end
+-- month grid: blank cells before day 1, days in the month, rows of 7 needed
+local function grid(y, m, mon_first)
+    local wd = weekday(y, m, 1)
+    local offset = mon_first and (wd + 6) % 7 or wd
+    local nd = daysIn(y, m)
+    return offset, nd, math.ceil((offset + nd) / 7)
+end
+-- ENGINE END
+
 return function(on_close)
     local KT = package.loaded["kt_common"]
     local UI = dofile(plugin_dir .. "/ktui.lua")
@@ -33,13 +57,7 @@ return function(on_close)
     end
     local function key(y, m, d) return string.format("%04d-%02d-%02d", y, m, d) end
     local function todayKey() local t = os.date("*t"); return key(t.year, t.month, t.day) end
-    local function daysIn(y, m) return os.date("*t", os.time{ year = y, month = m + 1, day = 0, hour = 12 }).day end
-    local function weekday(y, m, d) return tonumber(os.date("%w", os.time{ year = y, month = m, day = d, hour = 12 })) end -- 0=Sun
-    local function shiftMonth(delta)
-        local m = cur.m + delta
-        cur.y = cur.y + math.floor((m - 1) / 12)
-        cur.m = (m - 1) % 12 + 1
-    end
+    local function shiftMonth(delta) cur.y, cur.m = addMonths(cur.y, cur.m, delta) end
     local function noteList(k) return notes[k] or {} end
     local function prettyDate(d)
         local wd = weekday(d.y, d.m, d.d)
@@ -67,10 +85,7 @@ return function(on_close)
                 UI.text(WD[wd + 1], 26, { bold = true, fg = Blitbuffer.COLOR_GRAY_5 }) }
         end
 
-        local first_wd = weekday(cur.y, cur.m, 1)
-        local offset = mon_first and (first_wd + 6) % 7 or first_wd
-        local ndays = daysIn(cur.y, cur.m)
-        local nrows = math.ceil((offset + ndays) / 7)
+        local offset, ndays, nrows = grid(cur.y, cur.m, mon_first)
         local ch = math.min(170, math.floor(840 / nrows))
         local rows = {}
         local day = 1 - offset

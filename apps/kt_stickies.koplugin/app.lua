@@ -9,6 +9,9 @@ return function(on_close)
     local G
     local function save() st:saveSetting("notes", notes); st:flush() end
     local function paint(bb, x, y, w, h)
+        -- deleting the last note of the last page must not leave an empty page behind
+        local last = math.max(0, math.ceil(#notes / PER) - 1)
+        if page > last then page = last end
         local nw, nh = math.floor(w / 2), math.floor(h / 3)
         for k = 1, PER do
             local i = page * PER + k
@@ -33,7 +36,9 @@ return function(on_close)
             elseif a == 2 then n.c = n.c % #COLS + 1
             elseif a == 3 then table.remove(notes, i); table.insert(notes, 1, n)
             else table.remove(notes, i) end
+            page = math.min(page, math.max(0, math.ceil(#notes / PER) - 1))
             save(); G.redraw()
+            G.set(#notes .. " notes · page " .. (page + 1) .. " / " .. math.max(1, math.ceil(#notes / PER)))
         end)
     end
     local function pages() return math.max(1, math.ceil(#notes / PER)) end
