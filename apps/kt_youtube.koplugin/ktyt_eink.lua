@@ -167,6 +167,11 @@ E.now = now
 --              flash, paused still or repaint never shows the pattern.
 --   flow_bbox  0 (off) or a share of blocks, e.g. 0.85: when at least that share of a Flow frame's
 --              blocks changed and none is busy, send their bounding box as one rectangle.
+-- Not done here: switching the kernel's global CFA pass off (HWTCON_SET_CFA_MODE 0 / sysfs cfa_mode) during
+-- the grey modes. It is a global panel state that outlives this process: a crash, a kill or a suspend
+-- between "off" and "restore" would leave Nickel without colour, and nothing in this file runs on those
+-- paths. It needs a reset in launcher/claude-apps-kbmenu.sh (after KOReader exits, before Nickel) plus the
+-- set/restore in the player's open/close; see the round 38 report.
 ---------------------------------------------------------------------------------------------------
 E.lat_log = "off"
 E.a2_prep = false

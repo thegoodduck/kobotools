@@ -112,11 +112,13 @@ if arg[1] == "--clip" then
         for m = 1, #methods do st[m], flips[m], blocks[m] = newState(), 0, 0 end
         local bflip = ffi.new("int32_t[?]", NBX * NBY)
         local nrect, maxrect, frames_n, area, du_n, a2_n = 0, 0, 0, 0, 0, 0
+        local settle_px = 0
         local per = 0
         local function hook(kind)
             return function(_, x, y, w, h)
                 per = per + 1
-                if kind == "A2" then a2_n = a2_n + 1 elseif kind == "DU" then du_n = du_n + 1 end
+                if kind == "A2" then a2_n = a2_n + 1 elseif kind == "DU" then du_n = du_n + 1
+                elseif kind == "settle" then settle_px = settle_px + w * h end
                 local x0, y0 = x - VX, y - VY
                 w, h = math.min(w, VW - x0), math.min(h, VH - y0)
                 if x0 < 0 or y0 < 0 or w <= 0 or h <= 0 then return end
@@ -166,7 +168,7 @@ if arg[1] == "--clip" then
             end
         end
         return { frames = frames_n, rects = nrect / math.max(1, frames_n), maxrect = maxrect, area = area / math.max(1, frames_n),
-            du = du_n, a2 = a2_n, flips = flips, nf = frames_n }
+            du = du_n, a2 = a2_n, flips = flips, nf = frames_n, settle = settle_px / (VW * VH) / math.max(1, frames_n) }
     end
     -- block counts per method: one run per method (the engine is deterministic: same rectangles each time)
     local function blocksFor(key, meth, opts)
@@ -232,8 +234,8 @@ if arg[1] == "--clip" then
     for _, key in ipairs({ "flow", "flowcolor" }) do
         for _, o in ipairs({ { bbox = 0 }, { bbox = 0.85 }, { prep = true }, { prep = true, bbox = 0.85 } }) do
             local r = run(key, o)
-            print(string.format("  %-10s bbox %.2f prep %-5s: rects/frame %.2f (max %d), area sent %.0f%%, A2 %d DU %d", key, o.bbox or 0,
-                tostring(o.prep or false), r.rects, r.maxrect, r.area * 100, r.a2, r.du))
+            print(string.format("  %-10s bbox %.2f prep %-5s: rects/frame %.2f (max %d), area sent %.0f%%, A2 %d DU %d, colour settle %.0f%%/frame", key, o.bbox or 0,
+                tostring(o.prep or false), r.rects, r.maxrect, r.area * 100, r.a2, r.du, r.settle * 100))
         end
     end
     os.exit(0)
