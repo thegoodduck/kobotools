@@ -261,11 +261,14 @@ end
 local tj_up = false
 if tj then
     pcall(function()
-        ffi.cdef[[
+        -- (declared once per LuaJIT state: a second load of this file, e.g. a test, must not fail here)
+        if not pcall(ffi.typeof, "kt_tjscalingfactor") then
+            ffi.cdef[[
 typedef struct { int num; int denom; } kt_tjscalingfactor;
 int tj3SetScalingFactor(void *handle, kt_tjscalingfactor scalingFactor);
 kt_tjscalingfactor *tj3GetScalingFactors(int *numScalingFactors);
 ]]
+        end
         local n = ffi.new("int[1]")
         local sf = tj.tj3GetScalingFactors(n)
         if sf ~= nil then
@@ -276,7 +279,7 @@ kt_tjscalingfactor *tj3GetScalingFactors(int *numScalingFactors);
     end)
 end
 function E.canUpscale() return tj_up end
-local SF_1 = ffi.new("kt_tjscalingfactor", { 1, 1 })
+local SF_1 = tj_up and ffi.new("kt_tjscalingfactor", { 1, 1 }) or nil
 local SF_2 = tj_up and ffi.new("kt_tjscalingfactor", { 2, 1 }) or nil
 
 local Dec = {}
@@ -551,48 +554,61 @@ function E.makeSharpen(amount, threshold)
     return sh
 end
 
+-- one row of Rec.709 luma (like applyFX) from a 32-bit row (one 32-bit load per pixel; rs/bs = bit
+-- offsets of red/blue), or a copy of an 8-bit row
+local function lumaRow(row, dst, w, color, rs, bs)
+    if not color then ffi.copy(dst, row, w); return end
+    local r32 = ffi.cast("uint32_t *", row)
+    local band, rshift = bit.band, bit.rshift
+    for x = 0, w - 1 do
+        local v = r32[x]
+        dst[x] = rshift(54 * band(rshift(v, rs), 255) + 183 * band(rshift(v, 8), 255) + 19 * band(rshift(v, bs), 255), 8)
+    end
+end
+
 -- in place; bgr = byte order of 32-bit frames
+-- The blur is separable ((1 2 1) down each column, then (1 2 1) along the row: the same integer sum as the
+-- 3x3 kernel), with the column sums rolled along the row: 3 luma loads per pixel instead of 9. Luma is kept
+-- for three rows only (computed from the original pixels just before a row is changed), so it stays in
+-- the CPU cache instead of a whole-frame plane.
 function E.sharpen(bb, sh, bgr)
     local w, h = bb:getWidth(), bb:getHeight()
     if w < 3 or h < 3 then return end
     local stride = tonumber(bb.stride)
     local p = ffi.cast("uint8_t*", bb.data)
-    local n = w * h
-    if not sh.L or sh.n < n then sh.L = ffi.new("uint8_t[?]", n); sh.n = n end
-    local L, DT, CL = sh.L, sh.DT, sh.CL
+    if not sh.ring or sh.ring_w < w then sh.ring = ffi.new("uint8_t[?]", 3 * w); sh.ring_w = w end
+    local DT, CL = sh.DT, sh.CL
     local color = bb:getType() == BB.TYPE_BBRGB32
-    local ri, bi = bgr and 2 or 0, bgr and 0 or 2
-    -- luma plane (Rec.709 weights, like applyFX), or a copy of the grey frame
-    for y = 0, h - 1 do
-        local row, lrow = p + y * stride, L + y * w
-        if color then
-            for x = 0, w - 1 do
-                local o = x * 4
-                lrow[x] = bit.rshift(54 * row[o + ri] + 183 * row[o + 1] + 19 * row[o + bi], 8)
-            end
-        else
-            ffi.copy(lrow, row, w)
-        end
-    end
+    local rs, bs = bgr and 16 or 0, bgr and 0 or 16
+    local rshift, tobit = bit.rshift, bit.tobit
+    local up, mid, dn = sh.ring, sh.ring + w, sh.ring + 2 * w
+    lumaRow(p, up, w, color, rs, bs)
+    lumaRow(p + stride, mid, w, color, rs, bs)
     for y = 1, h - 2 do
         local row = p + y * stride
-        local up, mid, dn = L + (y - 1) * w, L + y * w, L + (y + 1) * w
-        for x = 1, w - 2 do
-            local c = mid[x]
-            -- 3x3 Gaussian (1 2 1 / 2 4 2 / 1 2 1) / 16
-            local blur = bit.rshift(4 * c + 2 * (mid[x - 1] + mid[x + 1] + up[x] + dn[x])
-                + up[x - 1] + up[x + 1] + dn[x - 1] + dn[x + 1] + 8, 4)
-            local d = DT[c - blur + 255]
-            if d ~= 0 then
-                d = d + 96
-                if color then
-                    local o = x * 4
-                    row[o] = CL[row[o] + d]; row[o + 1] = CL[row[o + 1] + d]; row[o + 2] = CL[row[o + 2] + d]
-                else
-                    row[x] = CL[row[x] + d]
-                end
+        lumaRow(row + stride, dn, w, color, rs, bs)
+        -- tobit keeps the rolled sums in integer registers; every pixel is written, unchanged ones
+        -- through CL[v + 96] = v: a branch per pixel cost ~3x more in LuaJIT (side exits) than the store
+        local c1 = mid[1]
+        local v0, v1 = tobit(up[0] + 2 * mid[0] + dn[0]), tobit(up[1] + 2 * c1 + dn[1])
+        if color then
+            for x = 1, w - 2 do
+                local c2 = mid[x + 1]
+                local v2 = tobit(up[x + 1] + 2 * c2 + dn[x + 1])
+                local d = DT[c1 - rshift(v0 + 2 * v1 + v2 + 8, 4) + 255] + 96
+                local o = x * 4
+                row[o] = CL[row[o] + d]; row[o + 1] = CL[row[o + 1] + d]; row[o + 2] = CL[row[o + 2] + d]
+                v0, v1, c1 = v1, v2, c2
+            end
+        else
+            for x = 1, w - 2 do
+                local c2 = mid[x + 1]
+                local v2 = tobit(up[x + 1] + 2 * c2 + dn[x + 1])
+                row[x] = CL[row[x] + DT[c1 - rshift(v0 + 2 * v1 + v2 + 8, 4) + 255] + 96]
+                v0, v1, c1 = v1, v2, c2
             end
         end
+        up, mid, dn = mid, dn, up
     end
 end
 
