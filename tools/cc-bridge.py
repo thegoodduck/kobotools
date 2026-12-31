@@ -15,6 +15,13 @@ Updates (the Kobo's Updates app) are served from this checkout's apps/ folder, o
 a git branch: the bridge fetches it from GitHub at most once a minute and serves the files straight
 from git, so a branch reaches the Kobo without merging it to master or touching this checkout.
 
+YouTube for the Kobo (optional, /api/yt/*): with yt-dlp and ffmpeg installed on this PC, the YouTube app's
+Native engine can play videos that the PC fetched and transcoded to exactly the Kobo player's size, H.264
+Baseline at 10 fps with AAC sound (about 2.3-2.7x less decoding work on the Kobo; see "YouTube for the Kobo"
+below). Setup: `pipx install yt-dlp` (or `pip install --user -U yt-dlp`; keep it updated, YouTube changes
+often) and ffmpeg from the distribution (`sudo apt install ffmpeg`), then run this bridge as usual and turn
+on "yt_pc_transcode" in the YouTube app's settings. Transcodes are kept in ~/.cache/kobotools/yt (4 GB).
+
 Security: anyone with the token can type into your Claude Code sessions (= run commands on this
 PC). The token lives in ~/.config/kobotools/cc-bridge.json (mode 600); every request must carry
 it. Use it on a home network only. Stdlib only, no dependencies.
@@ -1223,6 +1230,357 @@ def video_frame(vid, n):
     return 202, None, {"wait": True}
 
 
+# ------------------------------------------------------------------ YouTube for the Kobo: fetch + transcode here
+# The Kobo's Native engine (ktvdec) plays a YouTube stream fastest when it is already in the shape the panel
+# needs: exact player size (no scaling), H.264 Constrained Baseline without B-frames or deblocking (cheapest
+# decode), ~10 fps (the e-ink panel shows ~8). The PC does that work: yt-dlp (installed by the user on this PC,
+# never bundled) finds the stream addresses, ffmpeg reads them and writes a fragmented MP4 (video) and an M4A
+# (AAC sound) that the Kobo plays while they are still being written.
+#   POST /api/yt/start  {"id": "<11-char id or YouTube URL>", "w": 1072, "h": 604, "fps": 10, "t": 0, "grey": 0,
+#        "sound": 1, "wait": 1}  (token required) -> {"sid", "video": "/api/yt/s/<sid>/v.mp4",
+#        "audio": ".../a.m4a" | null, "state"}; wait=0 answers at once, before yt-dlp has found the streams
+#        (the stream requests wait for them; a.m4a answers 404 if the video turns out to have no sound)
+#   GET  /api/yt/status?sid=   (token required) -> state, seconds done, sizes, error
+#   GET  /api/yt/s/<sid>/v.mp4 | a.m4a   no token: the random sid is the key (so the token never sits in a
+#        player's URL or the Kobo's process list); while the file grows it is sent as it is written, unseekable;
+#        once finished it is served with Range (seekable). Sessions expire 30 min after their last use.
+# Finished transcodes are kept in ~/.cache/kobotools/yt (newest kept, "yt_cache_mb" in the config, default 4000).
+YT_DIR = os.path.expanduser("~/.cache/kobotools/yt")
+YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
+YT_URL = re.compile(r"^https?://(?:(?:www|m|music)\.)?(?:youtube\.com/(?:watch\?(?:[^#]*&)?v=|shorts/|live/|embed/)|"
+                    r"youtu\.be/)([A-Za-z0-9_-]{11})(?:[?&#/].*)?$")
+YT_SID = re.compile(r"^/api/yt/s/([A-Za-z0-9_-]{16,64})/(v\.mp4|a\.m4a)$")
+_yt = {}       # sid -> session {"job", "t"}
+_yt_jobs = {}  # key -> job
+_yt_lock = threading.Lock()
+
+
+def yt_id(s):
+    s = (s or "").strip()
+    if YT_ID.match(s):
+        return s
+    m = YT_URL.match(s)
+    if not m:
+        raise ValueError("not a YouTube video id or URL")
+    return m.group(1)
+
+
+def yt_tools():
+    """(yt-dlp, ffmpeg) paths; KT_YTDLP / KT_FFMPEG override them (tests)."""
+    return (shutil.which(os.environ.get("KT_YTDLP", "yt-dlp")), shutil.which(os.environ.get("KT_FFMPEG", "ffmpeg")))
+
+
+def yt_profile(b):
+    w = max(160, min(int(b.get("w") or 1072), 1920)) // 2 * 2
+    h = max(90, min(int(b.get("h") or 604), 1920)) // 2 * 2
+    fps = max(1, min(int(b.get("fps") or 10), 30))
+    t = max(0.0, min(float(b.get("t") or 0), 36000.0))
+    return {"w": w, "h": h, "fps": fps, "grey": 1 if b.get("grey") else 0, "t": round(t, 1),
+            "sound": 0 if b.get("sound") in (0, False, "0") else 1}
+
+
+def yt_ffmpeg_args(ff, inputs, p, vout, aout):
+    """ffmpeg command: inputs = [(url, headers dict)], 1 (muxed) or 2 (video, audio)."""
+    cmd = [ff, "-nostdin", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1", "-nostats"]
+    for url, hdr in inputs:
+        if url.startswith("http"):
+            cmd += ["-reconnect", "1", "-reconnect_on_network_error", "1", "-reconnect_delay_max", "5"]
+            ua = hdr.get("User-Agent")
+            other = "".join("%s: %s\r\n" % (k, v) for k, v in hdr.items() if k.lower() != "user-agent")
+            if ua:
+                cmd += ["-user_agent", ua]
+            if other:
+                cmd += ["-headers", other]
+        if p["t"] > 0:
+            cmd += ["-ss", "%.1f" % p["t"]]
+        cmd += ["-i", url]
+    # exactly the player's size (black bars in the picture): then the Kobo copies it instead of scaling it
+    vf = ("fps=%d,scale=w=%d:h=%d:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=bicubic,"
+          "pad=%d:%d:(ow-iw)/2:(oh-ih)/2") % (p["fps"], p["w"], p["h"], p["w"], p["h"])
+    if p["grey"]:
+        vf += ",format=gray,format=yuv420p"
+    off = ["-output_ts_offset", "%.1f" % p["t"]] if p["t"] > 0 else []
+    # fragmented: playable while written; delay_moov keeps the real start time of a transcode from the middle
+    frag = ["-movflags", "+frag_keyframe+delay_moov+default_base_moof"]
+    cmd += ["-map", "0:v:0", "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-tune", "fastdecode",
+            "-profile:v", "baseline", "-pix_fmt", "yuv420p", "-crf", "23", "-g", str(p["fps"] * 2), "-bf", "0",
+            "-an", "-sn"] + off + frag + ["-f", "mp4", vout]
+    if aout:
+        cmd += ["-map", "%d:a:0" % (len(inputs) - 1), "-vn", "-sn", "-c:a", "aac", "-b:a", "128k", "-ac", "2",
+                "-ar", "48000"] + off + frag + ["-f", "mp4", aout]
+    return cmd
+
+
+def yt_resolve(ytdlp, vid, p):
+    """yt-dlp -J: the stream addresses (+ the headers they need) for this video."""
+    maxh = 720 if p["h"] > 480 else 480
+    fmt = ("bv*[height<=?{h}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=?{h}]+ba/b[height<=?{h}]/b").format(h=maxh)
+    if not p["sound"]:
+        fmt = "bv*[height<=?{h}][vcodec^=avc1]/bv*[height<=?{h}]/b".format(h=maxh)
+    r = subprocess.run([ytdlp, "-J", "--no-playlist", "--no-warnings", "-f", fmt, "--",
+                        "https://www.youtube.com/watch?v=" + vid], capture_output=True, timeout=90)
+    if r.returncode != 0:
+        raise RuntimeError("yt-dlp: " + (r.stderr or b"").decode("utf-8", "replace").strip()[-200:])
+    info = json.loads(r.stdout.decode("utf-8", "replace"))
+    fmts = info.get("requested_formats") or [info]
+    out = []
+    for f in fmts:
+        if f.get("url"):
+            out.append((f["url"], dict(f.get("http_headers") or info.get("http_headers") or {})))
+    if not out:
+        raise RuntimeError("yt-dlp gave no stream address")
+    has_audio = len(out) > 1 or (fmts[0].get("acodec") not in (None, "none"))
+    return out, has_audio, info.get("duration")
+
+
+def yt_job_run(job):
+    ytdlp, ff = yt_tools()
+    p = job["p"]
+    try:
+        inputs, has_audio, dur = yt_resolve(ytdlp, job["vid"], p)
+        job["dur"] = dur
+        aout = job["apath"] + ".part" if has_audio and p["sound"] else None
+        job["has_audio"] = bool(aout)
+        cmd = yt_ffmpeg_args(ff, inputs, p, job["vpath"] + ".part", aout)
+        with job["cv"]:
+            job["state"] = "transcoding"
+            job["cv"].notify_all()
+        errf = open(job["vpath"] + ".log", "w")
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=errf)
+        job["proc"] = proc
+        for line in proc.stdout:  # -progress: key=value lines
+            k, _, v = line.decode("ascii", "replace").strip().partition("=")
+            if k == "out_time_us" and v.lstrip("-").isdigit():
+                job["done_s"] = p["t"] + max(0, int(v)) / 1e6
+        rc = proc.wait()
+        errf.close()
+        if rc != 0 or not os.path.getsize(job["vpath"] + ".part"):
+            try:
+                err = open(job["vpath"] + ".log").read().strip()[-200:]
+            except OSError:
+                err = ""
+            raise RuntimeError("ffmpeg failed: " + (err or "exit %d" % rc))
+        os.replace(job["vpath"] + ".part", job["vpath"])
+        if aout:
+            os.replace(aout, job["apath"])
+        job["state"] = "finishing"
+        # a plain MP4 with its index in front for later plays: a player that can seek reads every fragment's
+        # header of a fragmented file when it opens it (hundreds of requests for a long video)
+        for src in [job["vpath"]] + ([job["apath"]] if aout else []):
+            dst = yt_fs(src)
+            r = subprocess.run([ff, "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-copyts", "-i", src, "-c", "copy",
+                                "-movflags", "+faststart", "-f", "mp4", dst + ".part"], capture_output=True, timeout=600)
+            if r.returncode != 0:
+                raise RuntimeError("ffmpeg remux failed: " + r.stderr.decode("utf-8", "replace")[-200:])
+            os.replace(dst + ".part", dst)
+        job["state"] = "done"
+        yt_gc_files()
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
+        job["state"] = "error"
+        job["err"] = str(e)
+    finally:
+        with job["cv"]:
+            job["cv"].notify_all()
+
+
+def yt_fs(path):
+    """the plain (faststart) copy of a finished fragmented transcode"""
+    return path[:-4] + ".fs" + path[-4:]
+
+
+def yt_gc_files(cap_mb=None):
+    """Keep the cache folder under its size: oldest-used finished transcodes go first (none in use)."""
+    if cap_mb is None:
+        cap_mb = int((Handler.conf or {}).get("yt_cache_mb") or 4000)
+    busy = set()
+    with _yt_lock:
+        for j in _yt_jobs.values():
+            busy.update((j["vpath"], j["apath"], yt_fs(j["vpath"]), yt_fs(j["apath"])))
+    files = []
+    for f in glob.glob(os.path.join(YT_DIR, "*")):
+        try:
+            st = os.stat(f)
+        except OSError:
+            continue
+        files.append((st.st_atime if f not in busy else float("inf"), st.st_size, f))
+    total = sum(x[1] for x in files)
+    for at, size, f in sorted(files):
+        if total <= cap_mb * 1024 * 1024 or at == float("inf"):
+            break
+        try:
+            os.remove(f)
+            total -= size
+        except OSError:
+            pass
+
+
+def yt_gc_sessions():
+    now = time.time()
+    for sid, s in list(_yt.items()):
+        if now - s["t"] > 1800:
+            del _yt[sid]
+    live = {s["job"]["key"] for s in _yt.values()}
+    for key, j in list(_yt_jobs.items()):
+        if key not in live and j["state"] in ("done", "error"):
+            del _yt_jobs[key]
+            if j["p"]["t"] > 0:  # a transcode from the middle is only for that session
+                for f in (j["vpath"], j["apath"], yt_fs(j["vpath"]), yt_fs(j["apath"])):
+                    try:
+                        os.remove(f)
+                    except OSError:
+                        pass
+        elif key not in live and j.get("proc") and j["proc"].poll() is None and now - j["t0"] > 1800:
+            j["proc"].kill()
+
+
+def yt_start(b):
+    vid = yt_id(b.get("id") or b.get("url"))
+    p = yt_profile(b)
+    ytdlp, ff = yt_tools()
+    if not ytdlp:
+        raise ValueError("yt-dlp is not installed on this PC (pipx install yt-dlp, or pip install -U yt-dlp)")
+    if not ff:
+        raise ValueError("ffmpeg is not installed on this PC")
+    os.makedirs(YT_DIR, exist_ok=True)
+    key = "%s_%dx%d_%d%s%s%s" % (vid, p["w"], p["h"], p["fps"], "_g" if p["grey"] else "",
+                                 "_ns" if not p["sound"] else "", "_t%d" % int(p["t"] * 10) if p["t"] > 0 else "")
+    if p["t"] > 0 and os.path.exists(os.path.join(YT_DIR, key.rsplit("_t", 1)[0] + ".fs.mp4")):
+        key, p["t"] = key.rsplit("_t", 1)[0], 0.0  # the whole video is here already: seek in it instead
+    with _yt_lock:
+        yt_gc_sessions()
+        job = _yt_jobs.get(key)
+        if not job or job["state"] == "error":
+            vpath, apath = os.path.join(YT_DIR, key + ".mp4"), os.path.join(YT_DIR, key + ".m4a")
+            job = {"key": key, "vid": vid, "p": p, "vpath": vpath, "apath": apath, "t0": time.time(),
+                   "cv": threading.Condition(), "done_s": p["t"], "err": "", "dur": None}
+            if os.path.exists(yt_fs(vpath)):  # transcoded before
+                job["state"], job["has_audio"] = "done", os.path.exists(yt_fs(apath))
+                for f in (vpath, apath, yt_fs(vpath), yt_fs(apath)):
+                    if os.path.exists(f):
+                        os.utime(f)
+            else:
+                if len([j for j in _yt_jobs.values() if j["state"] in ("resolving", "transcoding")]) >= 2:
+                    raise ValueError("two videos are already being prepared; wait a moment")
+                job["state"], job["has_audio"] = "resolving", bool(p["sound"])
+                threading.Thread(target=yt_job_run, args=(job,), daemon=True).start()
+            _yt_jobs[key] = job
+        sid = secrets.token_urlsafe(18)
+        # finished already: the plain copy; else the fragmented file that grows (for the whole session)
+        _yt[sid] = {"job": job, "t": time.time(), "fs": job["state"] == "done"}
+    return dict(yt_status(sid, wait=b.get("wait", 1) not in (0, False, "0")), sid=sid)
+
+
+def yt_status(sid, wait=True):
+    s = _yt.get(sid or "")
+    if not s:
+        raise ValueError("no such video session")
+    s["t"] = time.time()
+    j = s["job"]
+    if wait and j["state"] == "resolving":  # yt-dlp is still looking: wait for the answer a little
+        with j["cv"]:
+            j["cv"].wait_for(lambda: j["state"] != "resolving", timeout=12)
+
+    def size(f):
+        for g in (f, f + ".part"):
+            if os.path.exists(g):
+                return os.path.getsize(g)
+        return 0
+    return {"state": j["state"], "error": j["err"], "done_s": round(j["done_s"], 1), "duration": j["dur"],
+            "start": j["p"]["t"], "video": "/api/yt/s/%s/v.mp4" % sid,
+            "audio": "/api/yt/s/%s/a.m4a" % sid if j.get("has_audio") else None,
+            "bytes": size(j["vpath"]) + (size(j["apath"]) if j.get("has_audio") else 0)}
+
+
+def yt_serve(h, sid, which):
+    """Send a transcoded file to the Kobo: growing (as written) or finished (with Range)."""
+    s = _yt.get(sid)
+    if not s:
+        return h._reply(404, {"error": "no such video session"})
+    s["t"] = time.time()
+    j = s["job"]
+    path = j["vpath"] if which == "v.mp4" else j["apath"]
+    if s.get("fs"):
+        path = yt_fs(path)
+    ctype = "video/mp4" if which == "v.mp4" else "audio/mp4"
+    end = time.time() + 60
+    while j["state"] == "resolving" or (j["state"] == "transcoding" and not os.path.exists(path + ".part")
+                                        and not os.path.exists(path)):
+        if time.time() > end:
+            return h._reply(504, {"error": "the PC is still preparing the video"})
+        time.sleep(0.1)
+    if j["state"] == "error":
+        return h._reply(502, {"error": j["err"]})
+    if j["state"] in ("done", "finishing") or os.path.exists(path):
+        if not os.path.exists(path):
+            return h._reply(404, {"error": "no sound in this video" if which == "a.m4a" else "gone"})
+        size = os.path.getsize(path)
+        m = re.match(r"^bytes=(\d+)-(\d*)$", h.headers.get("Range", "").strip())
+        start, last = 0, size - 1
+        if m:
+            start = int(m.group(1))
+            last = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+            if start >= size or last < start:
+                h.send_response(416)
+                h.send_header("Content-Range", "bytes */%d" % size)
+                h.send_header("Content-Length", "0")
+                h.end_headers()
+                return
+        h.send_response(206 if m else 200)
+        h.send_header("Content-Type", ctype)
+        h.send_header("Accept-Ranges", "bytes")
+        h.send_header("Content-Length", str(last - start + 1))
+        if m:
+            h.send_header("Content-Range", "bytes %d-%d/%d" % (start, last, size))
+        h.end_headers()
+        if h.command == "HEAD":
+            return
+        with open(path, "rb") as f:
+            f.seek(start)
+            left = last - start + 1
+            try:
+                while left > 0:
+                    data = f.read(min(left, 256 * 1024))
+                    if not data:
+                        break
+                    h.wfile.write(data)
+                    left -= len(data)
+            except OSError:
+                pass  # the Kobo seeked or stopped
+        return
+    # still being written: from the start, as it grows (no length, so the player knows it can't seek yet)
+    m = re.match(r"^bytes=(\d+)-", h.headers.get("Range", "").strip())
+    if m and int(m.group(1)) > 0:
+        h.send_response(416)
+        h.send_header("Content-Length", "0")
+        h.end_headers()
+        return
+    h.send_response(200)
+    h.send_header("Content-Type", ctype)
+    h.send_header("Connection", "close")
+    h.end_headers()
+    h.close_connection = True
+    try:
+        f = open(path + ".part", "rb")
+    except OSError:
+        f = open(path, "rb")  # finished in the meantime
+    with f:
+        try:
+            while True:
+                data = f.read(256 * 1024)
+                if data:
+                    h.wfile.write(data)
+                    s["t"] = time.time()
+                    continue
+                if j["state"] != "transcoding":  # finished (the open file is the same one, renamed)
+                    rest = f.read()
+                    if rest:
+                        h.wfile.write(rest)
+                    break
+                time.sleep(0.05)
+        except OSError:
+            pass
+
+
 # ------------------------------------------------------------------ HTTP
 class Handler(BaseHTTPRequestHandler):
     server_version = "cc-bridge/1"
@@ -1265,6 +1623,9 @@ class Handler(BaseHTTPRequestHandler):
         q = parse_qs(u.query)
         if u.path == "/api/ping" and method == "GET":
             return self._reply(200, {"ok": True, "host": socket.gethostname(), "authed": self._authed(q)})
+        m = YT_SID.match(u.path) if method == "GET" else None
+        if m:  # YouTube for the Kobo: the session id is the key (see yt_serve)
+            return yt_serve(self, m.group(1), m.group(2))
         if not self._authed(q):
             time.sleep(1)
             return self._reply(401, {"error": "bad token"})
@@ -1330,6 +1691,10 @@ class Handler(BaseHTTPRequestHandler):
                 if data is not None:
                     return self._reply_raw(data, "")
                 return self._reply(code, obj)
+            if method == "POST" and u.path == "/api/yt/start":
+                return self._reply(200, yt_start(self._body()))
+            if method == "GET" and u.path == "/api/yt/status":
+                return self._reply(200, yt_status(q.get("sid", [""])[0]))
             if method == "GET" and u.path == "/api/claudepc/pipe":
                 if not self.headers.get("Authorization", "").startswith("Bearer "):
                     return self._reply(403, {"ok": False, "error": "header token required"})

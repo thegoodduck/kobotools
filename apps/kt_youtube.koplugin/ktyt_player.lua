@@ -1409,8 +1409,16 @@ function S:natStart(N, at)
     local AU = self.opts.audio and N.a ~= "" and require("ktyt_audio")
     local settings = self.opts.store
     local delay = settings and (settings:get("av_delay_ms", 200) or 200) / 1000 or 0.2
+    -- [ktyt_cache hook] the PC bridge's transcode or the download-ahead cache, when switched on (else nil)
+    local okc, Cache = pcall(require, "ktyt_cache")
+    local okf, alt = false, nil
+    if okc then okf, alt = pcall(Cache.forNative, N, { store = settings, w = vw, h = vh, at = at, ua = WEB_UA,
+        ca = V.caFile and V.caFile() or nil }) end
+    local src = okf and type(alt) == "table" and alt or N
+    if src ~= N then logger.info("kt_youtube native: via", src.via, (src.u or ""):sub(1, 60)) end
+    -- [/ktyt_cache hook]
     local h, err = V.start{
-        url = N.u, audio = AU and N.a or nil, pcm = AU and AU.FIFO or nil,
+        url = src.u, audio = AU and src.a ~= "" and src.a or nil, pcm = AU and AU.FIFO or nil,
         start = at or 0, w = vw, h = vh, fmt = self.nat_fmt or "bgrx", rot = self.geo.rot or 0,
         ua = WEB_UA, alat = 0.45 + delay, vol = self.vol or 100, timeout = 20,
         fps = 15, -- the panel shows ~8 a second: converting all 30 only takes CPU from the player
