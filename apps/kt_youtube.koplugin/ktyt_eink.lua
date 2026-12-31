@@ -646,6 +646,7 @@ local function edges(a, len, n)
     for i = 1, n - 1 do
         local v = a + math.floor(len * i / n / 16 + 0.5) * 16
         if v <= e[#e] then v = e[#e] + 16 end
+        if v >= a + len then break end -- a rectangle too small for n 16-px regions gets fewer
         e[#e + 1] = v
     end
     e[#e + 1] = a + len
@@ -1163,5 +1164,9 @@ function Engine:submit(x, y, w, h, mode, opts)
     else self.markers.all = self:rawSubmit(x, y, w, h, mode.wfm, mode.full, mode.cfa, mode.dither) end
     self.last_present = now()
 end
+
+-- pure helpers, for apps/kt_youtube.koplugin/test.lua
+E._t = { tileDiff = tileDiff, blockDiff = blockDiff, blockDiffAll = blockDiffAll, mergeRects = mergeRects,
+    rectPx = rectPx, edges = edges }
 
 return E
