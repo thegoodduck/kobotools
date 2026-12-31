@@ -1454,12 +1454,22 @@ function S:natStart(N, at)
     local src, off = N, 0
     -- the PC bridge (Settings > PC transcode): the PC's yt-dlp + ffmpeg make the video at exactly this size.
     -- A transcode from the middle starts its picture at `start` (ktvdec counts from 0 there: offset below).
+    -- A restart of the same video (seek, new size) names the PC session it takes over (`replaces`): the PC
+    -- stops that transcode at once. Captions on: the PC fetches the caption track next to the transcode.
+    local prev = self.nat_src
+    local rep = prev and prev.via == "bridge" and prev.sid and self.nat_N and self.nat_N.id == N.id and prev.sid or nil
     local want_bridge = N.bridge_only or (self:setting("yt_pc_transcode", false) and not self.nobridge[N.id or ""])
     if want_bridge and N.id then
-        local b, why = self:bridgeOpen(N.id, vw, vh, at or 0, AU and true or false)
+        local b, why = self:bridgeOpen(N.id, vw, vh, at or 0, AU and true or false,
+            { replaces = rep, cc = self.cc and P.CC_LANG or nil })
         if b then src, off = b, b.start or 0
-        elseif N.bridge_only then return self:natFailed("PC bridge: " .. tostring(why), at) end
+        elseif N.bridge_only then
+            self:bridgeStop() -- (the old session was not taken over: the PC stops it)
+            return self:natFailed("PC bridge: " .. tostring(why), at)
+        end
     end
+    -- an old session that the new start did not take over: the PC stops it
+    if prev and prev.via == "bridge" and self.nat_src == prev and not (rep and src.via == "bridge") then self:bridgeStop() end
     if src == N then
         -- [ktyt_cache hook] the download-ahead cache, when switched on (else nil). The bridge is asked above
         -- (here only the store without yt_pc_transcode, so it is not asked twice).
@@ -1475,6 +1485,7 @@ function S:natStart(N, at)
         -- [/ktyt_cache hook]
     end
     if src ~= N then logger.info("kt_youtube native: via", src.via, (src.u or ""):sub(1, 60)) end
+    self.nat_src, self.nat_off = src, off -- (before ktvdec starts: a failure below stops this bridge session)
     local h, err = V.start{
         url = src.u, audio = AU and src.a ~= "" and src.a or nil, pcm = AU and AU.FIFO or nil,
         start = math.max(0, (at or 0) - off), w = ow, h = oh, fmt = self.nat_fmt or "bgrx", rot = self.geo.rot or 0,
@@ -1504,6 +1515,7 @@ function S:natFailed(why, at)
         if f.starting then f.failed = tostring(why) else self:fastFail(why, at) end
         return false
     end
+    self:bridgeStop()
     self:eval(string.format("kt.natFail(%q, %.2f)", tostring(why), at or 0))
     return false
 end
@@ -1692,8 +1704,13 @@ function S:bridgeConf()
         or b.token == "" then return nil end
     return b
 end
--- ask the bridge for video `id` at w x h from `at`: { u, a, via = "bridge", start, growing, dur, sid } or nil, why
-function S:bridgeOpen(id, w, h, at, sound)
+-- ask the bridge for video `id` at w x h from `at`: { u, a, via = "bridge", start, growing, dur, sid, cc } or nil, why
+--  o.replaces: the sid of the session this one takes over (same video: a seek / restart); o.cc: caption language
+P.CC_LANG = "en" -- (the page asks YouTube for English captions too)
+local function sidOk(x) return type(x) == "string" and #x >= 16 and #x <= 64 and x:match("^[%w_%-]+$") ~= nil end
+local function langOk(l) return type(l) == "string" and #l <= 12 and (l:match("^%a%a%a?$") or l:match("^%a%a%a?%-%w+$")) ~= nil end
+function S:bridgeOpen(id, w, h, at, sound, o)
+    o = o or {}
     local b = self:bridgeConf()
     if not b then return nil, "not set up (run cc-bridge.py --kobo)" end
     local now = os.time()
@@ -1701,8 +1718,10 @@ function S:bridgeOpen(id, w, h, at, sound)
     if now < P.bridge_down_until or (okc and type(Cache) == "table" and now < (Cache.bridge_down_until or 0)) then
         return nil, "the PC did not answer a moment ago"
     end
-    local body = rapidjson.encode({ id = id, w = w, h = h, fps = 10, t = math.floor((at or 0) * 10) / 10,
-        sound = sound and 1 or 0, wait = 0 })
+    local req = { id = id, w = w, h = h, fps = 10, t = math.floor((at or 0) * 10) / 10, sound = sound and 1 or 0, wait = 0 }
+    if sidOk(o.replaces) then req.replaces = o.replaces end
+    if langOk(o.cc) then req.cc = o.cc end
+    local body = rapidjson.encode(req)
     local base = string.format("http://%s:%d", b.host, tonumber(b.port) or 8765)
     local code, text = (self.opts.http or P.http)(base .. "/api/yt/start", "POST",
         { ["Content-Type"] = "application/json", ["Authorization"] = "Bearer " .. b.token }, body, 2)
@@ -1713,8 +1732,31 @@ function S:bridgeOpen(id, w, h, at, sound)
     local pat = "^/api/yt/s/[%w_%-]+/"
     if type(r.video) ~= "string" or not r.video:match(pat .. "v%.mp4$") then return nil, "bad answer" end
     local a = sound and type(r.audio) == "string" and r.audio:match(pat .. "a%.m4a$") and (base .. r.audio) or ""
+    local cc = type(r.cc) == "string" and r.cc:match(pat .. "cc%.vtt$") and r.cc or nil
     return { u = base .. r.video, a = a, via = "bridge", start = tonumber(r.start) or 0, growing = r.state ~= "done",
-             dur = tonumber(r.duration), sid = type(r.sid) == "string" and r.sid or nil, base = base, token = b.token }
+             dur = tonumber(r.duration), sid = sidOk(r.sid) and r.sid or nil, base = base, token = b.token, cc = cc }
+end
+-- the video playing from the bridge is closed / replaced by another: the PC stops working on it (ffmpeg,
+-- yt-dlp). Not in natStop: natStart stops ktvdec before every restart, and a restart names the old session
+-- in `replaces` instead.
+function S:bridgeStop()
+    local src = self.nat_src
+    if not src or src.via ~= "bridge" then return false end
+    self.nat_src = nil
+    if not sidOk(src.sid) or src.stopped then return false end
+    src.stopped = true
+    local okc, Cache = pcall(require, "ktyt_cache")
+    if not okc or type(Cache) ~= "table" or type(Cache.stopBridge) ~= "function" then return false end
+    local now = os.time()
+    if now < P.bridge_down_until or now < (tonumber(Cache.bridge_down_until) or 0) then return false end
+    local ok, r = pcall(Cache.stopBridge, src, { http = self.opts.http or P.http, json = rapidjson })
+    logger.info("kt_youtube: bridge session stopped:", ok and tostring(r) or "error")
+    return ok and r == true
+end
+-- the player closes the video (Chromium may stay up): ktvdec and the PC's work on it stop
+function S:natClose()
+    self:natStop(); self.nat_n, self.fast, self.nat_seek = nil, nil, nil
+    self:bridgeStop()
 end
 -- the video's length from the bridge (known once yt-dlp has answered; asked once, while it plays)
 function S:bridgeDuration(src)
@@ -1754,6 +1796,7 @@ function S:fastStart(id, at)
             self.fast = nil
         end
     end
+    self:bridgeStop() -- (a session started for a try that failed)
     return false
 end
 
@@ -1762,6 +1805,7 @@ function S:fastFail(why, at, keep)
     local f = self.fast
     self.fast = nil
     self:natStop(); self.nat_n, self.nat_seek = nil, nil
+    self:bridgeStop()
     if not f then return end
     at = at or self.nat_pos or f.at or 0
     logger.warn("kt_youtube: fast start (" .. f.via .. ") failed:", tostring(why), "-> Chromium from", at)
@@ -1806,6 +1850,8 @@ function S:fastCaps()
     if not f or f.caps_asked then return end
     local c = self:cuesFor(f.id)
     if c then self.cues = c; return end
+    -- from the PC bridge: its caption track (fetched next to the transcode), no Chromium needed
+    if f.via == "bridge" and not f.bridge_cc_done and self:bridgeCaps(f) then return end
     if self.state == "ready" then
         f.caps_asked = true
         self:eval(string.format("kt.capD && kt.capD(%q)", f.id))
@@ -1813,6 +1859,32 @@ function S:fastCaps()
         f.caps_asked = "start"
         self:start()
     end
+end
+-- the bridge session's captions -> self.cues (kept like the page's): true when found or still worth asking
+-- (the PC doesn't answer: asked again on the next ticks, 3 tries); false: none there, Chromium's turn
+function S:bridgeCaps(f)
+    local src = self.nat_src
+    local okc, Cache = pcall(require, "ktyt_cache")
+    if not src or src.via ~= "bridge" or not src.sid or not okc or type(Cache) ~= "table"
+        or type(Cache.bridgeCaptions) ~= "function" then f.bridge_cc_done = true; return false end
+    local t = os.time()
+    if f.bridge_cc_t == t then return true end
+    f.bridge_cc_t = t
+    f.bridge_cc_tries = (f.bridge_cc_tries or 0) + 1
+    local ok, c, why = pcall(Cache.bridgeCaptions, src, nil, { http = self.opts.http or P.http, timeout = 2 })
+    if ok and type(c) == "table" and #c > 0 then
+        f.bridge_cc_done = true
+        self.cues = c
+        self:addrCache()
+        if self.acues then P.cuesPut(self.acues, f.id, c); self:addrSave() end
+        logger.info("kt_youtube: captions from the PC bridge,", #c, "cues")
+        return true
+    end
+    -- the PC said it has none (404 / error): Chromium tries; no answer: again a little later
+    if ok and why == "the PC does not answer" and f.bridge_cc_tries < 3 then return true end
+    f.bridge_cc_done = true
+    logger.info("kt_youtube: no captions from the PC bridge:", ok and tostring(why) or tostring(c))
+    return false
 end
 -- the page's captions for `id` (kt.cues) -> self.cues, kept with the saved addresses
 function S:fetchCues(id)
@@ -1963,6 +2035,8 @@ end
 -- Only ever evaluates our own constant JS; ids are validated so they cannot inject anything.
 function S:load(id, start)
     if type(id) ~= "string" or not id:match("^[%w_%-]+$") or #id > 20 then return end
+    -- another video: the PC stops the old one (the same video again: its restart replaces the session)
+    if not (self.nat_N and self.nat_N.id == id) then self:bridgeStop() end
     self:natStop(); self.nat_n, self.cues, self.cues_n, self.nat_pos = nil, nil, nil, start or 0
     self.fast, self.nat_seek, self.fast_why = nil, nil, nil
     self.want = { id = id, start = start or 0 }
@@ -2114,7 +2188,7 @@ function S:fixFrame(st)
 end
 
 function S:stop(on_done)
-    self:natStop(); self.nat_n, self.fast, self.nat_seek = nil, nil, nil
+    self:natClose()
     self.screencasting = false
     self.state = "off"
     -- forget the page session and any frame of the old Chromium: the player must not ack / draw them

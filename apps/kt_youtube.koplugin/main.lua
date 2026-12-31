@@ -1730,6 +1730,10 @@ function App.openSettings()
               sub = "Experimental (Flow modes): one screen update instead of many when nearly everything moved", fn = function()
                 s:set("flow_bbox", (s:get("flow_bbox", 0) or 0) > 0 and 0 or 0.85); s:flush()
                 E.configure(function(k, d) return s:get(k, d) end); App.refreshTop() end },
+            { icon = "▦", icon_bg = K.C.blue, text = "Flow rectangles: " .. (s:get("flow_merge", "cost") == "legacy" and "legacy" or "cost model"),
+              sub = "Experimental (Flow modes): how changed blocks become screen updates. Cost model: fewest updates for the area; legacy: the older merge", fn = function()
+                s:set("flow_merge", s:get("flow_merge", "cost") == "legacy" and "cost" or "legacy"); s:flush()
+                E.configure(function(k, d) return s:get(k, d) end); App.refreshTop() end },
             { icon = "↓", icon_bg = K.C.green or K.C.blue, text = "Download ahead (Native): " .. (s:get("yt_cache", "off") == "ahead" and "on" or "off"),
               sub = "Native engine: saves the video to the Kobo up to 3 min ahead of the picture (no Wi-Fi stalls, quick seeks); a video saved to the end plays again with no network", fn = function()
                 s:set("yt_cache", s:get("yt_cache", "off") == "ahead" and "off" or "ahead"); s:flush(); App.refreshTop() end },
@@ -2082,6 +2086,7 @@ function PlayerView:open(it, list, idx)
     self:natLook()
     S:applyGeometry(self.geo)
     local start = (not it.short) and App.store:resumePos(it.id) or 0
+    S.cc = App.store:get("cc", true) -- (known before the load: a PC bridge start asks for the caption track)
     S:load(it.id, start)
     S:cmd("cc", App.store:get("cc", true))
     S:cmd("vol", App.volume())
@@ -2117,7 +2122,7 @@ function PlayerView:close()
     if self.item and self.status and self.status.t then App.store:setResume(self.item.id, self.status.t, self.status.d); App.store:flush() end
     S:cmd("pause")
     S:stopScreencast()
-    S:natStop(); S.nat_n, S.fast = nil, nil -- (a new open() loads the video again)
+    S:natClose() -- ktvdec stops, and the PC bridge's work on it (a new open() loads the video again)
     App.cpuBoost(false)
     self.visible = false
     self:setAwake(false)

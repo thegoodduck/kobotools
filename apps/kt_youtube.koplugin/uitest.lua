@@ -182,6 +182,15 @@ r = row("^Dither on the Kobo's CPU %(Native, B&W modes%): on$")
 ui.check(r ~= nil, "and then reads on")
 if r then r.fn() end
 ui.check(App.store:get("nat_cpu_dither", false) == false, "and off again")
+-- Flow rectangles: cost model (default) / legacy, applied to the engine at once
+local EI = require("ktyt_eink")
+r = row("^Flow rectangles: cost model$")
+ui.check(r ~= nil and EI.flow_merge == "cost", "Flow rectangles row: cost model by default")
+if r then r.fn() end
+ui.check(App.store:get("flow_merge", "cost") == "legacy" and EI.flow_merge == "legacy", "Flow rectangles row: legacy, engine configured")
+r = row("^Flow rectangles: legacy$")
+if r then r.fn() end
+ui.check(r ~= nil and App.store:get("flow_merge") == "cost" and EI.flow_merge == "cost", "and back to the cost model")
 App.store:set("yt_pc_transcode", false)
 App.store:set("mode", "hybrid")
 App.store:set("capture", "auto")
