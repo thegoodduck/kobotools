@@ -539,6 +539,124 @@ do
 end
 
 ---------------------------------------------------------------------------------------------------
+-- the bridge's captions and status without blocking the frame loop: the real P.httpAsync (non-blocking
+-- socket) against a slow PC (slow_cc.py on 127.0.0.1); each poll of the player must stay short
+---------------------------------------------------------------------------------------------------
+do
+    -- the HTTP reader
+    check(select(2, P.httpParse("HTTP/1.0 200 OK\r\nContent-Length: 5\r\n\r\nhello+junk")) == "hello", "httpParse: Content-Length")
+    check(select(2, P.httpParse("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2;x\r\nde\r\n0\r\n\r\n")) == "abcde", "httpParse: chunked")
+    check(P.httpParse("HTTP/1.0 200 OK\r\nContent-Length: 9\r\n\r\nshort") == nil, "httpParse: a cut answer is no answer")
+    check(P.httpParse("garbage") == nil and P.httpParse("HTTP/1.0 404 Not Found\r\n\r\n") == 404, "httpParse: junk / empty body")
+    check(select(3, P.httpAsync("https://x/y"):poll()) == "bad address" and select(3, P.httpAsync("ftp://x"):poll()) == "bad address",
+        "httpAsync: plain http only")
+
+    local RC = dofile(plugin .. "/ktyt_cache.lua")
+    local stub = package.loaded["ktyt_cache"]
+    stub.stopBridge, stub.bridgeCaptions = RC.stopBridge, RC.bridgeCaptions
+    local d = tmpd .. "/slowcc"
+    os.execute("mkdir -p " .. d)
+    local srv = io.popen(string.format("python3 -I %q %q > %q/port 2>%q/err", here .. "/slow_cc.py", d .. "/log", d, d), "w")
+    local port
+    for _ = 1, 100 do
+        local f = io.open(d .. "/port", "r")
+        local l = f and f:read("*l"); if f then f:close() end
+        port = l and tonumber(l:match("^PORT (%d+)"))
+        if port then break end
+        K.sleep(0.05)
+    end
+    check(port, "slow_cc.py serves")
+    local function logCount(pat)
+        local n, f = 0, io.open(d .. "/log", "r")
+        if f then for l in f:lines() do if l:find(pat, 1, true) then n = n + 1 end end; f:close() end
+        return n
+    end
+    local nsess = 0
+    local function slowSession(sid, o)
+        o = o or {}
+        nsess = nsess + 1
+        local function starthttp(url, method, headers, body)
+            if url:find("/api/yt/start", 1, true) then
+                return 200, json.encode({ sid = sid, video = "/api/yt/s/" .. sid .. "/v.mp4", state = "transcoding", start = 0 })
+            end
+            return 200, '{"ok":true}'
+        end
+        P.bridge_down_until, stub.bridge_down_until = 0, 0
+        local s = session({ settings = { yt_pc_transcode = true }, bridge = { host = "127.0.0.1", port = o.port or port, token = "tok" },
+            http = starthttp, file = d .. "/addr" .. nsess .. ".json" })
+        s.opts.http_async = o.http_async or P.httpAsync
+        s.cc = true
+        V.starts, V.state, V.pos, V.err = {}, "playing", 0, nil
+        s:load(ID, 0)
+        return s
+    end
+    -- the app's poll loop (every 20 ms) until done() or `secs`: -> longest poll in s, time taken
+    local function loop(s, secs, done)
+        local t0, maxd = K.now(), 0
+        while K.now() - t0 < secs and not done() do
+            local a = K.now()
+            s:poll()
+            maxd = math.max(maxd, K.now() - a)
+            K.sleep(0.02)
+        end
+        return maxd, K.now() - t0
+    end
+    if port then
+        local SLOW, HANG, NONE = "SLOWSLOWSLOWSLOWSLOW", "HANGHANGHANGHANGHANG", "NONENONENONENONENONE"
+        -- a PC that takes 1.5 s for the track (and 1 s for the status): the picture never waits for it
+        local s = slowSession(SLOW)
+        check(s.fast and s.fast.via == "bridge" and s.nat_src.sid == SLOW, "slow PC: bridge session")
+        local maxd, took = loop(s, 6, function() return s.cues and s.nat_src and s.nat_src.dur end)
+        if os.getenv("KT_SHOW") then print(string.format("slow: longest poll %.2f ms, captions after %.2f s", maxd * 1000, took)) end
+        check(maxd < 0.05, string.format("slow PC: no poll blocks (longest %.1f ms, limit 50)", maxd * 1000))
+        check(s.cues and #s.cues == 2 and s.cues[1][3] == "slow hello" and s.cues[2][3] == "slow second",
+            "slow PC: the captions still arrive")
+        check(took >= 1.4 and took < 4, string.format("slow PC: after the PC's 1.5 s (%.1f s)", took))
+        check(s.nat_src and s.nat_src.dur == 321, "slow PC: the video's length from the status, without waiting")
+        check(s.starts_n == 0 and logCount("/" .. SLOW .. "/cc.vtt") == 1, "slow PC: asked once, Chromium not started")
+        local f = io.open(d .. "/addr" .. nsess .. ".json", "r")
+        local txt = f and f:read("*a") or ""; if f then f:close() end
+        check(txt:find("slow second", 1, true) ~= nil, "slow PC: the captions are saved like the page's")
+        s:natClose()
+        check(next(P.http_open) == nil, "no socket left open")
+        -- the same PC with the old way (the fetch waited for the answer): the poll stops for the PC's 1.5 s
+        local s0 = slowSession(SLOW, { http_async = function(...)
+            local r = P.httpAsync(...)
+            local done, code, b = r:poll()
+            while not done do K.sleep(0.005); done, code, b = r:poll() end
+            return { poll = function() return true, code, b end, close = function() end }
+        end })
+        local maxd0 = loop(s0, 6, function() return s0.cues and s0.nat_src and s0.nat_src.dur end)
+        if os.getenv("KT_SHOW") then print(string.format("blocking: longest poll %.0f ms", maxd0 * 1000)) end
+        check(maxd0 > 1.0, string.format("(a blocking fetch stops the poll: %.0f ms; the test sees it)", maxd0 * 1000))
+        s0:natClose()
+        -- a PC that never answers in time: 3 tries (P.CC_TIMEOUT each), then Chromium; still no poll blocks
+        local oldt = P.CC_TIMEOUT
+        P.CC_TIMEOUT = 0.4
+        local s2 = slowSession(HANG)
+        local maxd2, took2 = loop(s2, 8, function() return s2.starts_n > 0 end)
+        if os.getenv("KT_SHOW") then print(string.format("silent: longest poll %.2f ms, Chromium after %.2f s", maxd2 * 1000, took2)) end
+        check(maxd2 < 0.05, string.format("silent PC: no poll blocks (longest %.1f ms)", maxd2 * 1000))
+        check(s2.starts_n == 1 and not s2.cues and logCount("/" .. HANG .. "/cc.vtt") == 3,
+            string.format("silent PC: 3 tries, then Chromium (%.1f s, %d asked)", took2, logCount("/" .. HANG .. "/cc.vtt")))
+        s2:natClose()
+        check(next(P.http_open) == nil, "silent PC: its sockets are closed")
+        P.CC_TIMEOUT = oldt
+        -- the PC has no track (404): Chromium at once, asked once
+        local s3 = slowSession(NONE)
+        local maxd3 = loop(s3, 3, function() return s3.starts_n > 0 end)
+        check(s3.starts_n == 1 and logCount("/" .. NONE .. "/cc.vtt") == 1 and maxd3 < 0.05, "PC without captions: Chromium, asked once")
+        s3:natClose()
+        -- nothing listens (the PC went away): like no answer, 3 tries then Chromium
+        local s4 = slowSession(SLOW, { port = 1 })
+        local maxd4 = loop(s4, 6, function() return s4.starts_n > 0 end)
+        check(s4.starts_n == 1 and s4.fast and s4.fast.bridge_cc_tries == 3 and maxd4 < 0.05, "PC gone: 3 tries, then Chromium")
+        s4:natClose()
+    end
+    if srv then srv:close() end
+end
+
+---------------------------------------------------------------------------------------------------
 -- Settings: main.lua writes the keys that the hook / ktyt_cache read
 ---------------------------------------------------------------------------------------------------
 do
