@@ -920,7 +920,9 @@ function S:start()
         end
     end
     h["Page.screencastFrame"] = function(p)
-        self.frame = { data = p.data, sid = p.sessionId, t = os.time(), meta = p.metadata, rt = ffiutil.getTimestamp() }
+        -- sc_rx counts every frame of this screencast, also those replaced before the player saw them
+        self.sc_rx = (self.sc_rx or 0) + 1
+        self.frame = { data = p.data, sid = p.sessionId, t = os.time(), meta = p.metadata, rt = ffiutil.getTimestamp(), gen = self.sc_gen }
         self:emit("frame")
     end
     h["Inspector.targetCrashed"] = function() self:died("the page crashed") end
@@ -1193,6 +1195,8 @@ function S:startScreencast(quality, restart)
     if self.held then self:ackFrame(self.held); self.held = nil end
     self.sc_quality = quality or 70
     self.frame = nil
+    -- a new screencast: Chromium starts counting its frames in flight from 0 again
+    self.sc_gen, self.sc_rx, self.sc_acks, self.sc_t = (self.sc_gen or 0) + 1, 0, 0, ffiutil.getTimestamp()
     self.cdp:send("Page.startScreencast", { format = "jpeg", quality = self.sc_quality,
         maxWidth = (capSize(self.geo)), maxHeight = select(2, capSize(self.geo)), everyNthFrame = 1 }, nil, self.session)
     self.screencasting = true
@@ -1205,8 +1209,170 @@ function S:stopScreencast()
     self.held = nil
 end
 function S:ackFrame(f)
-    if f and self.session and self.cdp then self.cdp:send("Page.screencastFrameAck", { sessionId = f.sid }, nil, self.session) end
+    if f and self.session and self.cdp then
+        self.cdp:send("Page.screencastFrameAck", { sessionId = f.sid }, nil, self.session)
+        if f.gen == self.sc_gen then self.sc_acks = (self.sc_acks or 0) + 1 end
+    end
 end
+
+---------------------------------------------------------------------------------------------------
+-- Screencast flow control (used by PlayerView:frameTick; pure, so sctest/ can drive it without
+-- Chromium). Chromium 150 keeps up to 3 frames of a screencast un-acked ("in flight") and captures a
+-- new one only while fewer are; an ack (of any frame of the screencast) frees one slot. The player
+-- holds an un-acked frame (S.held) and acks it about one capture latency before the panel can show
+-- the frame that ack asks for, so Chromium captures and encodes while the panel is still busy.
+-- Frames that are never acked keep their slot for good; the slots left over are how many frames
+-- Chromium may work on ahead of us (the depth).
+--   "classic": the behaviour measured on the Kobo up to round 35. One ack per shown frame, sent only
+--     once the held frame has been shown, checked once per poll tick. The depth is left to chance:
+--     frames that happen to be replaced before they were acked are parked for good. In a PC model of
+--     Chromium that gave depth 1, 2 or 3 depending on the mode and on start-up timing.
+--   "early" (1 ahead) / "early2" (2 ahead): the depth is fixed (the first 2 / 1 frames of each
+--     screencast are parked on purpose). The ack goes out when the frame it asks for is due on the
+--     panel one capture latency from now: when Chromium is the bottleneck that is as soon as a frame
+--     arrives, so the next capture + encode runs during our decode / colour / upscale / submit. The
+--     ack is also checked right after a frame is shown, and the poll loop wakes when an ack falls
+--     due or a frame should arrive, instead of on its 20 ms grid.
+--   "auto" (default): 2 ahead while Chromium is the bottleneck (its frames arrive after the panel is
+--     free: a deeper pipeline keeps Chromium busy), 1 ahead otherwise (fresher frames).
+---------------------------------------------------------------------------------------------------
+local Flow = {}
+Flow.__index = Flow
+P.ACK_MODES = { "auto", "early", "early2", "classic" }
+local SLOTS = 3 -- Chromium 150: frames in flight per screencast (hard-coded before maxFramesInFlight)
+function P.newFlow(mode)
+    local f = setmetatable({ n_rx = 0, n_ack = 0, req = {}, late = 0.5 }, Flow)
+    f:setMode(mode)
+    return f
+end
+function Flow:setMode(mode)
+    if mode ~= "classic" and mode ~= "early" and mode ~= "early2" then mode = "auto" end
+    if mode == self.mode then return end
+    self.mode = mode
+    self.depth = (mode == "early2" or mode == "auto") and 2 or (mode == "early" and 1 or nil)
+    if mode == "auto" then self.depth = (self.late or 0.5) > 0.5 and 2 or 1 end
+    self.gen = nil -- recount at the next frame
+end
+-- how long before the panel needs a frame to ask for it: about one capture latency, from a smoothed
+-- average and a slowly falling peak (Chromium's capture time spikes now and then: a keyframe, its GC)
+function Flow:lead()
+    return math.min(0.35, math.max((self.cap_lat or 0.1) * 1.25, (self.cap_hi or 0) * 1.1) + 0.03)
+end
+-- frames of this screencast received and not acked, minus the parked ones
+function Flow:owed(S)
+    local rx = S.sc_rx or 0
+    return rx - math.min(rx, self.park or 0) - (S.sc_acks or 0)
+end
+-- a screencast frame f (S.frame) was seen; returns true when it is new. ready_in (optional): seconds
+-- until the panel can take a frame, to tell whether Chromium or the panel is the bottleneck
+function Flow:observe(S, f, ready_in, unshown)
+    if not f or f == self.seen then return false end
+    self.seen = f
+    self.n_rx = self.n_rx + 1
+    self.last_f = f
+    -- capture latency: from the ack that asked for this frame (oldest outstanding one) to its arrival
+    local t_ack
+    if self.depth then
+        t_ack = table.remove(self.req, 1)
+    else
+        t_ack = self.ack_t
+    end
+    if t_ack and f.rt then
+        local lat = f.rt - t_ack
+        if lat > 0 and lat < 2 then
+            self.cap_lat = self.cap_lat and (self.cap_lat * 0.8 + lat * 0.2) or lat
+            self.cap_hi = math.max(lat, (self.cap_hi or lat) * 0.97)
+        end
+    end
+    self.ack_t = nil
+    if self.depth and S.sc_rx then
+        if f.gen ~= self.gen then self.gen = f.gen; self.park = SLOTS - self.depth; self.req = {} end
+        if self.mode == "auto" and ready_in and t_ack then
+            -- did the panel have to wait for this frame? (only frames we asked for count)
+            local late = (ready_in <= 0 and not unshown) and 1 or 0
+            self.late = self.late * 0.85 + late * 0.15
+            local want = self.late > 0.6 and 2 or (self.late < 0.25 and 1 or self.depth)
+            if want ~= self.depth then
+                -- one more slot live: give a parked one back (acked below as owed); one fewer: park the next
+                self.park = math.max(0, math.min(SLOTS - 1, self.park + (self.depth - want)))
+                self.depth = want
+            end
+        end
+        S.held = self:owed(S) >= 1 and f or nil
+    else
+        S.held = f
+    end
+    return true
+end
+-- Seconds until the held frame should be acked (<= 0: now), nil when there is nothing to ack yet.
+-- ready_in: seconds until the panel can take a frame; iv: the mode's frame interval; unshown: a frame
+-- (received or decoded) is waiting to be shown; shown: the engine's count of shown frames.
+function Flow:ackIn(S, now, ready_in, iv, unshown, shown)
+    local h = S.held
+    if not h then return nil end
+    -- never sit on a frame for long (a failed decode shows nothing, so no new shown frame would unlock it)
+    local stuck = h.rt and now - h.rt > 1
+    if stuck then self.acked_at = nil end
+    local lead = self:lead()
+    if not self.depth then
+        if self.acked_at == shown then return nil end -- one ack per shown frame
+        return ready_in - lead
+    end
+    if stuck then return 0 end
+    -- the frame this ack asks for comes after the waiting one and the ones already asked for: it can be
+    -- on the panel one interval after each of them at the earliest
+    local k = (unshown and 1 or 0) + #self.req
+    local d = ready_in + iv * k - lead
+    if unshown and #self.req == 0 then
+        -- and it must not arrive before the waiting one is on the panel (it would replace it unseen)
+        d = math.max(d, ready_in - 0.8 * (self.cap_lat or 0.1))
+    end
+    return d
+end
+function Flow:maybeAck(S, now, ready_in, iv, unshown, shown, playing)
+    local d = self:ackIn(S, now, ready_in, iv, unshown, shown)
+    if not d then
+        -- starved: the last frame was parked, nothing is owed, and no frame came for a long time although
+        -- the video plays. Chromium may still count frames of ours from before (if it ever kept its count
+        -- across startScreencast): give one slot back instead of waiting forever. (A still picture after
+        -- an ack is different: Chromium has a free slot and sends when the picture changes.)
+        local lf = self.last_f
+        local fresh = lf and lf.gen == S.sc_gen
+        if self.depth and playing and lf and not S.held and #self.req == 0 and (fresh and (self.park or 0) > 0
+            and now - (lf.rt or now) > 1.5 or not fresh and (S.sc_rx or 0) == 0 and now - (S.sc_t or now) > 1.5) then
+            -- (no frame at all since a new screencast started: the ack carries an older frame's number;
+            -- a Chromium that started counting from 0 ignores it)
+            if fresh then self.park = self.park - 1 else S.sc_t = now end
+            S:ackFrame(lf)
+            self.req[#self.req + 1] = now
+            self.n_ack = self.n_ack + 1
+        end
+        return false
+    end
+    if d > 0 then return false end
+    S:ackFrame(S.held)
+    self.acked_at = shown
+    self.ack_t = now
+    self.n_ack = self.n_ack + 1
+    if self.depth and S.sc_rx then
+        self.req[#self.req + 1] = now
+        if self:owed(S) < 1 then S.held = nil end
+    else
+        S.held = nil
+    end
+    return true
+end
+-- early modes: seconds until the oldest frame asked for should arrive (poll more often from then on)
+function Flow:arrivalIn(now)
+    local t = self.depth and self.req[1]
+    if not t then return nil end
+    local lat = self.cap_lat or 0.1
+    -- nothing coming (paused video: Chromium has no new picture to capture): back to the normal tick
+    if now - t > 2 * lat + 0.1 then return nil end
+    return t + 0.7 * lat - now
+end
+-- the number of frames Chromium may work on ahead of us (nil: left to chance, classic)
+function Flow:ahead() return self.depth end
 
 ---------------------------------------------------------------------------------------------------
 -- Native engine (Settings -> Engine -> Native). The page still asks YouTube for the stream addresses
