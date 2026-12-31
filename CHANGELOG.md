@@ -551,7 +551,7 @@ before playing. Four helpers, research notes with sources plus working code (off
   YouTube directly from Lua is refused by its bot check (measured Dec 18), so the fast paths are an
   address cache (addresses last about 6 h), yt-dlp on the PC, and download-ahead. The module reads
   YouTube's or yt-dlp's answer, picks the stream like the page does (same pick on 400 random lists)
-  and keeps a cache. Not wired into the player yet. 178 checks.
+  and keeps a cache (wired into the player in round 38). 178 checks.
 - **PC transcoding + download-ahead**: cc-bridge `/api/yt/start|status|s/<sid>/v.mp4|a.m4a` uses the
   PC's own yt-dlp and ffmpeg to make the video exactly the player's size, H.264 Baseline, 10 fps, and
   serves it while it is being written. Under qemu ktvdec then needs 2.3x less CPU (1072x604 colour),
@@ -565,3 +565,33 @@ before playing. Four helpers, research notes with sources plus working code (off
   black-and-white frame vs 19.2M for ktvdec. Files are bigger (4–14 MB/min B&W), and the panel, not
   the CPU, limits fps, so the verdict is an optional B&W/offline mode, not the default. 49 checks.
 - `tools/test-all.sh` now also runs `apps/*/*_test.lua` and `apps/*/sctest/*_test.lua`.
+
+## Round 38 — videos start without Chromium, e-ink experiments, a Kobo speed test (Dec 31)
+Four helpers. Measured on the PC and under qemu; nothing here was run on a Kobo yet.
+- **Fast start (Native engine)**: new Settings "Download ahead (Native)", "Download-ahead storage"
+  (500 MB to 4 GB) and "PC transcode (Native)", all off by default. With PC transcode on and the PC
+  bridge answering, the video plays from the PC and Chromium is never started. A video replayed within
+  about 6 hours (same quality, codec, sound) starts at once from the stream addresses saved in
+  `addr-cache.json`. Any failure goes back to Chromium at the same place. Bench against a fake
+  Chromium (8 s start, 1.5 s lookup): play → first frame request 9.98 s before (Chromium cold),
+  1.99 s (Chromium warm), under 1 ms with saved addresses, 9 ms with the PC bridge (plus the PC's
+  yt-dlp time). Fixed: a PC transcode started mid-video lost its first seconds. 72 new checks
+  (`sctest/faststart_test.lua`).
+- **E-ink experiments** (`ktyt_eink.lua`, all off by default, same driver calls as before by default,
+  57 checks in `einkx_test.lua`): Settings "Latency log" (real A2/DU/GLRC16 times per update in the
+  Playback report, CSV in the app's data folder), "Colour dither (fast modes)" (software blue noise or
+  Bayer + the panel's plain quantise mode: 2.1–4.2x fewer pixels flipped per frame than
+  Floyd–Steinberg in a PC simulation, 1.2 ms per frame on the PC), "DU before A2", "One rectangle for
+  full-screen motion". Found: Flow bridges settled blocks into fast rectangles, which makes extra
+  flicker; fixed only with "DU before A2" on for now.
+- **Native engine (ktvdec)**: exact-size pictures (PC transcode) convert with the chroma blend inside
+  the colour loop (4.48M → 4.07M estimated cycles per 1072x604 frame, same bytes); new dithered grey
+  formats `-f y8d|y8d16|y1` with hysteresis and `--curve` (ready for the mono modes, not used by
+  kt_youtube yet); ktvdec now plays prerendered KTVR files through the same player. Grey decoding
+  would need FFmpeg rebuilt with gray support (up to ~7–10 % of cycles; not done). `build-arm.sh`
+  now also links `ktv_raw.c`. Tests: `test-conv.sh` 236, new `test-ktvdec.sh` 46, kt_video 55.
+- **Kobo speed test** (`tools/device-speedtest.sh`, `tools/speedtest-report.py`, `docs/speedtest.md`):
+  one command on the Kobo runs 17 ktvdec settings (converter, threads, fps cap, H.264 vs VP9, colour vs
+  grey, sizes, PC transcode format) three times each plus Wi-Fi and flash speed, writes one results
+  file; the PC script prints a table and the decisions. 51 checks on a fake Kobo under busybox and dash.
+- ARM `ktvdec` rebuilt from the merged source.

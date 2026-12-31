@@ -826,6 +826,8 @@ function App.playReport()
                 out[#out + 1] = string.format("   frame requests %s · Chromium capture %.0f ms (ack to frame)", r.ack, r.cap or 0)
             end
         end
+        if r.opts and r.opts ~= "" then out[#out + 1] = "   experiments: " .. tostring(r.opts) end
+        if r.lat and r.lat ~= "" then out[#out + 1] = "   " .. tostring(r.lat):gsub("\n", "\n   ") end
         local b = r.breaks or {}
         local tail = r.ended and (" · " .. r.ended) or ""
         if #b == 0 then out[#out + 1] = "   stream: no breaks" .. tail
@@ -1688,6 +1690,22 @@ function App.openSettings()
             { icon = "⏱", icon_bg = K.C.teal, text = "Wait for panel between frames: " .. (s:get("wait_panel", true) and "on" or "off"),
               sub = "Off = faster fast modes (A2/DU). Turn on if the picture smears or stutters", fn = function()
                 s:set("wait_panel", not s:get("wait_panel", true)); s:flush(); E.wait_complete = s:get("wait_panel", true) end },
+            { icon = "⏲", icon_bg = K.C.teal, text = "Latency log: " .. (({ off = "off", on = "on", probe = "on + exact timings" })[s:get("lat_log", "off")] or "off"),
+              sub = "Times every screen update (Playback report). Exact timings pause one frame in 25", fn = function()
+                s:set("lat_log", ({ off = "on", on = "probe", probe = "off" })[s:get("lat_log", "off")] or "off"); s:flush()
+                E.configure(function(k, d) return s:get(k, d) end); App.refreshTop() end },
+            { icon = "░", icon_bg = K.C.orange, text = "Colour dither (fast modes): " .. (({ off = "hardware", bluenoise = "blue noise", bayer = "Bayer grid" })[s:get("sw_dither", "off")] or "hardware"),
+              sub = "Experimental: a stable pattern flips fewer pixels per frame (less ghosting)", fn = function()
+                s:set("sw_dither", ({ off = "bluenoise", bluenoise = "bayer", bayer = "off" })[s:get("sw_dither", "off")] or "off"); s:flush()
+                E.configure(function(k, d) return s:get(k, d) end); App.refreshTop() end },
+            { icon = "◐", icon_bg = K.C.purple, text = "DU before A2: " .. (s:get("a2_prep", false) and "on" or "off"),
+              sub = "Experimental: black & white motion starts from clean black & white after a colour redraw", fn = function()
+                s:set("a2_prep", not s:get("a2_prep", false)); s:flush()
+                E.configure(function(k, d) return s:get(k, d) end); App.refreshTop() end },
+            { icon = "▭", icon_bg = K.C.blue, text = "One rectangle for full-screen motion: " .. ((s:get("flow_bbox", 0) or 0) > 0 and "on" or "off"),
+              sub = "Experimental (Flow modes): one screen update instead of many when nearly everything moved", fn = function()
+                s:set("flow_bbox", (s:get("flow_bbox", 0) or 0) > 0 and 0 or 0.85); s:flush()
+                E.configure(function(k, d) return s:get(k, d) end); App.refreshTop() end },
             { icon = "↓", icon_bg = K.C.green or K.C.blue, text = "Download ahead (Native): " .. (s:get("yt_cache", "off") == "ahead" and "on" or "off"),
               sub = "Native engine: saves the video to the Kobo up to 3 min ahead of the picture (no Wi-Fi stalls, quick seeks); a video saved to the end plays again with no network", fn = function()
                 s:set("yt_cache", s:get("yt_cache", "off") == "ahead" and "off" or "ahead"); s:flush(); App.refreshTop() end },
@@ -1997,13 +2015,17 @@ function PlayerView:endDiag()
         pres = d.n > 0 and d.pres / d.n * 1000 or 0, wait = d.n > 0 and d.wait / d.n * 1000 or 0,
         frames = d.n, breaks = d.breaks, ended = d.ended,
         ack = d.ack, cap = d.cap and d.cap * 1000 or nil,
+        opts = E.activeOptions and E.activeOptions() or nil,
+        lat = self.engine and self.engine.latText and self.engine:latText() or nil,
     })
+    if self.engine and self.engine.latCSV then pcall(self.engine.latCSV, self.engine, K.dataDir("youtube") .. "/latency.csv") end
     while #log > 12 do table.remove(log) end
     App.store:set("playlog", log); App.store:flush()
 end
 
 function PlayerView:open(it, list, idx)
     self:endDiag()
+    if self.engine and self.engine.latReset then self.engine:latReset() end
     self.diag = { t0 = os.time(), title = tostring(it.title or it.id or "?"), n = 0, dec = 0, pres = 0, wait = 0,
         fps_s = 0, fps_n = 0, breaks = {} }
     self.item, self.list, self.idx = it, list or { it }, idx or 1
@@ -2904,6 +2926,7 @@ function App.open(on_close)
     App.store = A.Store.open(K.dataDir("youtube"))
     E.dither_algo = App.store:get("dither2", "auto")
     E.wait_complete = App.store:get("wait_panel", true)
+    E.configure(function(k, d) return App.store:get(k, d) end)
     local force_mode = os.getenv("KT_YOUTUBE_MODE") -- testing
     if force_mode and E.BY_KEY[force_mode] then App.store:set("mode", force_mode) end
     local audio = App.setupSound()
