@@ -132,7 +132,7 @@ typedef struct {
 // one-slice H.264; slice threading (--tt slice) only helps VP9 streams with tile columns. Two threads
 // for the Kobo's two cores. FLAG2_FAST is on as before. --fast 1 skips H.264's deblocking filter on
 // non-reference frames (changes only those frames, no drift); --fast 2 skips it on every frame (blockier,
-// errors carry on until the next keyframe). VP9's skip_loop_filter works only at "all".
+// errors carry on until the next keyframe). FFmpeg's VP9 decoder ignores skip_loop_filter (same picture).
 static void tune_decoder(AVCodecContext *cc, enum AVMediaType type, int threads) {
     cc->thread_count = threads;
     if (type != AVMEDIA_TYPE_VIDEO) return;
@@ -208,7 +208,9 @@ static double frame_pts(Input *in, AVFrame *f) {
 //  - its time is before the seek target (frames decoded from the keyframe up to it are never shown);
 //  - --fps would not convert it: the convert rule keeps one frame in every `stride` (frames of the stream's
 //    own period, counted from the last converted one), and the packet's time is not on that grid;
-//  - the picture is behind the clock (the last frame came too late to show): catch up.
+//  - the picture is behind the clock (the last frame came too late to show): catch up. More than
+//    BEHIND_FAR behind (the decoder can't keep up, or after a stall), every frame up to the next keyframe
+//    is skipped (AVDISCARD_NONKEY): the picture waits there and goes on in time, with the sound.
 static int pace_stride; // convert one frame in this many (1: all), from --fps and the frame period
 static long pace_sent, pace_got; // video packets sent to the decoder, frames it gave back (difference: left undecoded)
 static int stride_for(double dur) {
@@ -230,13 +232,14 @@ static int pace_want(Input *in, double t, double last) {
     long i = lround((t - last) / in->dur);
     return i <= 0 ? 0 : i % pace_stride == 0;
 }
+#define BEHIND_FAR 2.0 // s
 static void pace_packet(Input *in, AVPacket *pkt, double skip_until, double last, int behind) {
     int skip = 0;
     if (o_skip && pkt->pts != AV_NOPTS_VALUE && !(pkt->flags & AV_PKT_FLAG_KEY)) {
         double t = pkt_time(in, pkt);
         skip = behind || (skip_until >= 0 && t < skip_until - 0.001) || (skip_until < 0 && !pace_want(in, t, last));
     }
-    in->cc->skip_frame = skip ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
+    in->cc->skip_frame = !skip ? AVDISCARD_DEFAULT : behind >= 2 ? AVDISCARD_NONKEY : AVDISCARD_NONREF;
     pace_sent++;
 }
 
@@ -303,7 +306,7 @@ static void *video_thread(void *arg) {
     AVPacket *pkt = av_packet_alloc();
     AVFrame *fr = av_frame_alloc();
     int my_seek = seek_gen, eof = 0, preview = 1; // preview: show the first frame even when paused
-    int behind = 0; // the last frame came too late to show: leave non-reference frames undecoded
+    int behind = 0; // the last frame came too late to show: 1 leave non-reference frames undecoded, 2 skip to a keyframe
     double skip_until = -1, bad_since = 0, last_pub = -1;
     pace_stride = stride_for(vin.dur);
     while (!quit) {
@@ -358,7 +361,13 @@ static void *video_thread(void *arg) {
                 if (paused) { set_state(ST_PAUSE); usleep(20000); continue; }
                 double c = clock_now();
                 hdr64(56, (int64_t)(c * 1e6));
-                if (pts <= c + 0.004) { if (pts < c - 0.1) { convert = 0; dropped++; behind = 1; } else behind = 0; break; }
+                if (pts <= c + 0.004) {
+                    behind = pts < c - BEHIND_FAR ? 2 : pts < c - 0.1;
+                    // late: not shown, unless nothing was for half a second (a decoder that can't keep up
+                    // would otherwise never show a picture again)
+                    if (behind && pts >= last_pub && pts - last_pub < 0.5) { convert = 0; dropped++; }
+                    break;
+                }
                 double w = pts - c;
                 usleep((useconds_t)((w > 0.02 ? 0.02 : w) * 1e6));
             }
