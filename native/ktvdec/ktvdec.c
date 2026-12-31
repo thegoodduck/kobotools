@@ -208,9 +208,11 @@ static double frame_pts(Input *in, AVFrame *f) {
 //  - its time is before the seek target (frames decoded from the keyframe up to it are never shown);
 //  - --fps would not convert it: the convert rule keeps one frame in every `stride` (frames of the stream's
 //    own period, counted from the last converted one), and the packet's time is not on that grid;
-//  - the picture is behind the clock (the last frame came too late to show): catch up. More than
-//    BEHIND_FAR behind (the decoder can't keep up, or after a stall), every frame up to the next keyframe
-//    is skipped (AVDISCARD_NONKEY): the picture waits there and goes on in time, with the sound.
+//  - the picture is behind the clock (the last frame came too late to show): catch up. When it is more
+//    than BEHIND_FAR behind and not catching up by half a second a second (the decoder can't keep up),
+//    packets up to the next keyframe are not sent to the decoder at all (FFmpeg's VP9 decoder has no
+//    skip_frame): the picture waits there and goes on in time, with the sound. A decoder that is only
+//    behind after a stall catches up by decoding, so the picture doesn't wait for a keyframe seconds away.
 static int pace_stride; // convert one frame in this many (1: all), from --fps and the frame period
 static long pace_sent, pace_got; // video packets sent to the decoder, frames it gave back (difference: left undecoded)
 static int stride_for(double dur) {
@@ -233,14 +235,18 @@ static int pace_want(Input *in, double t, double last) {
     return i <= 0 ? 0 : i % pace_stride == 0;
 }
 #define BEHIND_FAR 2.0 // s
-static void pace_packet(Input *in, AVPacket *pkt, double skip_until, double last, int behind) {
-    int skip = 0;
-    if (o_skip && pkt->pts != AV_NOPTS_VALUE && !(pkt->flags & AV_PKT_FLAG_KEY)) {
+// returns 0 when the packet is not to be sent to the decoder at all (far behind)
+static int pace_packet(Input *in, AVPacket *pkt, double skip_until, double last, int behind) {
+    pace_sent++;
+    if (!o_skip) return 1;
+    int skip = 0, key = pkt->flags & AV_PKT_FLAG_KEY;
+    if (behind >= 2 && !key) return 0;
+    if (pkt->pts != AV_NOPTS_VALUE && !key) {
         double t = pkt_time(in, pkt);
         skip = behind || (skip_until >= 0 && t < skip_until - 0.001) || (skip_until < 0 && !pace_want(in, t, last));
     }
-    in->cc->skip_frame = !skip ? AVDISCARD_DEFAULT : behind >= 2 ? AVDISCARD_NONKEY : AVDISCARD_NONREF;
-    pace_sent++;
+    in->cc->skip_frame = skip ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
+    return 1;
 }
 
 // ------------------------------------------------------------------ picture output
@@ -308,6 +314,7 @@ static void *video_thread(void *arg) {
     int my_seek = seek_gen, eof = 0, preview = 1; // preview: show the first frame even when paused
     int behind = 0; // the last frame came too late to show: 1 leave non-reference frames undecoded, 2 skip to a keyframe
     double skip_until = -1, bad_since = 0, last_pub = -1;
+    double far_t = 0, far_late = 0; // when the picture went more than BEHIND_FAR behind, and how far
     pace_stride = stride_for(vin.dur);
     while (!quit) {
         if (my_seek != seek_gen) {
@@ -318,7 +325,7 @@ static void *video_thread(void *arg) {
             set_state(ST_SEEK);
             seek_input(&vin, t);
             skip_until = t - 0.02;
-            eof = 0; preview = 1; last_pub = -1; behind = 0;
+            eof = 0; preview = 1; last_pub = -1; behind = 0; far_t = 0;
             hdr32(40, 0);
         }
         if (eof || (paused && !preview)) {
@@ -337,7 +344,7 @@ static void *video_thread(void *arg) {
             continue;
         }
         else if ((bad_since = 0), pkt->stream_index != vin.si) { av_packet_unref(pkt); continue; }
-        else { pace_packet(&vin, pkt, skip_until, last_pub, behind); avcodec_send_packet(vin.cc, pkt); av_packet_unref(pkt); }
+        else { if (pace_packet(&vin, pkt, skip_until, last_pub, behind)) avcodec_send_packet(vin.cc, pkt); av_packet_unref(pkt); }
         for (;;) {
             int d = avcodec_receive_frame(vin.cc, fr);
             if (d == AVERROR_EOF) { eof = 1; hdr32(40, 1); set_state(ST_END); break; }
@@ -362,7 +369,16 @@ static void *video_thread(void *arg) {
                 double c = clock_now();
                 hdr64(56, (int64_t)(c * 1e6));
                 if (pts <= c + 0.004) {
-                    behind = pts < c - BEHIND_FAR ? 2 : pts < c - 0.1;
+                    double late = c - pts, n = now_s();
+                    int far = behind == 2 && !(fr->flags & AV_FRAME_FLAG_KEY); // still on the way to a keyframe
+                    behind = far ? 2 : late > 0.1;
+                    if (far) ;
+                    else if (late <= BEHIND_FAR) far_t = 0;
+                    else if (!far_t) { far_t = n; far_late = late; }
+                    else if (n - far_t > 1.0) { // a second later: not catching up? go to the next keyframe
+                        if (late > far_late - 0.5) behind = 2;
+                        far_t = n; far_late = late;
+                    }
                     // late: not shown, unless nothing was for half a second (a decoder that can't keep up
                     // would otherwise never show a picture again)
                     if (behind && pts >= last_pub && pts - last_pub < 0.5) { convert = 0; dropped++; }
@@ -561,7 +577,7 @@ static int bench(const char *in, int every, int threads, const char *dump) {
         t_rd += a2 - a;
         if (r < 0) { avcodec_send_packet(b.cc, NULL); eof = 1; }
         else if (pkt->stream_index != b.si) { av_packet_unref(pkt); continue; }
-        else { n++; pace_packet(&b, pkt, -1, last, 0); avcodec_send_packet(b.cc, pkt); av_packet_unref(pkt); }
+        else { n++; if (pace_packet(&b, pkt, -1, last, 0)) avcodec_send_packet(b.cc, pkt); av_packet_unref(pkt); }
         a = a2;
         while (avcodec_receive_frame(b.cc, fr) == 0) {
             double c = now_s();
