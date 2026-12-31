@@ -8,6 +8,7 @@
 #                protocols file pipe http https tcp tls hls crypto; swscale, swresample
 # FFmpeg's own AV1 decoder is hardware-only (software AV1 would need dav1d): YouTube is asked for H.264/VP9.
 # The hevc parser is only there for aom_film_grain.o, which FFmpeg 7.1's h264 needs but builds only with HEVC.
+# ktv_conv.c converts the picture (YUV 4:2:0 to BGRX/RGBX/grey, scaled and rotated, NEON) in place of swscale.
 # ktv_dns.c replaces glibc's getaddrinfo (a static glibc would need the Kobo's NSS modules at run time).
 # Never run out/ktvdec on the PC.
 set -e
@@ -60,7 +61,7 @@ if [ ! -f "$PREFIX/lib/libavcodec.a" ]; then
     make -C "$OUT/ffbuild" install >/dev/null
 fi
 
-"$TC-gcc" $CFL -Wall -std=gnu11 -I"$PREFIX/include" "$HERE/ktvdec.c" "$HERE/ktv_dns.c" \
+"$TC-gcc" $CFL -Wall -std=gnu11 -I"$PREFIX/include" "$HERE/ktvdec.c" "$HERE/ktv_conv.c" "$HERE/ktv_dns.c" \
     -L"$PREFIX/lib" -lavformat -lavcodec -lswscale -lswresample -lavutil -lmbedtls -lmbedx509 -lmbedcrypto \
     -lm -lpthread -static -o "$OUT/ktvdec"
 "$TC-strip" "$OUT/ktvdec"

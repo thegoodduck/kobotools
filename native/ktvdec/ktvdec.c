@@ -4,13 +4,15 @@
 // It plays one video stream (file or http(s) URL: MP4/WebM/HLS with H.264 or VP9) and optionally a
 // separate audio stream (AAC/Opus) and hands the picture to KOReader through a shared-memory file:
 //
-//   ktvdec --shm PATH [-w W -h H] [-f bgrx|rgbx|y8] [--rot 0|90|270] [--start SEC]
+//   ktvdec --shm PATH [-w W -h H] [-f bgrx|rgbx|y8] [--rot 0|90|270] [--conv ktv|sws] [--start SEC]
 //          [--audio URL --pcm FIFO [--alat SEC]] [--ua UA] [--ca FILE] [--timeout SEC] URL
 //   ktvdec --bench [-w W -h H] [-f ...] [--every N | --fps N] [-t THREADS] [--dump F] FILE   (speed test)
 // Decoder: [-t THREADS (2)] [--tt frame|slice] [--fast 1|2 (deblock less, changes the picture)] [--noskip]
 //
 // Picture: scaled to fit W x H (aspect kept, black bars), rotated if asked, written at the pace of the
 // clock; frames that are late are decoded but not converted. The newest frame is always in the file.
+// Conversion: ktv_conv.c (bilinear, NEON, scaling and rotation in one pass) for 8-bit 4:2:0 video; swscale
+// for anything else, or always with --conv sws (FFmpeg's 32-bit ARM swscale has no fast path to BGRX/RGBX).
 // Clock: the audio written to the PCM FIFO (S16LE 48 kHz stereo, kt_youtube's Bluetooth pipe) minus
 // --alat, or the wall clock when there is no audio.
 // Commands, one per line on stdin: "p" pause, "r" resume, "s SEC" seek to SEC, "v N" volume %, "q" quit. stdin closing
@@ -45,6 +47,8 @@
 #include <libavutil/imgutils.h>
 #include <libswresample/swresample.h>
 #include <libswscale/swscale.h>
+
+#include "ktv_conv.h"
 
 #define HDR 128
 enum { ST_OPEN, ST_PLAY, ST_PAUSE, ST_SEEK, ST_END, ST_ERR };
@@ -257,6 +261,9 @@ static struct SwsContext *sws;
 static long shown, dropped;
 static volatile int video_done;
 static void on_term(int sig) { (void)sig; quit = 1; }
+static KtvConv *kconv;
+static int o_sws;      // --conv sws: always swscale (the old path, for comparison)
+static int last_geo[5] = { -1 };
 
 static void publish(AVFrame *fr, double pts) {
     // fit (aspect kept) into the output, before rotation
@@ -268,26 +275,41 @@ static void publish(AVFrame *fr, double pts) {
     if (fh > bh) { fh = bh; fw = (int)(bh * sa + 0.5); }
     fw &= ~1; fh &= ~1;
     if (fw < 2 || fh < 2) return;
-    sws = sws_getCachedContext(sws, sw, sh, fr->format, fw, fh, opix,
-                               (fw == sw && fh == sh) ? SWS_POINT : SWS_FAST_BILINEAR, NULL, NULL, NULL);
-    if (!sws) return;
+    // ktv_conv (NEON, scales and rotates in one pass) for 8-bit 4:2:0 at up to 2x smaller; else swscale
+    int fast = !o_sws && fr->format == AV_PIX_FMT_YUV420P &&
+               (orot ? ktv_conv_supported(sh, sw, fh, fw) : ktv_conv_supported(sw, sh, fw, fh));
+    if (!fast) {
+        sws = sws_getCachedContext(sws, sw, sh, fr->format, fw, fh, opix,
+                                   (fw == sw && fh == sh) ? SWS_POINT : SWS_FAST_BILINEAR, NULL, NULL, NULL);
+        if (!sws) return;
+    }
+    // where the picture goes (centred: black bars around it)
+    int x0 = orot ? (ow - fh) / 2 : (ow - fw) / 2, y0 = orot ? (oh - fw) / 2 : (oh - fh) / 2;
     volatile uint32_t *seq = (volatile uint32_t *)(map + 24);
     *seq = *seq + 1;
     __sync_synchronize();
-    if (!orot) {
-        int x0 = (ow - fw) / 2, y0 = (oh - fh) / 2;
-        uint8_t *dst[4] = { pix + (size_t)y0 * ostride + x0 * obpp };
+    // a new size or place (HLS switched rendition, other aspect): clear the old picture out of the bars
+    int geo[5] = { x0, y0, fw, fh, orot };
+    if (memcmp(geo, last_geo, sizeof geo)) {
+        if (last_geo[0] != -1) memset(pix, 0, (size_t)ostride * oh);
+        memcpy(last_geo, geo, sizeof geo);
+    }
+    uint8_t *at = pix + (size_t)y0 * ostride + (size_t)x0 * obpp;
+    if (fast && ktv_convert(&kconv, (const uint8_t *const *)fr->data, fr->linesize, sw, sh, at, ostride,
+                            fw, fh, orot, fmt_id) == 0) {
+        // done
+    } else if (!fast && !orot) {
+        uint8_t *dst[4] = { at };
         int dsts[4] = { ostride };
         sws_scale(sws, (const uint8_t *const *)fr->data, fr->linesize, 0, sh, dst, dsts);
-    } else {
+    } else if (!fast) {
         int ts = fw * obpp;
         uint8_t *dst[4] = { tmp };
         int dsts[4] = { ts };
         sws_scale(sws, (const uint8_t *const *)fr->data, fr->linesize, 0, sh, dst, dsts);
         // rotated size fh x fw, centred in ow x oh
-        int x0 = (ow - fh) / 2, y0 = (oh - fw) / 2;
         for (int y = 0; y < fw; y++) {          // output row
-            uint8_t *orow = pix + (size_t)(y0 + y) * ostride + (size_t)x0 * obpp;
+            uint8_t *orow = at + (size_t)y * ostride;
             for (int x = 0; x < fh; x++) {      // output column
                 // 90 (clockwise): out(x, y) = in(col y, row fh-1-x); 270: in(col fw-1-y, row x)
                 int sx = orot == 90 ? y : fw - 1 - y;
@@ -623,6 +645,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "-h") && more) oh = atoi(argv[++i]);
         else if (!strcmp(a, "-f") && more) fmt_s = argv[++i];
         else if (!strcmp(a, "--rot") && more) orot = atoi(argv[++i]);
+        else if (!strcmp(a, "--conv") && more) o_sws = !strcmp(argv[++i], "sws");
         else if (!strcmp(a, "--every") && more) every = atoi(argv[++i]);
         else if (!strcmp(a, "-t") && more) { o_threads = atoi(argv[++i]); if (o_threads < 1) o_threads = 1; }
         else if (!strcmp(a, "--tt") && more) { a = argv[++i]; o_tt = !strcmp(a, "frame") ? 1 : !strcmp(a, "slice") ? 2 : 0; }
@@ -648,7 +671,7 @@ int main(int argc, char **argv) {
         else in = a;
     }
     if (!in || (!bench_mode && !shm)) {
-        fprintf(stderr, "usage: ktvdec --shm PATH|--bench [-w W -h H] [-f bgrx|rgbx|y8] [--rot 0|90|270] [--start S]\n"
+        fprintf(stderr, "usage: ktvdec --shm PATH|--bench [-w W -h H] [-f bgrx|rgbx|y8] [--rot 0|90|270] [--conv ktv|sws] [--start S]\n"
                         "              [--audio URL --pcm FIFO [--alat S] [--vol 0-100]] [--maxh H] [--fps N] [--ua UA] [--ca FILE] [--timeout S]\n"
                         "              [-t THREADS] [--tt frame|slice] [--fast 0|1|2] [--noskip] [--copt KEY=VAL] [--every N] [--dump F] URL\n");
         return 2;
