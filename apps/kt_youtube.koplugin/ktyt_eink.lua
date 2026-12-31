@@ -689,10 +689,6 @@ end
 ---------------------------------------------------------------------------------------------------
 -- frame difference (sampled mean absolute luma difference, 0..255) between two decoded frames
 ---------------------------------------------------------------------------------------------------
-local function lumaAt(p, off, bpp)
-    if bpp == 1 then return p[off] end
-    return (p[off] * 3 + p[off + 1] * 6 + p[off + 2]) / 10
-end
 local function bppOf(bb)
     local t = bb:getType()
     if t == 4 then return 3 end   -- TYPE_BBRGB24
@@ -700,6 +696,8 @@ local function bppOf(bb)
     if t == 1 then return 1 end   -- TYPE_BB8
     return nil
 end
+local Q10 = ffi.new("double[2551]") -- v / 10 for every luma numerator 0..2550
+for v = 0, 2550 do Q10[v] = v / 10 end
 local function tileDiff(a, b, ox, oy, rx, ry, rw, rh)
     -- (rx, ry) in screen coords; images start at (ox, oy). Returns the mean difference and the share of
     -- samples that changed a lot (a small moving object, a subtitle line: the mean alone washes it out).
@@ -708,19 +706,32 @@ local function tileDiff(a, b, ox, oy, rx, ry, rw, rh)
     if not bpp or bppOf(b) ~= bpp or a:getWidth() ~= b:getWidth() or a:getHeight() ~= b:getHeight() then return 255, 1 end
     local pa = ffi.cast("uint8_t *", a.data)
     local pb = ffi.cast("uint8_t *", b.data)
-    local sa, sb = a.stride, b.stride
+    local sa, sb = tonumber(a.stride), tonumber(b.stride)
     local x0, y0 = math.max(0, rx - ox), math.max(0, ry - oy)
     local x1, y1 = math.min(a:getWidth(), rx - ox + rw) - 1, math.min(a:getHeight(), ry - oy + rh) - 1
     if x1 < x0 or y1 < y0 then return 0, 0 end
     local sum, n, big = 0, 0, 0
+    -- luma (3r + 6g + b) / 10 as before: the integer numerator, then Q10[] = numerator / 10 (the same double, without a
+    -- division per sample); math.abs instead of a sign branch (a branch that flips at random costs a
+    -- LuaJIT side exit); same samples, same summation order = the same result to the last bit
+    local abs = math.abs
     for yy = y0 + 3, y1, 8 do
-        local ra, rb = yy * sa, yy * sb
-        for xx = x0 + 3, x1, 8 do
-            local d = lumaAt(pa, ra + xx * bpp, bpp) - lumaAt(pb, rb + xx * bpp, bpp)
-            if d < 0 then d = -d end
-            sum = sum + d
-            if d > 64 then big = big + 1 end
-            n = n + 1
+        local qa, qb = pa + yy * sa, pb + yy * sb
+        if bpp == 1 then
+            for xx = x0 + 3, x1, 8 do
+                local d = abs(qa[xx] - qb[xx])
+                sum = sum + d
+                if d > 64 then big = big + 1 end
+                n = n + 1
+            end
+        else
+            for xx = x0 + 3, x1, 8 do
+                local o = xx * bpp
+                local d = abs(Q10[qa[o] * 3 + qa[o + 1] * 6 + qa[o + 2]] - Q10[qb[o] * 3 + qb[o + 1] * 6 + qb[o + 2]])
+                sum = sum + d
+                if d > 64 then big = big + 1 end
+                n = n + 1
+            end
         end
     end
     if n == 0 then return 0, 0 end
