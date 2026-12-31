@@ -38,6 +38,10 @@ def main():
         sys.exit(__doc__)
     video = os.path.abspath(sys.argv[1])
     audio = os.path.abspath(sys.argv[2]) if len(sys.argv) > 2 else None
+    pr = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", video],
+                        capture_output=True, timeout=30)
+    dur = float(pr.stdout.decode().strip() or 0)
+    mid = int(dur / 2)
     tmp = tempfile.mkdtemp(prefix="ccyt-")
     fake = os.path.join(tmp, "fake-yt-dlp")
     fmts = [{"url": video, "http_headers": {"User-Agent": "test"}, "vcodec": "avc1", "acodec": "none"}]
@@ -128,13 +132,15 @@ def main():
     grow = r[1]
     print("start answered in %.2f s; whole growing stream read in %.2f s (%d bytes)" % (t_start, t_stream, len(grow)))
     end = time.time() + 120
-    while time.time() < end and js(call("GET", "/api/yt/status?sid=" + sid)).get("state") == "transcoding":
+    while time.time() < end and js(call("GET", "/api/yt/status?sid=" + sid)).get("state") in ("resolving", "transcoding", "finishing"):
         time.sleep(0.2)
     st2 = js(call("GET", "/api/yt/status?sid=" + sid))
     check(st2.get("state") == "done", "transcode finished: %s %s" % (st2.get("state"), st2.get("error")))
-    check(st2.get("done_s", 0) > 50, "progress reached the end (%s s)" % st2.get("done_s"))
+    check(st2.get("done_s", 0) > dur * 0.8, "progress reached the end (%s of %.1f s)" % (st2.get("done_s"), dur))
     vpath = os.path.join(B.YT_DIR, "dQw4w9WgXcQ_1072x604_10.mp4")
     check(os.path.exists(vpath) and not os.path.exists(vpath + ".part"), "finished file renamed into the cache")
+    fsdata = open(vpath[:-4] + ".fs.mp4", "rb").read()
+    check(fsdata[4:8] == b"ftyp" and fsdata.find(b"moov") < fsdata.find(b"mdat"), "plain copy with the index in front")
     check(open(vpath, "rb").read() == grow, "the growing stream was the whole file, byte for byte")
     # finished: Range
     r = call("GET", st["video"], token=None, hdr={"Range": "bytes=100-199"})
@@ -170,20 +176,22 @@ def main():
     check(st3.get("state") == "done" and time.time() - t0 < 1.0, "cached: done at once (%s)" % st3.get("state"))
     check(open(os.path.join(tmp, "args.log")).read().count("\n") == n_args, "cached: yt-dlp not run again")
     check(st3.get("sid") != sid, "a new session id each start")
+    r = call("GET", st3["video"], token=None)
+    check(r[0] == 200 and r[1] == fsdata, "a later session gets the plain copy")
     # from the middle, whole file cached: same file (seek in it)
-    st4 = js(call("POST", "/api/yt/start", {"id": "dQw4w9WgXcQ", "w": 1072, "h": 604, "fps": 10, "t": 30}))
+    st4 = js(call("POST", "/api/yt/start", {"id": "dQw4w9WgXcQ", "w": 1072, "h": 604, "fps": 10, "t": mid}))
     check(st4.get("state") == "done" and st4.get("start") == 0, "from 30 s with the whole video cached: whole file")
     # from the middle, not cached: a transcode that starts there, with real timestamps
-    st5 = js(call("POST", "/api/yt/start", {"id": "dQw4w9WgXcQ", "w": 536, "h": 302, "fps": 10, "t": 30}))
-    check(st5.get("start") == 30, "from 30 s: transcode starts there")
+    st5 = js(call("POST", "/api/yt/start", {"id": "dQw4w9WgXcQ", "w": 536, "h": 302, "fps": 10, "t": mid}))
+    check(st5.get("start") == mid, "from the middle: transcode starts there")
     end = time.time() + 120
-    while time.time() < end and js(call("GET", "/api/yt/status?sid=" + st5.get("sid", ""))).get("state") == "transcoding":
+    while time.time() < end and js(call("GET", "/api/yt/status?sid=" + st5.get("sid", ""))).get("state") in ("resolving", "transcoding", "finishing"):
         time.sleep(0.2)
-    p5 = os.path.join(B.YT_DIR, "dQw4w9WgXcQ_536x302_10_t300.mp4")
+    p5 = os.path.join(B.YT_DIR, "dQw4w9WgXcQ_536x302_10_t%d.fs.mp4" % (mid * 10))
     pr = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "packet=pts_time", "-read_intervals", "%+#1",
                          "-select_streams", "v", "-of", "csv=p=0", p5], capture_output=True, timeout=30)
     first = float((pr.stdout.decode().split() or ["-1"])[0])
-    check(29 <= first <= 31, "timestamps of the transcode from 30 s start at 30 (%.2f)" % first)
+    check(mid - 1 <= first <= mid + 1, "timestamps of the transcode from %d s start there (%.2f)" % (mid, first))
     # errors
     st6 = call("POST", "/api/yt/start", {"id": "FAILFAILFAI"})
     j6 = js(st6)

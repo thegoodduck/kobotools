@@ -1229,8 +1229,10 @@ def video_frame(vid, n):
 # decode), ~10 fps (the e-ink panel shows ~8). The PC does that work: yt-dlp (installed by the user on this PC,
 # never bundled) finds the stream addresses, ffmpeg reads them and writes a fragmented MP4 (video) and an M4A
 # (AAC sound) that the Kobo plays while they are still being written.
-#   POST /api/yt/start  {"id": "<11-char id or YouTube URL>", "w": 1072, "h": 604, "fps": 10, "t": 0, "grey": 0}
-#        (token required) -> {"sid", "video": "/api/yt/s/<sid>/v.mp4", "audio": ".../a.m4a" | null, "state"}
+#   POST /api/yt/start  {"id": "<11-char id or YouTube URL>", "w": 1072, "h": 604, "fps": 10, "t": 0, "grey": 0,
+#        "sound": 1, "wait": 1}  (token required) -> {"sid", "video": "/api/yt/s/<sid>/v.mp4",
+#        "audio": ".../a.m4a" | null, "state"}; wait=0 answers at once, before yt-dlp has found the streams
+#        (the stream requests wait for them; a.m4a answers 404 if the video turns out to have no sound)
 #   GET  /api/yt/status?sid=   (token required) -> state, seconds done, sizes, error
 #   GET  /api/yt/s/<sid>/v.mp4 | a.m4a   no token: the random sid is the key (so the token never sits in a
 #        player's URL or the Kobo's process list); while the file grows it is sent as it is written, unseekable;
@@ -1354,6 +1356,16 @@ def yt_job_run(job):
         os.replace(job["vpath"] + ".part", job["vpath"])
         if aout:
             os.replace(aout, job["apath"])
+        job["state"] = "finishing"
+        # a plain MP4 with its index in front for later plays: a player that can seek reads every fragment's
+        # header of a fragmented file when it opens it (hundreds of requests for a long video)
+        for src in [job["vpath"]] + ([job["apath"]] if aout else []):
+            dst = yt_fs(src)
+            r = subprocess.run([ff, "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-copyts", "-i", src, "-c", "copy",
+                                "-movflags", "+faststart", "-f", "mp4", dst + ".part"], capture_output=True, timeout=600)
+            if r.returncode != 0:
+                raise RuntimeError("ffmpeg remux failed: " + r.stderr.decode("utf-8", "replace")[-200:])
+            os.replace(dst + ".part", dst)
         job["state"] = "done"
         yt_gc_files()
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
@@ -1364,6 +1376,11 @@ def yt_job_run(job):
             job["cv"].notify_all()
 
 
+def yt_fs(path):
+    """the plain (faststart) copy of a finished fragmented transcode"""
+    return path[:-4] + ".fs" + path[-4:]
+
+
 def yt_gc_files(cap_mb=None):
     """Keep the cache folder under its size: oldest-used finished transcodes go first (none in use)."""
     if cap_mb is None:
@@ -1371,7 +1388,7 @@ def yt_gc_files(cap_mb=None):
     busy = set()
     with _yt_lock:
         for j in _yt_jobs.values():
-            busy.update((j["vpath"], j["apath"]))
+            busy.update((j["vpath"], j["apath"], yt_fs(j["vpath"]), yt_fs(j["apath"])))
     files = []
     for f in glob.glob(os.path.join(YT_DIR, "*")):
         try:
@@ -1400,7 +1417,7 @@ def yt_gc_sessions():
         if key not in live and j["state"] in ("done", "error"):
             del _yt_jobs[key]
             if j["p"]["t"] > 0:  # a transcode from the middle is only for that session
-                for f in (j["vpath"], j["apath"]):
+                for f in (j["vpath"], j["apath"], yt_fs(j["vpath"]), yt_fs(j["apath"])):
                     try:
                         os.remove(f)
                     except OSError:
@@ -1420,7 +1437,7 @@ def yt_start(b):
     os.makedirs(YT_DIR, exist_ok=True)
     key = "%s_%dx%d_%d%s%s%s" % (vid, p["w"], p["h"], p["fps"], "_g" if p["grey"] else "",
                                  "_ns" if not p["sound"] else "", "_t%d" % int(p["t"] * 10) if p["t"] > 0 else "")
-    if p["t"] > 0 and os.path.exists(os.path.join(YT_DIR, key.rsplit("_t", 1)[0] + ".mp4")):
+    if p["t"] > 0 and os.path.exists(os.path.join(YT_DIR, key.rsplit("_t", 1)[0] + ".fs.mp4")):
         key, p["t"] = key.rsplit("_t", 1)[0], 0.0  # the whole video is here already: seek in it instead
     with _yt_lock:
         yt_gc_sessions()
@@ -1429,9 +1446,9 @@ def yt_start(b):
             vpath, apath = os.path.join(YT_DIR, key + ".mp4"), os.path.join(YT_DIR, key + ".m4a")
             job = {"key": key, "vid": vid, "p": p, "vpath": vpath, "apath": apath, "t0": time.time(),
                    "cv": threading.Condition(), "done_s": p["t"], "err": "", "dur": None}
-            if os.path.exists(vpath):  # transcoded before
-                job["state"], job["has_audio"] = "done", os.path.exists(apath)
-                for f in (vpath, apath):
+            if os.path.exists(yt_fs(vpath)):  # transcoded before
+                job["state"], job["has_audio"] = "done", os.path.exists(yt_fs(apath))
+                for f in (vpath, apath, yt_fs(vpath), yt_fs(apath)):
                     if os.path.exists(f):
                         os.utime(f)
             else:
@@ -1441,17 +1458,18 @@ def yt_start(b):
                 threading.Thread(target=yt_job_run, args=(job,), daemon=True).start()
             _yt_jobs[key] = job
         sid = secrets.token_urlsafe(18)
-        _yt[sid] = {"job": job, "t": time.time()}
-    return dict(yt_status(sid), sid=sid)
+        # finished already: the plain copy; else the fragmented file that grows (for the whole session)
+        _yt[sid] = {"job": job, "t": time.time(), "fs": job["state"] == "done"}
+    return dict(yt_status(sid, wait=b.get("wait", 1) not in (0, False, "0")), sid=sid)
 
 
-def yt_status(sid):
+def yt_status(sid, wait=True):
     s = _yt.get(sid or "")
     if not s:
         raise ValueError("no such video session")
     s["t"] = time.time()
     j = s["job"]
-    if j["state"] == "resolving":  # yt-dlp is still looking: wait for the answer a little
+    if wait and j["state"] == "resolving":  # yt-dlp is still looking: wait for the answer a little
         with j["cv"]:
             j["cv"].wait_for(lambda: j["state"] != "resolving", timeout=12)
 
@@ -1474,6 +1492,8 @@ def yt_serve(h, sid, which):
     s["t"] = time.time()
     j = s["job"]
     path = j["vpath"] if which == "v.mp4" else j["apath"]
+    if s.get("fs"):
+        path = yt_fs(path)
     ctype = "video/mp4" if which == "v.mp4" else "audio/mp4"
     end = time.time() + 60
     while j["state"] == "resolving" or (j["state"] == "transcoding" and not os.path.exists(path + ".part")
@@ -1483,7 +1503,7 @@ def yt_serve(h, sid, which):
         time.sleep(0.1)
     if j["state"] == "error":
         return h._reply(502, {"error": j["err"]})
-    if j["state"] == "done" or os.path.exists(path):
+    if j["state"] in ("done", "finishing") or os.path.exists(path):
         if not os.path.exists(path):
             return h._reply(404, {"error": "no sound in this video" if which == "a.m4a" else "gone"})
         size = os.path.getsize(path)

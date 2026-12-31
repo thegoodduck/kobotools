@@ -1,0 +1,316 @@
+-- Tests of ktyt_cache.lua (download-ahead for the Native engine). Run from the repo root:
+--   luajit apps/kt_youtube.koplugin/ktyt_cache_test.lua [VIDEO AUDIO]
+-- Pure rules always; with python3 + curl also the real worker against a local Range-capable HTTP server
+-- (and HTTPS with a self-signed certificate when openssl is there) serving VIDEO / AUDIO (default: the
+-- clips in /home/claude/kt-swarm/media). KT_TEST_KTVDEC="qemu-arm-static /path/ktvdec" also plays the
+-- worker's stream with ktvdec --bench. No request leaves the machine.
+local HERE = (arg and arg[0] or ""):match("^(.*)/[^/]*$") or "."
+package.path = HERE .. "/?.lua;" .. package.path
+local C = dofile(HERE .. "/ktyt_cache.lua")
+
+local checks, failed = 0, 0
+local function check(ok, what)
+    checks = checks + 1
+    if not ok then failed = failed + 1; print("FAIL: " .. tostring(what)) end
+    return ok
+end
+
+-- urls, keys, heads
+local clen, dur, itag = C.urlInfo("https://rr1.googlevideo.com/videoplayback?expire=1&itag=135&clen=8692933&dur=60.000&mime=video%2Fmp4")
+check(clen == 8692933 and dur == 60 and itag == 135, "urlInfo")
+check(C.urlInfo("https://x/y") == nil, "urlInfo without clen")
+check(C.key("dQw4w9WgXcQ", 135) == "dQw4w9WgXcQ_135", "key")
+check(C.key("../../etc", "1;rm") == "etc_1rm", "key keeps only safe characters")
+local s, h, p, path = C.parseUrl("https://rr1.googlevideo.com/videoplayback?a=1&b=2")
+check(s == "https" and h == "rr1.googlevideo.com" and p == 443 and path == "/videoplayback?a=1&b=2", "parseUrl https")
+s, h, p, path = C.parseUrl("http://127.0.0.1:8080")
+check(s == "http" and h == "127.0.0.1" and p == 8080 and path == "/", "parseUrl with port, no path")
+check(C.parseUrl("ftp://x/y") == nil and C.parseUrl("http://user@evil/x") == nil, "parseUrl refuses others")
+local first, hd = C.parseHead("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-99/1000\r\nContent-Length: 100\r\n\r\n")
+check(C.status(first) == 206 and hd["content-length"] == "100", "parseHead")
+local a, b, t = C.contentRange(hd["content-range"])
+check(a == 0 and b == 99 and t == 1000, "contentRange")
+check(select(3, C.contentRange("bytes 5-9/*")) == nil, "contentRange with unknown total")
+local m, pth, rs, re = C.parseRequest("GET /abc/v HTTP/1.1\r\nRange: bytes=100-\r\nHost: x\r\n\r\n")
+check(m == "GET" and pth == "/abc/v" and rs == 100 and re == nil, "parseRequest open range")
+m, pth, rs, re = C.parseRequest("GET /abc/a HTTP/1.1\r\nRange: bytes=0-1\r\n\r\n")
+check(rs == 0 and re == 1, "parseRequest closed range")
+check(C.parseRequest("garbage\r\n\r\n") == nil, "parseRequest garbage")
+
+-- the front download: chunks, window ahead, relay rule, buffered seconds, ready rule
+local CH = C.CHUNK
+local cs, ce = C.nextChunk(0, 10 * CH, nil, CH)
+check(cs == 0 and ce == CH - 1, "first chunk")
+cs, ce = C.nextChunk(9 * CH + 5, 10 * CH, nil, CH)
+check(cs == 9 * CH + 5 and ce == 10 * CH - 1, "last chunk stops at the end")
+check(C.nextChunk(10 * CH, 10 * CH, nil, CH) == nil, "nothing after the end")
+cs, ce = C.nextChunk(0, nil, nil, CH)
+check(cs == 0 and ce == CH - 1, "unknown total: a chunk")
+check(C.nextChunk(5 * CH, 10 * CH, 5 * CH, CH) == nil, "window full: wait")
+cs, ce = C.nextChunk(5 * CH, 10 * CH, 5 * CH + 10, CH)
+check(cs == 5 * CH and ce == 5 * CH + 9, "chunk cut at the window")
+-- 60 MB over 600 s = 100 KB/s; 180 s ahead of byte 1 MB -> 1 MB + 18 MB
+check(C.aheadLimit(1e6, 60e6, 600, 180) == 1e6 + 18e6, "window ahead in bytes")
+check(C.aheadLimit(0, 60e6, 600, 1) == 2 * CH, "window at least two chunks")
+check(C.aheadLimit(0, 60e6, 600, 0) == nil and C.aheadLimit(0, nil, 600, 180) == nil, "no window: whole / unknown")
+check(C.relay(5 * CH, 1 * CH, 10 * CH) == true and C.relay(CH + 100, CH, 10 * CH) == false, "relay only far past the end")
+check(C.relay(10 * CH, 0, 10 * CH) == false, "past the end: no relay (416)")
+check(math.abs(C.bufferedAhead(30e6, 60e6, 600, 100) - 200) < 1e-6, "buffered seconds ahead")
+check(C.bufferedAhead(60e6, 60e6, 600, 100) == math.huge, "complete: everything buffered")
+check(C.ready({ have = 60e6, total = 60e6, dur = 600 }, 0) == true, "ready: complete")
+check(C.ready({ have = 1e6, total = 60e6, dur = 600, rate = 1e6 }, 0, 8) == true, "ready: 10 s ahead, fast link")
+check(C.ready({ have = 1e6, total = 60e6, dur = 600, rate = 1e5 }, 0, 8) == false, "not ready: link as slow as playback")
+check(C.ready({ have = 0.5e6, total = 60e6, dur = 600, rate = 1e6 }, 0, 8) == false, "not ready: 5 s ahead")
+-- eviction
+local E = { { name = "old", size = 500, used = 1 }, { name = "mid", size = 500, used = 5 },
+            { name = "new", size = 500, used = 9 }, { name = "busy", size = 500, used = 0, busy = true } }
+local ev = C.evictList(E, 2000, 0)
+check(#ev == 0, "under the cap: nothing evicted")
+ev = C.evictList(E, 2000, 600)
+check(#ev == 2 and ev[1] == "old" and ev[2] == "mid", "oldest played first, until the new one fits: " .. table.concat(ev, ","))
+ev = C.evictList(E, 100, 0)
+check(#ev == 3 and ev[3] == "new", "never the busy one")
+-- tables on disk
+local tmpd = os.tmpname(); os.remove(tmpd); os.execute("mkdir -p " .. tmpd)
+C.writeTable(tmpd .. "/t.lua", { a = 1, b = "x\"y\n", c = { true, 2.5 } })
+local rt = C.readTable(tmpd .. "/t.lua")
+check(rt and rt.a == 1 and rt.b == "x\"y\n" and rt.c[1] == true and rt.c[2] == 2.5, "writeTable / readTable")
+local f = io.open(tmpd .. "/evil.lua", "w"); f:write("return os.exit(3)"); f:close()
+check(C.readTable(tmpd .. "/evil.lua") == nil, "readTable runs nothing (empty environment)")
+-- forNative: settings off -> nil; ahead with a fake worker start
+local store = { v = {} }
+function store:get(k, d) local v = self.v[k]; if v == nil then return d end return v end
+check(C.forNative({ u = "https://x/v", a = "", id = "abcdefghijk" }, { store = store }) == nil, "hook off by default")
+
+-- bridge config: ccremote settings first, bridge.txt second
+os.execute("mkdir -p " .. tmpd .. "/cc")
+f = io.open(tmpd .. "/cc/bridge.txt", "w"); f:write("host=192.168.1.5\nport=9000\ntoken=abc\n"); f:close()
+local bc = C.bridgeConfig(tmpd .. "/cc")
+check(bc and bc.host == "192.168.1.5" and bc.port == 9000 and bc.token == "abc", "bridge.txt read")
+C.writeTable(tmpd .. "/cc/settings.lua", { bridge = { host = "10.0.0.2", port = 8765, token = "t" } })
+bc = C.bridgeConfig(tmpd .. "/cc")
+check(bc and bc.host == "10.0.0.2", "ccremote's saved settings win")
+
+---------------------------------------------------------------------------------------------------
+-- the real worker against a local server
+---------------------------------------------------------------------------------------------------
+local function sh(cmd)
+    local pf = io.popen("(" .. cmd .. ") 2>&1")
+    local out = pf:read("*a")
+    pf:close()
+    return out
+end
+local function has(bin) return sh("command -v " .. bin) ~= "" end
+local function readAll(p) local fh = io.open(p, "rb"); if not fh then return nil end local d = fh:read("*a"); fh:close(); return d end
+local function sleep(s) os.execute("sleep " .. s) end
+local MEDIA = "/home/claude/kt-swarm/media"
+local VIDEO = arg[1] or (MEDIA .. "/h264_480p.mp4")
+local AUDIO = arg[2]
+
+if not (has("python3") and has("curl")) or not readAll(VIDEO) then
+    print("(no python3 / curl / clip: worker tests skipped)")
+else
+    local srvpy = tmpd .. "/rangesrv.py"
+    f = io.open(srvpy, "w")
+    f:write([[
+import http.server, os, re, sys, time, ssl
+root, rate, log = sys.argv[1], float(sys.argv[2]), sys.argv[3]
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        with open(log, "a") as f: f.write("%s %s\n" % (self.path, self.headers.get("Range", "-")))
+        if self.path.startswith("/r/"):
+            self.send_response(302); self.send_header("Location", "/" + self.path[3:]); self.send_header("Content-Length", "0"); self.end_headers(); return
+        p = os.path.join(root, os.path.basename(self.path.split("?")[0]))
+        if not os.path.isfile(p): self.send_response(404); self.send_header("Content-Length", "0"); self.end_headers(); return
+        size = os.path.getsize(p); s, e = 0, size - 1
+        m = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
+        if m:
+            s = int(m.group(1)); e = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+            self.send_response(206); self.send_header("Content-Range", "bytes %d-%d/%d" % (s, e, size))
+        else: self.send_response(200)
+        self.send_header("Content-Length", str(e - s + 1)); self.end_headers()
+        with open(p, "rb") as f:
+            f.seek(s); left = e - s + 1
+            try:
+                while left > 0:
+                    d = f.read(min(left, 65536)); self.wfile.write(d); left -= len(d)
+                    if rate > 0: time.sleep(len(d) / rate)
+            except OSError: pass
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+if len(sys.argv) > 5:
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.load_cert_chain(sys.argv[4], sys.argv[5])
+    srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+open(log + ".port", "w").write(str(srv.server_address[1]))
+srv.serve_forever()
+]])
+    f:close()
+    local media = tmpd .. "/media"
+    os.execute("mkdir -p " .. media)
+    os.execute(string.format("cp %q %s/v.mp4", VIDEO, media))
+    if AUDIO then os.execute(string.format("cp %q %s/a.m4a", AUDIO, media)) end
+    local vdata = readAll(media .. "/v.mp4")
+    local adata = AUDIO and readAll(media .. "/a.m4a")
+    local servers = {}
+    local function server(rate, cert, key)
+        local log = tmpd .. "/req" .. (#servers + 1) .. ".log"
+        os.execute(string.format("python3 -I %q %q %d %q %s %s >%q.out 2>&1 & echo $! > %q.pid", srvpy, media, rate, log,
+            cert or "", key or "", log, log))
+        for _ = 1, 50 do if readAll(log .. ".port") then break end sleep(0.1) end
+        local port = tonumber(readAll(log .. ".port") or "")
+        servers[#servers + 1] = log
+        return port, log
+    end
+    local function stopServers()
+        for _, log in ipairs(servers) do local pid = readAll(log .. ".pid"); if pid then os.execute("kill " .. pid:gsub("%s", "") .. " 2>/dev/null") end end
+    end
+    local cache = tmpd .. "/cache"
+    os.execute("mkdir -p " .. cache)
+    local LUAJIT = "luajit"
+    local function startWorker(job)
+        local jf = cache .. "/" .. job.key .. ".job"
+        os.remove(cache .. "/" .. job.key .. ".st")
+        C.writeTable(jf, job)
+        os.execute(string.format("%s %q worker %q >>%q 2>&1 &", LUAJIT, HERE .. "/ktyt_cache.lua", jf, cache .. "/worker.log"))
+        local st
+        for _ = 1, 50 do sleep(0.05); st = C.workerStatus(cache, job.key); if st then break end end
+        return st
+    end
+    local function waitGone(key, secs)
+        for _ = 1, secs * 10 do if not C.workerStatus(cache, key) then return true end sleep(0.1) end
+        return false
+    end
+    local function curl(url, range)
+        return sh(string.format("curl -s --max-time 30 %s %q", range and ("-r " .. range) or "", url))
+    end
+
+    -- 1. fast server: whole download, served to curl as it comes, file complete afterwards
+    local port, log = server(0)
+    check(port, "test server up")
+    local job = { dir = cache, key = "vid1_135", linger = 2, tok = "tok1", ua = "KT-test", ahead = 0, dur = 60, whole = false,
+                  streams = { v = { url = string.format("http://127.0.0.1:%d/v.mp4", port) } } }
+    if AUDIO then job.streams.a = { url = string.format("http://127.0.0.1:%d/a.m4a", port) } end
+    local t0 = C.now()
+    local st = startWorker(job)
+    check(st and st.port and st.tok == "tok1", "worker started and listening (" .. tostring(st and st.port) .. ")")
+    if st then
+        local base = string.format("http://127.0.0.1:%d/tok1/", st.port)
+        local got = curl(base .. "v")
+        local t_all = C.now() - t0
+        check(#got == #vdata and got == vdata, string.format("whole video through the worker (%d of %d bytes)", #got, #vdata))
+        print(string.format("worker: start + whole %d-byte stream in %.2f s", #got, t_all))
+        local part = curl(base .. "v", "1000-1999")
+        check(part == vdata:sub(1001, 2000), "Range through the worker")
+        check(curl(base .. "x") == "not found" and curl(string.format("http://127.0.0.1:%d/bad/v", st.port)) == "not found",
+            "wrong token / stream -> 404")
+        if AUDIO then check(curl(base .. "a") == adata, "sound through the worker") end
+        local reqs = readAll(log) or ""
+        local nreq = select(2, reqs:gsub("\n", ""))
+        check(nreq >= math.ceil(#vdata / C.CHUNK) and reqs:find("bytes=0%-" .. (C.CHUNK - 1)), "downloaded in Range chunks (" .. nreq .. " requests)")
+        check(waitGone("vid1_135", 12), "worker quits after the last player left (no window: whole download)")
+        local fin = readAll(cache .. "/vid1_135.mp4")
+        check(fin == vdata and not readAll(cache .. "/vid1_135.mp4.part"), "complete file renamed from .part, byte for byte")
+        if AUDIO then check(readAll(cache .. "/vid1_135_a.m4a") == adata, "complete sound file") end
+        -- startAhead now plays the files themselves
+        local r = C.startAhead({ id = "vid1", itag = 135, u = "http://unused/", a = AUDIO and "http://unused/a" or "" }, { dir = cache })
+        check(r and r.local_file and r.u == cache .. "/vid1_135.mp4", "complete: startAhead gives the file")
+    end
+
+    -- 2. slow server (500 KB/s): the player starts before the download ends; window ahead; resume; relay
+    local port2, log2 = server(500 * 1024)
+    local job2 = { dir = cache, key = "vid2_135", linger = 2, tok = "tok2", ua = "KT-test", ahead = 5, dur = 60, whole = false,
+                   streams = { v = { url = string.format("http://127.0.0.1:%d/r/v.mp4", port2), total = #vdata } } }
+    t0 = C.now()
+    st = startWorker(job2)
+    check(st, "worker 2 started")
+    if st then
+        local base = string.format("http://127.0.0.1:%d/tok2/", st.port)
+        local head = curl(base .. "v", "0-65535")
+        local t_first = C.now() - t0
+        check(head == vdata:sub(1, 65536), "first 64 KB before the download is done")
+        print(string.format("worker (500 KB/s link): first 64 KB served %.2f s after start", t_first))
+        check(t_first < 1.5, "first bytes come at once, not after the whole file")
+        -- far seek: relayed, not saved
+        local off = #vdata - 300000
+        local tail = curl(base .. "v", off .. "-" .. (off + 99999))
+        check(tail == vdata:sub(off + 1, off + 100000), "far seek relayed from the server: right bytes")
+        local reqs = readAll(log2) or ""
+        check(reqs:find("bytes=" .. off .. "%-" .. (off + 99999)), "relay asked the server for exactly that range")
+        check(reqs:find("^/r/v.mp4") and reqs:find("\n/v.mp4"), "redirect followed")
+        sleep(1.5)
+        local s2 = C.readTable(cache .. "/vid2_135.st")
+        local have = s2 and s2.streams.v.have or 0
+        -- 5 s window over 60 s of 8.7 MB = 0.7 MB -> at least 2 chunks (8 MB): stops there, not at the end
+        check(have <= 2 * C.CHUNK + 65536 and have > 0, "download held at the window ahead (" .. have .. " bytes)")
+        check((s2 and s2.streams.v.rate or 0) > 100 * 1024, "download rate reported (" .. tostring(s2 and math.floor(s2.streams.v.rate)) .. " B/s)")
+        check(waitGone("vid2_135", 12), "worker 2 quits after the player left")
+        local parthave = #(readAll(cache .. "/vid2_135.mp4.part") or "")
+        check(parthave > 0 and parthave < #vdata, "partial file kept (" .. parthave .. " bytes)")
+        check(vdata:sub(1, parthave) == readAll(cache .. "/vid2_135.mp4.part"), "partial file = the start of the video, no holes")
+        -- resume: whole download from where it stopped
+        job2.ahead, job2.whole = 0, true
+        local nlines = select(2, (readAll(log2) or ""):gsub("\n", ""))
+        st = startWorker(job2)
+        check(st, "worker 2 restarted")
+        check(waitGone("vid2_135", 60), "resumed download finished")
+        check(readAll(cache .. "/vid2_135.mp4") == vdata, "resumed file complete and right")
+        local newreqs = {}
+        local i = 0
+        for line in (readAll(log2) or ""):gmatch("[^\n]+") do i = i + 1; if i > nlines then newreqs[#newreqs + 1] = line end end
+        check(newreqs[1] and newreqs[1]:find("bytes=" .. parthave .. "%-"), "resume asks from the partial file's end: " .. tostring(newreqs[1]))
+    end
+
+    -- 3. ktvdec plays the worker's stream (optional, slow under qemu)
+    local kt = os.getenv("KT_TEST_KTVDEC")
+    if kt then
+        local port3 = server(2 * 1024 * 1024)
+        local job3 = { dir = cache, key = "vid3_135", linger = 2, tok = "tok3", ua = "KT-test", ahead = 180, dur = 60,
+                       streams = { v = { url = string.format("http://127.0.0.1:%d/v.mp4", port3) } } }
+        st = startWorker(job3)
+        if check(st, "worker 3 started") then
+            local out = sh(string.format("timeout 600 %s --bench -t 1 -w 1072 -h 604 --fps 15 -f bgrx http://127.0.0.1:%d/tok3/v", kt, st.port))
+            print("ktvdec through the worker: " .. out:gsub("\n", " | "))
+            check(out:find("frames %d+"), "ktvdec decodes the worker's stream")
+            local n = tonumber(out:match("frames (%d+)") or 0)
+            local want = tonumber(sh(string.format("ffprobe -v error -count_packets -select_streams v -show_entries stream=nb_read_packets -of csv=p=0 %q", VIDEO)):match("%d+") or -1)
+            check(n == want, string.format("every frame (%d of %d)", n, want))
+        end
+    end
+
+    -- 4. HTTPS with certificate checks (self-signed CA made here)
+    if has("openssl") and C.loadSSL() then
+        local d = tmpd .. "/tls"
+        os.execute("mkdir -p " .. d)
+        sh(string.format("cd %q && openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 2 -subj /CN=kt-test-ca && " ..
+            "openssl req -newkey rsa:2048 -nodes -keyout srv.key -out srv.csr -subj /CN=localhost && " ..
+            "printf 'subjectAltName=DNS:localhost\\n' > ext.cnf && " ..
+            "openssl x509 -req -in srv.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out srv.pem -days 2 -extfile ext.cnf", d))
+        local port4 = server(0, d .. "/srv.pem", d .. "/srv.key")
+        local job4 = { dir = cache, key = "vid4_135", linger = 2, tok = "tok4", ua = "KT-test", ca = d .. "/ca.pem", ahead = 0, dur = 60,
+                       streams = { v = { url = string.format("https://localhost:%d/v.mp4", port4) } } }
+        st = startWorker(job4)
+        if check(st, "worker 4 (https) started") then
+            local got = curl(string.format("http://127.0.0.1:%d/tok4/v", st.port))
+            check(got == vdata, "HTTPS download verified against the CA and served (" .. #got .. " bytes)")
+        end
+        -- the same server under another name: the certificate check must refuse it
+        local job5 = { dir = cache, key = "vid5_135", linger = 2, tok = "tok5", ua = "KT-test", ca = d .. "/ca.pem", ahead = 0, dur = 60,
+                       streams = { v = { url = string.format("https://127.0.0.1:%d/v.mp4", port4) } } }
+        st = startWorker(job5)
+        if check(st, "worker 5 started") then
+            local got = curl(string.format("http://127.0.0.1:%d/tok5/v", st.port))
+            check(#got < 100, "certificate for another host refused (got " .. #got .. " bytes)")
+            sleep(3)
+            local s5 = C.readTable(cache .. "/vid5_135.st")
+            check(s5 and s5.streams.v.err and s5.streams.v.err:find("TLS"), "TLS error reported: " .. tostring(s5 and s5.streams.v.err))
+        end
+        waitGone("vid4_135", 12)
+        waitGone("vid5_135", 12)
+    else
+        print("(no openssl / libssl: HTTPS test skipped)")
+    end
+    stopServers()
+end
+os.execute("rm -rf " .. tmpd)
+print(string.format("%d checks, %d failed", checks, failed))
+os.exit(failed == 0 and 0 or 1)
