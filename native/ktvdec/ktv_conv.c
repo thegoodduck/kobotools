@@ -12,8 +12,9 @@
 //     R = yq + 102 V'   G = yq - 25 U' - 52 V'   B = yq + 129 U'   (U' = U - 128, V' = V - 128; x 64)
 //     out = clamp((x + 32) >> 6)
 //   grey: out = clamp(((Y - 16) * 149 + 64) >> 7)   (limited -> full range, like swscale's gray8)
-// Horizontal scaling with NEON uses a table lookup (vtbl) per 8 outputs: it needs those 8 outputs to come
-// from a 16-byte window, true for scale factors up to 2 (ktv_conv_supported() checks).
+// Horizontal scaling with NEON uses table lookups (vtbl) per 16 (or 8) outputs: they must come from one
+// 16-byte window, true for 8 outputs at scale factors up to 2 (ktv_conv_supported() checks), and for 16
+// when enlarging or shrinking by less than about 7%.
 #include "ktv_conv.h"
 
 #include <stdlib.h>
@@ -29,11 +30,11 @@
 struct KtvConv {
     int sw, sh, fw, fh, rot, fmt;
     int cw, ch, fcw;                 // chroma source width / height, chroma output width (fw / 2)
-    // horizontal: per output (padded to a multiple of 8) source index and weight; per block of 8 the
-    // window start and the 8 offsets in it
+    // horizontal: per output (padded to a multiple of 16) source index and weight; per block of 16
+    // (or 8) outputs the window start and their offsets in it
     int *xy, *xc, *by, *bc;
     uint8_t *wxy, *wxc, *ry, *rc;
-    int vt_y, vt_c;                  // vtbl windows fit (always, when supported; kept as a guard)
+    int vt_y, vt_c;                  // vtbl block: 16 or 8 outputs whose sources fit 16 bytes (0: none)
     int hid_y, hid_c;                // horizontal size unchanged (no horizontal scaling)
     int hf_y, hf_c;                  // scale source lines horizontally first, keep 2, then blend (taller output)
     int ck[3][2];                    // source line held in each of those 2 slots per plane (-1 none)
@@ -70,19 +71,22 @@ static void map_axis(int n_out, int n_in, int n_tab, int *idx, uint8_t *w) {
     }
 }
 
-// vtbl blocks: for each 8 outputs the window start and offsets; returns 0 if a window is wider than 16
-static int map_blocks(int n_tab, const int *idx, int *base, uint8_t *rel) {
-    int ok = 1;
-    for (int b = 0; b < n_tab / 8; b++) {
-        int s = idx[b * 8];
+// vtbl blocks: for each blk outputs the window start and offsets; 0 if a window is wider than 16
+static int map_blocks1(int n_tab, const int *idx, int *base, uint8_t *rel, int blk) {
+    for (int b = 0; b < n_tab / blk; b++) {
+        int s = idx[b * blk];
         base[b] = s;
-        for (int j = 0; j < 8; j++) {
-            int r = idx[b * 8 + j] - s;
-            if (r < 0 || r > 14) { ok = 0; r = 0; }
-            rel[b * 8 + j] = (uint8_t)r;
+        for (int j = 0; j < blk; j++) {
+            int r = idx[b * blk + j] - s;
+            if (r < 0 || r > 14) return 0;
+            rel[b * blk + j] = (uint8_t)r;
         }
     }
-    return ok;
+    return 1;
+}
+// 16 outputs a window when they fit (enlarging or shrinking a little), else 8; 0: plain C
+static int map_blocks(int n_tab, const int *idx, int *base, uint8_t *rel) {
+    return map_blocks1(n_tab, idx, base, rel, 16) ? 16 : (map_blocks1(n_tab, idx, base, rel, 8) ? 8 : 0);
 }
 
 void ktv_conv_free(KtvConv **pc) {
@@ -102,7 +106,7 @@ static KtvConv *setup(int sw, int sh, int fw, int fh, int rot, int fmt) {
     if (!c) return NULL;
     c->sw = sw; c->sh = sh; c->fw = fw; c->fh = fh; c->rot = rot; c->fmt = fmt;
     c->cw = (sw + 1) / 2; c->ch = (sh + 1) / 2; c->fcw = fw / 2;
-    int ny = (fw + 7) & ~7, nc = (c->fcw + 7) & ~7;
+    int ny = (fw + 15) & ~15, nc = (c->fcw + 15) & ~15;
     c->xy = malloc(ny * sizeof(int)); c->wxy = malloc(ny); c->by = malloc(ny / 8 * sizeof(int)); c->ry = malloc(ny);
     c->xc = malloc(nc * sizeof(int)); c->wxc = malloc(nc); c->bc = malloc(nc / 8 * sizeof(int)); c->rc = malloc(nc);
     c->yy = malloc(fh * sizeof(int)); c->wyy = malloc(fh); c->yc = malloc(fh * sizeof(int)); c->wyc = malloc(fh);
@@ -161,11 +165,25 @@ static void vblend(uint8_t *d, const uint8_t *a, const uint8_t *b, int w, int n,
     if (pad) memset(d + n, d[n - 1], PAD);
 }
 
-// d[0..n_tab) = s scaled horizontally (n_tab is a multiple of 8)
+// d[0..n_tab) = s scaled horizontally (n_tab is a multiple of 16)
 static void hscale(uint8_t *d, const uint8_t *s, int n_tab, const int *idx, const uint8_t *w,
                    const int *base, const uint8_t *rel, int vt) {
 #ifdef KTV_NEON
-    if (vt) {
+    if (vt == 16) {
+        const uint8x16_t one = vdupq_n_u8(1), full = vdupq_n_u8(128);
+        for (int b = 0; b < n_tab / 16; b++) {
+            uint8x8x2_t t;
+            t.val[0] = vld1_u8(s + base[b]);
+            t.val[1] = vld1_u8(s + base[b] + 8);
+            uint8x16_t ia = vld1q_u8(rel + b * 16), wb = vld1q_u8(w + b * 16);
+            uint8x16_t ib = vaddq_u8(ia, one), wa = vsubq_u8(full, wb);
+            uint16x8_t lo = vmlal_u8(vmull_u8(vtbl2_u8(t, vget_low_u8(ia)), vget_low_u8(wa)), vtbl2_u8(t, vget_low_u8(ib)), vget_low_u8(wb));
+            uint16x8_t hi = vmlal_u8(vmull_u8(vtbl2_u8(t, vget_high_u8(ia)), vget_high_u8(wa)), vtbl2_u8(t, vget_high_u8(ib)), vget_high_u8(wb));
+            vst1q_u8(d + b * 16, vcombine_u8(vrshrn_n_u16(lo, 7), vrshrn_n_u16(hi, 7)));
+        }
+        return;
+    }
+    if (vt == 8) {
         const uint8x8_t one = vdup_n_u8(1), full = vdup_n_u8(128);
         for (int b = 0; b < n_tab / 8; b++) {
             uint8x8x2_t t;
@@ -260,8 +278,8 @@ static const uint8_t *hline(KtvConv *c, int p, const uint8_t *const src[3], cons
     int n = p ? c->cw : c->sw;
     memcpy(t, src[p] + (size_t)k * srcs[p], n);
     memset(t + n, t[n - 1], PAD);
-    if (p) hscale(c->cb[p][v], t, (c->fcw + 7) & ~7, c->xc, c->wxc, c->bc, c->rc, c->vt_c);
-    else hscale(c->cb[p][v], t, (c->fw + 7) & ~7, c->xy, c->wxy, c->by, c->ry, c->vt_y);
+    if (p) hscale(c->cb[p][v], t, (c->fcw + 15) & ~15, c->xc, c->wxc, c->bc, c->rc, c->vt_c);
+    else hscale(c->cb[p][v], t, (c->fw + 15) & ~15, c->xy, c->wxy, c->by, c->ry, c->vt_y);
     c->ck[p][v] = k;
     return c->cb[p][v];
 }
@@ -269,7 +287,7 @@ static const uint8_t *hline(KtvConv *c, int p, const uint8_t *const src[3], cons
 // plane p's line for output row r (vertical index / weight from yi, wi); buf: blend buffers
 static const uint8_t *pline(KtvConv *c, int p, const uint8_t *const src[3], const int srcs[3], int si, int w) {
     int n_in = p ? c->ch : c->sh, hid = p ? c->hid_c : c->hid_y, hf = p ? c->hf_c : c->hf_y;
-    int nout = p ? (c->fcw + 7) & ~7 : (c->fw + 7) & ~7;
+    int nout = p ? (c->fcw + 15) & ~15 : (c->fw + 15) & ~15;
     uint8_t *vl = p == 0 ? c->vy : (p == 1 ? c->vu : c->vv);
     uint8_t *hl = p == 0 ? c->hy : (p == 1 ? c->hu : c->hv);
     int sj = si + 1 < n_in ? si + 1 : si;
