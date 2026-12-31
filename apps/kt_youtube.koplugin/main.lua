@@ -93,7 +93,16 @@ end
 -- thumbnails: decoded + scaled BlitBuffers, cropped to fill (kept for the session)
 ---------------------------------------------------------------------------------------------------
 local Thumbs = { cache = {}, order = {}, queue = {}, pre = {}, dirty = nil, dirty_t = 0 }
-local function clockNow() return require("ffi/util").getTimestamp() end
+-- (a number always: a KOReader without ffi/util.getTimestamp, or a stand-in that returns nothing, gets the
+-- socket clock, else whole seconds; the thumbnail loader does arithmetic on it)
+local function clockNow()
+    local fu = require("ffi/util")
+    local t = type(fu.getTimestamp) == "function" and fu.getTimestamp() or nil
+    if type(t) == "number" then return t end
+    local oks, socket = pcall(require, "socket")
+    t = oks and type(socket) == "table" and type(socket.gettime) == "function" and socket.gettime() or nil
+    return type(t) == "number" and t or os.time()
+end
 function Thumbs.key(id, kind, w, h) return id .. "|" .. kind .. "|" .. w .. "x" .. h end
 function Thumbs.get(id, kind, w, h) return Thumbs.cache[Thumbs.key(id, kind, w, h)] end
 -- Small images on purpose: decoding is the slow part on the Kobo. Shorts: frame0 is a 268x480 portrait
@@ -278,7 +287,8 @@ function App.sysInfo()
     local hw = tonumber(readLine(CPU_SYS .. "/cpu0/cpufreq/cpuinfo_max_freq") or "")
     out[#out + 1] = string.format("mhz=%s/%s/%s", cur and math.floor(cur / 1000) or "?", max and math.floor(max / 1000) or "?", hw and math.floor(hw / 1000) or "?")
     out[#out + 1] = "online=" .. (readLine(CPU_SYS .. "/online") or "?")
-    local bat = Device.battery_sysfs or "/sys/class/power_supply/battery"
+    -- (the Kobo device's sysfs directory when it is a path; a stand-in Device may answer anything here)
+    local bat = type(Device.battery_sysfs) == "string" and Device.battery_sysfs or "/sys/class/power_supply/battery"
     out[#out + 1] = "bat=" .. (readLine(bat .. "/capacity") or "?") .. "% " .. (readLine(bat .. "/status") or "?")
     local t = tonumber(readLine(bat .. "/temp") or "")
     if t then out[#out + 1] = string.format("battemp=%.1fC", t / 10) end
