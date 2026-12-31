@@ -94,6 +94,7 @@ function V.start(o)
     if o.vol then args[#args + 1] = "--vol " .. math.floor(o.vol) end
     if o.maxh then args[#args + 1] = "--maxh " .. math.floor(o.maxh) end
     if o.fps then args[#args + 1] = string.format("--fps %.1f", o.fps) end
+    if o.conv == "ktv" or o.conv == "sws" then args[#args + 1] = "--conv " .. o.conv end
     if o.ua then args[#args + 1] = "--ua " .. q(o.ua) end
     if o.timeout then args[#args + 1] = "--timeout " .. tostring(o.timeout) end
     local ca = V.caFile()

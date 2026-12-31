@@ -1490,6 +1490,7 @@ function S:natStart(N, at)
         url = src.u, audio = AU and src.a ~= "" and src.a or nil, pcm = AU and AU.FIFO or nil,
         start = math.max(0, (at or 0) - off), w = ow, h = oh, fmt = self.nat_fmt or "bgrx", rot = self.geo.rot or 0,
         curve = self:natPredithered() and self.nat_curve or nil,
+        conv = self:natPredithered() and "ktv" or nil, -- (swscale otherwise, as before round 36)
         ua = WEB_UA, alat = 0.45 + delay, vol = self.vol or 100, timeout = 20,
         fps = 15, -- the panel shows ~8 a second: converting all 30 only takes CPU from the player
     }

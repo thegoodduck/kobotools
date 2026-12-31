@@ -272,7 +272,7 @@ static long shown, dropped;
 static volatile int video_done;
 static void on_term(int sig) { (void)sig; quit = 1; }
 static KtvConv *kconv;
-static int o_sws;      // --conv sws: always swscale (the old path, for comparison)
+static int o_sws = 1;  // swscale by default (the path measured on the Kobo); --conv ktv: own NEON converter (faster in instruction counts, not yet measured on a Kobo)
 static int last_geo[5] = { -1 };
 static int o_hyst = 4;   // --hyst (dithered formats)
 static int prev_ok;      // the shared picture holds the last dithered picture (hysteresis may use it)

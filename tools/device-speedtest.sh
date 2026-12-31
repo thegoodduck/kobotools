@@ -167,23 +167,23 @@ bench_once() { # $1 id, $2 rep, $3 clip path, $4 args
 
 # id | clip file | ktvdec options | what it answers. Ordered by importance: when the time budget runs out,
 # the last ones are skipped (and the report says so).
-P="-w 1072 -h 604 -f bgrx -t 2 --fps 15" # what kt_youtube's Native engine runs today (1072x604, colour)
+P="-w 1072 -h 604 -f bgrx -t 2 --fps 15 --conv ktv" # 1072x604 colour with the own converter (ktvdec's default is swscale since Dec 31; the sws rows compare)
 TESTS="base|h264_480p.mp4|$P|player today: H.264 480p -> 1072x604 colour, 2 threads, --fps 15
 sws|h264_480p.mp4|$P --conv sws|converter: FFmpeg swscale instead of ktv_conv
-t1|h264_480p.mp4|-w 1072 -h 604 -f bgrx -t 1 --fps 15|threads: 1 instead of 2
-fps10|h264_480p.mp4|-w 1072 -h 604 -f bgrx -t 2 --fps 10|fps cap 10 instead of 15
+t1|h264_480p.mp4|-w 1072 -h 604 -f bgrx -t 1 --fps 15 --conv ktv|threads: 1 instead of 2
+fps10|h264_480p.mp4|-w 1072 -h 604 -f bgrx -t 2 --fps 10 --conv ktv|fps cap 10 instead of 15
 vp9|vp9_480p.webm|$P|codec: VP9 480p instead of H.264
-grey|h264_480p.mp4|-w 1072 -h 604 -f y8 -t 2 --fps 15|grey output (y8) instead of colour
+grey|h264_480p.mp4|-w 1072 -h 604 -f y8 -t 2 --fps 15 --conv ktv|grey output (y8) instead of colour
 pc|pc_1072x604.mp4|$P|PC bridge transcode (exact size, Baseline, 10 fps)
-half|h264_480p.mp4|-w 536 -h 302 -f bgrx -t 2 --fps 15|half size 536x302
+half|h264_480p.mp4|-w 536 -h 302 -f bgrx -t 2 --fps 15 --conv ktv|half size 536x302
 fast1|h264_480p.mp4|$P --fast 1|--fast 1 (less deblocking, changes the picture)
-vp9t1|vp9_480p.webm|-w 1072 -h 604 -f bgrx -t 1 --fps 15|VP9 with 1 thread
+vp9t1|vp9_480p.webm|-w 1072 -h 604 -f bgrx -t 1 --fps 15 --conv ktv|VP9 with 1 thread
 greysws|h264_480p.mp4|-w 1072 -h 604 -f y8 -t 2 --fps 15 --conv sws|grey with swscale
-pchalf|pc_536x302.mp4|-w 536 -h 302 -f bgrx -t 2 --fps 15|PC bridge transcode at 536x302
-pcgrey|pc_1072x604.mp4|-w 1072 -h 604 -f y8 -t 2 --fps 15|PC bridge transcode, grey output
-pct1|pc_1072x604.mp4|-w 1072 -h 604 -f bgrx -t 1 --fps 15|PC bridge transcode, 1 thread
+pchalf|pc_536x302.mp4|-w 536 -h 302 -f bgrx -t 2 --fps 15 --conv ktv|PC bridge transcode at 536x302
+pcgrey|pc_1072x604.mp4|-w 1072 -h 604 -f y8 -t 2 --fps 15 --conv ktv|PC bridge transcode, grey output
+pct1|pc_1072x604.mp4|-w 1072 -h 604 -f bgrx -t 1 --fps 15 --conv ktv|PC bridge transcode, 1 thread
 halfsws|h264_480p.mp4|-w 536 -h 302 -f bgrx -t 2 --fps 15 --conv sws|half size with swscale
-rot|h264_480p.mp4|-w 816 -h 1448 --rot 90 -f bgrx -t 2 --fps 15|full screen turned 90 degrees
+rot|h264_480p.mp4|-w 816 -h 1448 --rot 90 -f bgrx -t 2 --fps 15 --conv ktv|full screen turned 90 degrees
 rotsws|h264_480p.mp4|-w 816 -h 1448 --rot 90 -f bgrx -t 2 --fps 15 --conv sws|full screen turned, swscale"
 
 echo "$TESTS" > "$TMP/tests.txt"

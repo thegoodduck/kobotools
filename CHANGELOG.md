@@ -632,3 +632,16 @@ Four helpers plus two small fixes. PC and qemu only; nothing here was run on a K
   old blocking fetch). Fallback unchanged: 3 tries, then Chromium. `faststart_test.lua` 115 checks.
 - **Guide**: docs/guide.md has a new section "YouTube: faster video": which engine to pick, every new
   setting with its default, PC transcode setup in 4 steps, how to compare settings, known limits.
+
+## Round 41 — after the first Kobo test (Dec 31, branch only)
+Viktor's first test of rounds 36–40 on the Kobo: fps fell from 8.3 to 4.8 and colours looked much
+worse, so master was reverted to round 35 (revert commit cd58018). On this branch the two defaults
+that changed playback without a setting are back to the old behaviour:
+- **Frame requests (Chromium)** default back to "classic" (the old timing). "Automatic" asked Chromium
+  for up to 2 frames ahead and woke the player every 8 ms; on the Kobo's 2 cores that likely took CPU
+  from both. The other choices stay in Settings.
+- **ktvdec** uses FFmpeg's swscale again by default (as before round 36). The own NEON converter (and its
+  slightly different colour maths) is now opt-in with `--conv ktv`; only the opt-in CPU dither uses it.
+- The Lua picture stages that changed in round 36 give the same pictures and are faster under the ARM
+  LuaJIT in qemu (applyFX 1.46x, sharpen 2–7x, present 1.17x), so they were left as they are.
+- `tools/device-speedtest.sh` now runs `--conv ktv` explicitly where it compares with swscale.

@@ -1751,9 +1751,9 @@ function App.openSettings()
                 s:set("nat_cpu_dither", not s:get("nat_cpu_dither", false)); s:flush()
                 if App.player and App.player.visible and App.player.item then App.player:natLook() end
                 App.refreshTop() end },
-            { icon = "⇄", icon_bg = K.C.teal, text = "Frame requests (Chromium): " .. (({ auto = "automatic", early = "1 ahead", early2 = "2 ahead", classic = "classic" })[s:get("sc_ack", "auto")] or "automatic"),
-              sub = "How many frames Chromium makes ahead (automatic: 2 when it is the bottleneck, else 1). Classic: the old timing", fn = function()
-                local n = ({ auto = "early", early = "early2", early2 = "classic", classic = "auto" })[s:get("sc_ack", "auto")] or "auto"
+            { icon = "⇄", icon_bg = K.C.teal, text = "Frame requests (Chromium): " .. (({ auto = "automatic", early = "1 ahead", early2 = "2 ahead", classic = "classic" })[s:get("sc_ack", "classic")] or "classic"),
+              sub = "How many frames Chromium makes ahead (automatic: 2 when it is the bottleneck, else 1). Classic (default): the timing measured on the Kobo", fn = function()
+                local n = ({ auto = "early", early = "early2", early2 = "classic", classic = "auto" })[s:get("sc_ack", "classic")] or "auto"
                 s:set("sc_ack", n); s:flush(); App.refreshTop() end },
             { icon = "⚙", icon_bg = K.C.red or RED, text = "Full CPU speed while playing: " .. (s:get("cpu_boost", true) and "on" or "off"),
               sub = "Much smoother on battery; uses a little more battery", fn = function() s:set("cpu_boost", not s:get("cpu_boost", true)); s:flush() end },
@@ -2151,7 +2151,7 @@ end
 
 -- the screencast flow control (see PL.newFlow); Settings > "Frame requests" picks its mode
 function PlayerView:scFlow()
-    local m = App.store:get("sc_ack", "auto")
+    local m = App.store:get("sc_ack", "classic")
     if not self.flow then self.flow = PL.newFlow(m) else self.flow:setMode(m) end
     return self.flow
 end

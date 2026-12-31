@@ -38,7 +38,7 @@ class Run:
         self.shm = os.path.join(tmp, "t.shm")
         if os.path.exists(self.shm):
             os.remove(self.shm)
-        self.p = subprocess.Popen(["qemu-arm-static", ktvdec, "--shm", self.shm, "-w", str(w), "-h", str(h), "-f", fmt]
+        self.p = subprocess.Popen(["qemu-arm-static", ktvdec, "--shm", self.shm, "-w", str(w), "-h", str(h), "-f", fmt, "--conv", "ktv"]
                                   + list(extra) + [url], stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
         self.w, self.h = w, h
 
