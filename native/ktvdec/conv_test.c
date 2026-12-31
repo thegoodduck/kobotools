@@ -1,5 +1,6 @@
 // conv_test: speed and quality check of ktv_conv against swscale (what ktvdec used before), on raw
 // yuv420p frames (make them with: ffmpeg -i clip -frames:v 30 -f rawvideo -pix_fmt yuv420p out.yuv).
+//   conv_test --selftest       (checks on made-up pictures; exits 1 on a failure)
 //   conv_test [--sws] [--rep N] [--dump FILE] [--ref FILE] IN.yuv SW SH FW FH ROT FMT(bgrx|rgbx|y8)
 // --sws (builds with -DWITH_SWS, linked to libswscale): also convert with swscale as ktvdec did
 // (SWS_FAST_BILINEAR, rotation done afterwards) and report max abs diff and PSNR new vs swscale.
@@ -54,7 +55,106 @@ __attribute__((noinline)) static void old_conv(const uint8_t *const src[3], cons
 }
 #endif
 
+
+// --selftest: checks on made-up pictures (no files, no swscale), exits 1 on a failure
+static int fails, checks;
+static uint32_t fnv = 2166136261u;   // hash of every picture made: NEON and plain C builds must agree
+static void hash(const uint8_t *p, size_t n) { for (size_t i = 0; i < n; i++) fnv = (fnv ^ p[i]) * 16777619u; }
+static void check(int ok, const char *what) { checks++; if (!ok) { fails++; printf("FAIL: %s\n", what); } }
+static double clampd(double v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
+static int selftest(void) {
+    KtvConv *kc = NULL;
+    // flat colour patches, enlarged: every patch centre within 1 of exact BT.601 limited range
+    int sw = 320, sh = 180, cw = sw / 2, ch = sh / 2;
+    uint8_t *Y = calloc(900 * 500, 1), *U = calloc(450 * 250, 1), *V = calloc(450 * 250, 1);   // room for the size tests
+    uint32_t rs = 12345;
+    int vals[40][3];
+    for (int p = 0; p < 40; p++) {
+        for (int k = 0; k < 3; k++) { rs = rs * 1103515245 + 12345; vals[p][k] = 16 + (rs >> 16) % 220; }
+        int px = (p % 8) * 40, py = (p / 8) * 36;
+        for (int y = py; y < py + 36; y++) for (int x = px; x < px + 40; x++) Y[y * sw + x] = vals[p][0];
+        for (int y = py / 2; y < (py + 36) / 2; y++) for (int x = px / 2; x < (px + 40) / 2; x++) { U[y * cw + x] = vals[p][1]; V[y * cw + x] = vals[p][2]; }
+    }
+    const uint8_t *src[3] = { Y, U, V };
+    int srcs[3] = { sw, cw, cw };
+    int fw = 1072, fh = 604, os = fw * 4;
+    uint8_t *o = malloc((size_t)os * fw), *o2 = malloc((size_t)os * fw);
+    for (int fmt = 0; fmt < 3; fmt++) {
+        int bpp = fmt == 2 ? 1 : 4;
+        check(ktv_convert(&kc, src, srcs, sw, sh, o, fw * bpp, fw, fh, 0, fmt) == 0, "convert");
+        hash(o, (size_t)fw * bpp * fh);
+        int worst = 0;
+        for (int p = 0; p < 40; p++) {
+            int cx = ((p % 8) * 40 + 20) * fw / sw, cy = ((p / 8) * 36 + 18) * fh / sh;
+            double yy = 1.164383 * (vals[p][0] - 16), u = vals[p][1] - 128, v = vals[p][2] - 128;
+            double want[3] = { clampd(yy + 2.017232 * u), clampd(yy - 0.391762 * u - 0.812968 * v), clampd(yy + 1.596027 * v) }; // B G R
+            const uint8_t *q = o + (size_t)cy * fw * bpp + (size_t)cx * bpp;
+            if (fmt == 2) { int e = (int)fabs(q[0] - clampd(yy)); if (e > worst) worst = e; continue; }
+            for (int k = 0; k < 3; k++) {
+                int e = (int)fabs(q[fmt == 1 ? 2 - k : k] - (want[k] + 0.0));
+                if (fabs(q[fmt == 1 ? 2 - k : k] - want[k]) > 1.0) e = 99;
+                if (e > worst) worst = e;
+            }
+            if (bpp == 4) check(q[3] == 255, "X byte is 255");
+        }
+        char msg[96]; snprintf(msg, sizeof msg, "flat patches within 1 of BT.601 (fmt %d, worst %d)", fmt, worst);
+        check(worst <= 1, msg);
+    }
+    // grey: 16 -> 0, 235 -> 255, 128 -> 130
+    memset(Y, 16, sw * sh); memset(Y + sw * 10, 235, sw * 10); memset(Y + sw * 20, 128, sw * 10);
+    ktv_convert(&kc, src, srcs, sw, sh, o, sw, sw, sh, 0, 2);
+    check(o[0] == 0 && o[sw * 15] == 255 && o[sw * 25] == 130, "grey range");
+    // rotation: rot 90 / 270 = rot 0 turned, on a detailed luma pattern and smooth chroma
+    for (int i = 0; i < sw * sh; i++) Y[i] = (uint8_t)((i % sw) * 3 + (i / sw) * 5 + ((i * 7919) % 23));
+    for (int i = 0; i < cw * ch; i++) { U[i] = (uint8_t)(40 + i % cw); V[i] = (uint8_t)(40 + 2 * (i / cw)); }   // smooth chroma
+    int gw = 700, gh = 394;
+    for (int fmt = 0; fmt < 3; fmt += 2) {
+        int bpp = fmt == 2 ? 1 : 4, worst = 0;
+        ktv_convert(&kc, src, srcs, sw, sh, o, gw * bpp, gw, gh, 0, fmt);
+        for (int rot = 90; rot <= 270; rot += 180) {
+            ktv_convert(&kc, src, srcs, sw, sh, o2, gh * bpp, gw, gh, rot, fmt);
+            hash(o2, (size_t)gh * bpp * gw);
+            for (int y = 0; y < gw; y++)
+                for (int x = 0; x < gh; x++) {
+                    int sx = rot == 90 ? y : gw - 1 - y, sy = rot == 90 ? gh - 1 - x : x;
+                    for (int k = 0; k < (bpp == 4 ? 3 : 1); k++) {
+                        int e = abs(o2[(size_t)y * gh * bpp + x * bpp + k] - o[(size_t)sy * gw * bpp + sx * bpp + k]);
+                        if (fmt == 2 && e > worst) worst = e;
+                        if (fmt == 0 && x > 2 && x < gh - 3 && y > 2 && y < gw - 3 && e > worst) worst = e;
+                    }
+                }
+        }
+        char msg[96]; snprintf(msg, sizeof msg, "rotated = turned (fmt %d, worst %d)", fmt, worst);
+        // within 2: each way rounds twice, in the other order; colour: chroma is halved along the other axis
+        check(worst <= (fmt == 2 ? 2 : 4), msg);
+    }
+    // odd and small sizes, supported() limits
+    check(!ktv_conv_supported(1920, 1080, 536, 302), "no >2x shrink");
+    check(ktv_conv_supported(1920, 1080, 1072, 604), "1.8x shrink ok");
+    check(!ktv_conv_supported(320, 180, 101, 60), "odd output refused");
+    int sizes[][4] = { { 3, 3, 2, 2 }, { 17, 9, 30, 18 }, { 853, 479, 1072, 602 }, { 2, 2, 400, 4 }, { 31, 7, 16, 4 } };
+    for (unsigned i = 0; i < sizeof sizes / sizeof sizes[0]; i++)
+        for (int rot = 0; rot <= 270; rot += 90) {
+            if (rot == 180) continue;
+            int a = sizes[i][0], b = sizes[i][1], c = sizes[i][2], d = sizes[i][3];
+            const uint8_t *sp[3] = { Y, U, V };
+            int ss[3] = { a, (a + 1) / 2, (a + 1) / 2 };
+            int ow = rot ? d : c, oh = rot ? c : d;
+            memset(o, 0x5a, (size_t)os * fw);
+            int r = ktv_convert(&kc, sp, ss, a, b, o + 64, ow * 4 + 8, c, d, rot, 0);
+            hash(o, (size_t)(ow * 4 + 8) * oh + 128);
+            int ok = r == 0 && o[63] == 0x5a && o[64 + (size_t)(oh - 1) * (ow * 4 + 8) + ow * 4] == 0x5a;
+            char msg[96]; snprintf(msg, sizeof msg, "size %dx%d -> %dx%d rot %d stays in place", a, b, c, d, rot);
+            check(ok, msg);
+        }
+    ktv_conv_free(&kc);
+    free(Y); free(U); free(V); free(o); free(o2);
+    printf("picture hash %08x\n%d checks, %d failed\n", fnv, checks, fails);
+    return fails ? 1 : 0;
+}
+
 int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "--selftest")) return selftest();
     int use_sws = 0, rep = 3, run_new = 1, maxf = 60;
     const char *dump = NULL, *ref = NULL, *sdump = NULL;
     char *pos[8];
