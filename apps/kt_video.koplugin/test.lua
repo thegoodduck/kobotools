@@ -198,6 +198,35 @@ do
     check(math.abs(h.period - 0.066667) < 1e-4, "seek back: period kept")
 end
 
+-- 6. y1 (1-bit packed shared picture) is unpacked into an 8-bit buffer: 0 / 255 per bit, MSB leftmost;
+-- y8d / y8d16 are plain 8-bit pictures
+do
+    for _, w in ipairs({ 64, 61, 7 }) do
+        local hh = 3
+        local p = dir .. "/y1-" .. w .. ".shm"
+        local rowb = math.floor((w + 7) / 8)
+        local stride = (rowb + 15) - (rowb + 15) % 16
+        local W = writer(p, rowb, hh, 1, 5) -- the fake writer's picture is rowb bytes wide
+        W:header(); W.u[2], W.u[4] = w, stride
+        check(W.stride == stride, "y1 stride: bytes of bits")
+        local h = setmetatable({ shm = p, w = w, h = hh, bpp = V.BPP.y1, last = 0 }, V.H)
+        W:publish(13, 7000)
+        local b = bb(w, hh, 1, w + 3)
+        check(h:take(b, 0) == 0.007 and h.fmt == 5, "y1 " .. w .. ": taken")
+        local good = true
+        for y = 0, hh - 1 do
+            for x = 0, w - 1 do
+                local byte = (math.floor(x / 8) + 3 * y + 13) % 251
+                local want = bit.band(byte, bit.rshift(128, x % 8)) ~= 0 and 255 or 0
+                if b.data[y * b.stride + x] ~= want then good = false end
+            end
+            for x = w, w + 2 do if b.data[y * b.stride + x] ~= 0 then good = false end end -- nothing past the row
+        end
+        check(good, "y1 " .. w .. ": bits unpacked to 0/255, MSB first")
+    end
+    check(V.BPP.y8d == 1 and V.BPP.y8d16 == 1 and V.BPP.y8 == 1 and V.BPP.bgrx == 4, "bytes per pixel per format")
+end
+
 os.execute("rm -rf " .. dir)
 print(string.format("%d checks, %d failed", n, bad))
 os.exit(bad == 0 and 0 or 1)

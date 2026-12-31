@@ -29,6 +29,11 @@
 
 #define PAD 48
 
+typedef struct {
+    int fmt, hyst;                   // the tables are for this format and hysteresis (hyst -1: none yet)
+    uint8_t dt[64], da[64], db[64];  // per Bayer cell: Y8D2 thresholds A, B; Y8D16 t, up, dn + 17 (dither_tables)
+} KtvDither;
+
 struct KtvConv {
     int sw, sh, fw, fh, rot, fmt;
     int cw, ch, fcw;                 // chroma source width / height, chroma output width (fw / 2)
@@ -47,6 +52,8 @@ struct KtvConv {
     uint8_t *vy, *vu, *vv;           // vertically blended source lines (+ PAD)
     uint8_t *hy, *hu, *hv;           // horizontally scaled lines (+ PAD)
     uint8_t *rot_y, *rot_u, *rot_v;  // the source planes rotated (rot 90 / 270)
+    uint8_t *gl;                     // dithered formats: the grey line before dithering (+ PAD)
+    KtvDither dq;                    // dither tables
 };
 
 int ktv_conv_supported(int sw, int sh, int fw, int fh) {
@@ -97,7 +104,7 @@ void ktv_conv_free(KtvConv **pc) {
     free(c->xy); free(c->xc); free(c->by); free(c->bc); free(c->wxy); free(c->wxc); free(c->ry); free(c->rc);
     free(c->yy); free(c->yc); free(c->wyy); free(c->wyc);
     free(c->vy); free(c->vu); free(c->vv); free(c->hy); free(c->hu); free(c->hv);
-    free(c->rot_y); free(c->rot_u); free(c->rot_v);
+    free(c->rot_y); free(c->rot_u); free(c->rot_v); free(c->gl);
     for (int p = 0; p < 3; p++) { free(c->cb[p][0]); free(c->cb[p][1]); }
     free(c);
     *pc = NULL;
@@ -106,6 +113,7 @@ void ktv_conv_free(KtvConv **pc) {
 static KtvConv *setup(int sw, int sh, int fw, int fh, int rot, int fmt) {
     KtvConv *c = calloc(1, sizeof *c);
     if (!c) return NULL;
+    int grey = fmt >= KTV_Y8;        // grey and the dithered greys: luma only
     c->sw = sw; c->sh = sh; c->fw = fw; c->fh = fh; c->rot = rot; c->fmt = fmt;
     c->cw = (sw + 1) / 2; c->ch = (sh + 1) / 2; c->fcw = fw / 2;
     int ny = (fw + 15) & ~15, nc = (c->fcw + 15) & ~15;
@@ -116,12 +124,13 @@ static KtvConv *setup(int sw, int sh, int fw, int fh, int rot, int fmt) {
     c->hy = malloc(ny + PAD); c->hu = malloc(nc + PAD); c->hv = malloc(nc + PAD);
     if (rot) {   // sw x sh here is the rotated source: planes of sw x sh and cw x ch
         c->rot_y = malloc((size_t)sw * sh + PAD);
-        c->rot_u = fmt == KTV_Y8 ? NULL : malloc((size_t)c->cw * c->ch + PAD);
-        c->rot_v = fmt == KTV_Y8 ? NULL : malloc((size_t)c->cw * c->ch + PAD);
+        c->rot_u = grey ? NULL : malloc((size_t)c->cw * c->ch + PAD);
+        c->rot_v = grey ? NULL : malloc((size_t)c->cw * c->ch + PAD);
     }
     if (!c->xy || !c->wxy || !c->by || !c->ry || !c->xc || !c->wxc || !c->bc || !c->rc || !c->yy || !c->wyy ||
         !c->yc || !c->wyc || !c->vy || !c->vu || !c->vv || !c->hy || !c->hu || !c->hv ||
-        (rot && (!c->rot_y || (fmt != KTV_Y8 && (!c->rot_u || !c->rot_v))))) {
+        (rot && (!c->rot_y || (!grey && (!c->rot_u || !c->rot_v)))) ||
+        (fmt > KTV_Y8 && !(c->gl = malloc(fw + PAD)))) {
         ktv_conv_free(&c);
         return NULL;
     }
@@ -135,7 +144,8 @@ static KtvConv *setup(int sw, int sh, int fw, int fh, int rot, int fmt) {
     // a taller output reuses each source line for several output lines: scaling the source lines
     // horizontally once each, then blending vertically at the output width, does less work
     c->hf_y = !c->hid_y && fh > sh;
-    c->hf_c = fmt != KTV_Y8 && !c->hid_c && fh > c->ch;
+    c->hf_c = !grey && !c->hid_c && fh > c->ch;
+    c->dq.hyst = -1;
     for (int p = 0; p < 3; p++)
         for (int k = 0; k < 2; k++) {
             int need = p == 0 ? c->hf_y : c->hf_c;
@@ -331,7 +341,7 @@ static const uint8_t *pline(KtvConv *c, int p, const uint8_t *const src[3], cons
 // one output row r into d
 static void do_row(KtvConv *c, const uint8_t *const src[3], const int srcs[3], int r, uint8_t *d) {
     const uint8_t *ly = pline(c, 0, src, srcs, c->yy[r], c->wyy[r]);
-    if (c->fmt == KTV_Y8) { y2grey(d, ly, c->fw); return; }
+    if (c->fmt >= KTV_Y8) { y2grey(c->fmt == KTV_Y8 ? d : c->gl, ly, c->fw); return; }
     const uint8_t *ua, *ub, *va, *vb;
     int w = 0;
     if (c->hid_c) {
@@ -399,9 +409,107 @@ static void rotate_plane(uint8_t *d, const uint8_t *s, int ss, int w, int h, int
     }
 }
 
-int ktv_convert(KtvConv **pc, const uint8_t *const src[3], const int srcs[3], int sw, int sh,
-                uint8_t *dst, int dsts, int fw, int fh, int rot, int fmt) {
+// ---------------------------------------------------------------- dithering (Y8D2, Y8D16, Y1)
+// Ordered dither with an 8x8 Bayer matrix (cell value m = 0..63, threshold T = (m + 0.5) / 64 of a level
+// step) and optional hysteresis h, the same levels as tools/ktv-prerender.py's Ditherer("bayer", levels, h),
+// in integers:
+//   2 levels: out = y > t, t = floor(255 (2m+1) / 128). With h, the previous level p decides:
+//     p white: out = y >= A, A = ceil((255 (2m+1) - 128 h) / 128); p black: out = y > B,
+//     B = floor((255 (2m+1) + 128 h) / 128) (|128 y - 255 (2m+1)| < 128 h keeps p; h = 0 gives A = t + 1, B = t).
+//   16 levels (byte = 17 x level): q = y / 17, r = y % 17, level O = q + (r > t), t = floor(255 (2m+1) / 1920).
+//     With h and previous level P (only a step of one is held, as in the Python):
+//     O = P + 1 is held while y - 17 P <= up,      up = floor((255 (2m+1) + 128 h - 1) / 1920);
+//     O = P - 1 is held while y - 17 (P-1) >= dn,  dn = floor((255 (2m+1) - 128 h) / 1920) + 1.
+//     (y - 17 (P-1) is -16..16 there and dn >= -16, so both are compared plus 17: y - 17 P + 34 >= dn + 17,
+//     and y - 17 P + 34 is computed modulo 256, exact because the true value is 1..33.)
+// The NEON and C code give the same bytes (test-conv.sh builds both).
+static const uint8_t bayer8[64] = {
+    0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38,
+    60, 28, 52, 20, 62, 30, 54, 22, 3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25,
+    15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21 };
+static int fdiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }   // floor(a / b), b > 0
+static uint8_t clampu8(int v) { return v < 0 ? 0 : (v > 255 ? 255 : (uint8_t)v); }
+static void dither_tables(KtvDither *c, int fmt, int h) {
+    for (int k = 0; k < 64; k++) {
+        int m = bayer8[k], o = 255 * (2 * m + 1);
+        if (fmt == KTV_Y8D16) {
+            c->dt[k] = (uint8_t)(o / 1920);
+            c->da[k] = clampu8(fdiv(o + 128 * h - 1, 1920));
+            c->db[k] = clampu8(fdiv(o - 128 * h, 1920) + 1 + 17);   // dn + 17 (dn >= -16)
+        } else {
+            c->dt[k] = 0;
+            c->da[k] = clampu8(-fdiv(-(o - 128 * h), 128));   // ceil
+            c->db[k] = clampu8(fdiv(o + 128 * h, 128));
+        }
+    }
+    c->hyst = h; c->fmt = fmt;
+}
+
+// one row: g (grey, n pixels) -> d, the dither cells of row ay at columns ax.. (so a moved picture keeps
+// the screen's pattern). d holds the previous picture's row (read for the hysteresis when h > 0).
+static void dither_row(const KtvDither *c, uint8_t *d, const uint8_t *g, int n, int ax, int ay) {
+    uint8_t A[16], B[16], T[16];
+    const uint8_t *ra = c->da + (ay & 7) * 8, *rb = c->db + (ay & 7) * 8, *rt = c->dt + (ay & 7) * 8;
+    for (int i = 0; i < 16; i++) { A[i] = ra[(ax + i) & 7]; B[i] = rb[(ax + i) & 7]; T[i] = rt[(ax + i) & 7]; }
+    int i = 0, fmt = c->fmt;
+#ifdef KTV_NEON
+    const uint8x16_t va = vld1q_u8(A), vb = vld1q_u8(B), vt = vld1q_u8(T);
+    if (fmt == KTV_Y8D2) {
+        const uint8x16_t k127 = vdupq_n_u8(127);
+        for (; i + 16 <= n; i += 16) {
+            uint8x16_t y = vld1q_u8(g + i), p = vcgtq_u8(vld1q_u8(d + i), k127);
+            vst1q_u8(d + i, vbslq_u8(p, vcgeq_u8(y, va), vcgtq_u8(y, vb)));
+        }
+    } else if (fmt == KTV_Y1) {
+        static const uint8_t bits[16] = { 128, 64, 32, 16, 8, 4, 2, 1, 128, 64, 32, 16, 8, 4, 2, 1 };
+        const uint8x16_t vbits = vld1q_u8(bits);
+        for (; i + 16 <= n; i += 16) {
+            uint8x16_t y = vld1q_u8(g + i);
+            uint8x16_t p = vtstq_u8(vcombine_u8(vdup_n_u8(d[i / 8]), vdup_n_u8(d[i / 8 + 1])), vbits);
+            uint8x16_t o = vandq_u8(vbslq_u8(p, vcgeq_u8(y, va), vcgtq_u8(y, vb)), vbits);
+            uint8x8_t s = vpadd_u8(vget_low_u8(o), vget_high_u8(o));
+            s = vpadd_u8(s, s);
+            s = vpadd_u8(s, s);
+            vst1_lane_u16((uint16_t *)(void *)(d + i / 8), vreinterpret_u16_u8(s), 0);
+        }
+    } else {
+        const uint8x8_t k241 = vdup_n_u8(241);
+        const uint8x16_t k17 = vdupq_n_u8(17), k34 = vdupq_n_u8(34);
+        for (; i + 16 <= n; i += 16) {
+            uint8x16_t y = vld1q_u8(g + i), pv = vld1q_u8(d + i);
+            uint8x16_t q = vcombine_u8(vshr_n_u8(vshrn_n_u16(vmull_u8(vget_low_u8(y), k241), 8), 4),
+                                       vshr_n_u8(vshrn_n_u16(vmull_u8(vget_high_u8(y), k241), 8), 4));
+            uint8x16_t r = vmlsq_u8(y, q, k17);
+            uint8x16_t ov = vmulq_u8(vsubq_u8(q, vcgtq_u8(r, vt)), k17);   // (q + (r > t)) * 17
+            uint8x16_t up = vandq_u8(vceqq_u8(ov, vaddq_u8(pv, k17)), vcleq_u8(vsubq_u8(y, pv), va));
+            uint8x16_t dn = vandq_u8(vceqq_u8(vaddq_u8(ov, k17), pv), vcgeq_u8(vaddq_u8(vsubq_u8(y, pv), k34), vb));
+            vst1q_u8(d + i, vbslq_u8(vorrq_u8(up, dn), pv, ov));
+        }
+    }
+#endif
+    for (; i < n; i++) {
+        int k = i & 15, y = g[i];
+        if (fmt == KTV_Y8D2) d[i] = (d[i] > 127 ? y >= A[k] : y > B[k]) ? 255 : 0;
+        else if (fmt == KTV_Y1) {
+            uint8_t bit = (uint8_t)(128 >> (i & 7));
+            int on = (d[i >> 3] & bit) ? y >= A[k] : y > B[k];
+            d[i >> 3] = on ? (d[i >> 3] | bit) : (d[i >> 3] & ~bit);
+        } else {
+            int q = (y * 241) >> 12, r = y - 17 * q, pv = d[i];
+            int ov = (q + (r > T[k])) * 17;
+            int up = ov == pv + 17 && y - pv <= A[k];
+            int dn = ov + 17 == pv && y - pv + 34 >= B[k];
+            d[i] = (uint8_t)(up || dn ? pv : ov);
+        }
+    }
+}
+
+int ktv_convert_dither(KtvConv **pc, const uint8_t *const src[3], const int srcs[3], int sw, int sh,
+                       uint8_t *dst, int dsts, int fw, int fh, int rot, int fmt, int ax, int ay, int hyst) {
     if (rot != 90 && rot != 270) rot = 0;
+    if (fmt < KTV_BGRX || fmt > KTV_Y1 || (fmt == KTV_Y1 && (ax & 7))) return -1;
+    if (hyst < 0) hyst = 0;
+    if (hyst > 255) hyst = 255;
     // rotated: turn the source, then scale it to fh x fw as if nothing were rotated
     int iw = rot ? sh : sw, ih = rot ? sw : sh, ow = rot ? fh : fw, oh = rot ? fw : fh;
     if (!ktv_conv_supported(iw, ih, ow, oh)) return -1;
@@ -416,13 +524,36 @@ int ktv_convert(KtvConv **pc, const uint8_t *const src[3], const int srcs[3], in
         int scw = (sw + 1) / 2, sch = (sh + 1) / 2;
         rotate_plane(c->rot_y, src[0], srcs[0], sw, sh, rot);
         p[0] = c->rot_y; ps[0] = sh;
-        if (fmt != KTV_Y8) {
+        if (fmt < KTV_Y8) {
             rotate_plane(c->rot_u, src[1], srcs[1], scw, sch, rot);
             rotate_plane(c->rot_v, src[2], srcs[2], scw, sch, rot);
             p[1] = c->rot_u; p[2] = c->rot_v; ps[1] = ps[2] = sch;
         }
     }
     for (int q = 0; q < 3; q++) c->ck[q][0] = c->ck[q][1] = -1;   // a new picture
+    if (fmt > KTV_Y8) {
+        if (c->dq.hyst != hyst || c->dq.fmt != fmt) dither_tables(&c->dq, fmt, hyst);
+        for (int r = 0; r < oh; r++) {
+            do_row(c, p, ps, r, NULL);
+            dither_row(&c->dq, dst + (size_t)r * dsts, c->gl, ow, ax, ay + r);
+        }
+        return 0;
+    }
     for (int r = 0; r < oh; r++) do_row(c, p, ps, r, dst + (size_t)r * dsts);
+    return 0;
+}
+
+int ktv_convert(KtvConv **pc, const uint8_t *const src[3], const int srcs[3], int sw, int sh,
+                uint8_t *dst, int dsts, int fw, int fh, int rot, int fmt) {
+    return ktv_convert_dither(pc, src, srcs, sw, sh, dst, dsts, fw, fh, rot, fmt, 0, 0, 0);
+}
+
+int ktv_dither(const uint8_t *grey, int gs, int w, int h, uint8_t *dst, int dsts, int fmt, int ax, int ay, int hyst) {
+    static KtvDither dq = { .hyst = -1 };
+    if (fmt <= KTV_Y8 || fmt > KTV_Y1 || (fmt == KTV_Y1 && (ax & 7)) || w < 1 || h < 1) return -1;
+    if (hyst < 0) hyst = 0;
+    if (hyst > 255) hyst = 255;
+    if (dq.hyst != hyst || dq.fmt != fmt) dither_tables(&dq, fmt, hyst);
+    for (int r = 0; r < h; r++) dither_row(&dq, dst + (size_t)r * dsts, grey + (size_t)r * gs, w, ax, ay + r);
     return 0;
 }

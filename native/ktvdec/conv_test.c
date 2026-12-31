@@ -1,7 +1,7 @@
 // conv_test: speed and quality check of ktv_conv against swscale (what ktvdec used before), on raw
 // yuv420p frames (make them with: ffmpeg -i clip -frames:v 30 -f rawvideo -pix_fmt yuv420p out.yuv).
 //   conv_test --selftest       (checks on made-up pictures; exits 1 on a failure)
-//   conv_test [--sws] [--rep N] [--dump FILE] [--ref FILE] IN.yuv SW SH FW FH ROT FMT(bgrx|rgbx|y8)
+//   conv_test [--sws] [--rep N] [--hyst H] [--dump FILE] [--ref FILE] IN.yuv SW SH FW FH ROT FMT(bgrx|rgbx|y8|y8d|y8d16|y1)
 // --sws (builds with -DWITH_SWS, linked to libswscale): also convert with swscale as ktvdec did
 // (SWS_FAST_BILINEAR, rotation done afterwards) and report max abs diff and PSNR new vs swscale.
 // --no-new: skip the new converter (--frames N: read at most N frames), for counting instructions.
@@ -62,6 +62,125 @@ static uint32_t fnv = 2166136261u;   // hash of every picture made: NEON and pla
 static void hash(const uint8_t *p, size_t n) { for (size_t i = 0; i < n; i++) fnv = (fnv ^ p[i]) * 16777619u; }
 static void check(int ok, const char *what) { checks++; if (!ok) { fails++; printf("FAIL: %s\n", what); } }
 static double clampd(double v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
+// Dithered formats against a reference written like tools/ktv-prerender.py's Ditherer (floats, the
+// recursive Bayer matrix, the same keep rule), on 4 frames of a moving picture with noise, so the
+// hysteresis sees previous levels; Y1 must be Y8D2 packed. All outputs go into the hash too.
+static void bayer_ref(double T[8][8]) {
+    int m[8][8] = { { 0 } }, k = 1;
+    while (k < 8) {
+        for (int y = 0; y < k; y++)
+            for (int x = 0; x < k; x++) {
+                int v = m[y][x];
+                m[y][x] = 4 * v; m[y][x + k] = 4 * v + 2; m[y + k][x] = 4 * v + 3; m[y + k][x + k] = 4 * v + 1;
+            }
+        k *= 2;
+    }
+    for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) T[y][x] = (m[y][x] + 0.5) / 64;
+}
+static void dither_ref(const uint8_t *g, int gs, uint8_t *lv, int w, int h, int levels, double hyst, int ax, int ay, int have_prev) {
+    double T[8][8];
+    bayer_ref(T);
+    int q = levels - 1;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            double t = T[(ay + y) & 7][(ax + x) & 7], v = g[(size_t)y * gs + x] / 255.0 * q, base = floor(v);
+            int out = (int)base + (v - base > t);
+            if (out > q) out = q;
+            if (out < 0) out = 0;
+            int pv = lv[(size_t)y * w + x];
+            if (have_prev && hyst > 0) {
+                double boundary = (out < pv ? out : pv) + t;
+                if (abs(out - pv) == 1 && fabs(v - boundary) < hyst / 255.0) out = pv;
+            }
+            lv[(size_t)y * w + x] = (uint8_t)out;
+        }
+}
+static void dither_tests(KtvConv **kc) {
+    struct { int sw, sh, fw, fh, rot, ax, ay; } G[] = {
+        { 854, 480, 1072, 604, 0, 0, 0 }, { 100, 50, 100, 50, 0, 3, 5 }, { 120, 68, 98, 54, 90, 8, 7 }, { 40, 24, 34, 18, 270, 16, 1 } };
+    for (unsigned gi = 0; gi < sizeof G / sizeof G[0]; gi++) {
+        int sw = G[gi].sw, sh = G[gi].sh, cw = (sw + 1) / 2, ch = (sh + 1) / 2;
+        int ow = G[gi].rot ? G[gi].fh : G[gi].fw, oh = G[gi].rot ? G[gi].fw : G[gi].fh;
+        uint8_t *Y = malloc((size_t)sw * sh), *U = malloc((size_t)cw * ch), *V = malloc((size_t)cw * ch);
+        memset(U, 128, (size_t)cw * ch); memset(V, 128, (size_t)cw * ch);
+        const uint8_t *src[3] = { Y, U, V };
+        int srcs[3] = { sw, cw, cw };
+        int gs = ow + 5, ds = ow + 3, bs = (ow + 7) / 8 + 2;
+        uint8_t *g = malloc((size_t)gs * oh), *lv2 = calloc((size_t)ow, oh), *lv16 = calloc((size_t)ow, oh);
+        for (int hy = 0; hy <= 8; hy += 8) {
+            uint8_t *d2 = calloc((size_t)ds, oh), *d16 = calloc((size_t)ds, oh), *d1 = calloc((size_t)bs, oh), *e16 = malloc((size_t)ds * oh);
+            memset(lv2, 0, (size_t)ow * oh); memset(lv16, 0, (size_t)ow * oh);
+            int ok2 = 1, ok16 = 1, ok1 = 1;
+            uint32_t rs = 99 + gi;
+            for (int f = 0; f < 4; f++) {
+                // a gradient that slides a little each frame, plus noise (what hysteresis is for)
+                for (int y = 0; y < sh; y++)
+                    for (int x = 0; x < sw; x++) {
+                        rs = rs * 1103515245 + 12345;
+                        int v = 16 + ((x + 2 * f) * 219) / sw + (int)((rs >> 16) % 7) - 3 + (y * 37 % 11);
+                        Y[(size_t)y * sw + x] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
+                    }
+                int hh = f ? hy : 0;   // the first picture has no previous one
+                ktv_convert(kc, src, srcs, sw, sh, g, gs, G[gi].fw, G[gi].fh, G[gi].rot, KTV_Y8);
+                memcpy(e16, d16, (size_t)ds * oh);   // ktv_dither on the grey picture must match
+                int r2 = ktv_convert_dither(kc, src, srcs, sw, sh, d2, ds, G[gi].fw, G[gi].fh, G[gi].rot, KTV_Y8D2, G[gi].ax, G[gi].ay, hh);
+                int r16 = ktv_convert_dither(kc, src, srcs, sw, sh, d16, ds, G[gi].fw, G[gi].fh, G[gi].rot, KTV_Y8D16, G[gi].ax, G[gi].ay, hh);
+                int y1ok = !(G[gi].ax & 7);   // Y1 starts on a byte
+                int r1 = y1ok ? ktv_convert_dither(kc, src, srcs, sw, sh, d1, bs, G[gi].fw, G[gi].fh, G[gi].rot, KTV_Y1, G[gi].ax, G[gi].ay, hh) : 0;
+                check(r2 == 0 && r16 == 0 && r1 == 0, "dither convert");
+                check(ktv_dither(g, gs, ow, oh, e16, ds, KTV_Y8D16, G[gi].ax, G[gi].ay, hh) == 0 && !memcmp(e16, d16, (size_t)ds * oh),
+                      "ktv_dither = ktv_convert_dither (Y8D16)");
+                dither_ref(g, gs, lv2, ow, oh, 2, hh, G[gi].ax, G[gi].ay, f > 0);
+                dither_ref(g, gs, lv16, ow, oh, 16, hh, G[gi].ax, G[gi].ay, f > 0);
+                for (int y = 0; y < oh; y++) {
+                    for (int x = 0; x < ow; x++) {
+                        uint8_t a = d2[(size_t)y * ds + x], b = d16[(size_t)y * ds + x];
+                        int bit = (d1[(size_t)y * bs + x / 8] >> (7 - (x & 7))) & 1;
+                        if (a != (lv2[(size_t)y * ow + x] ? 255 : 0)) ok2 = 0;
+                        if (b != lv16[(size_t)y * ow + x] * 17) ok16 = 0;
+                        if (y1ok && bit != (a == 255)) ok1 = 0;
+                    }
+                    if (y1ok && (ow & 7) && (d1[(size_t)y * bs + ow / 8] & (0xff >> (ow & 7)))) ok1 = 0;   // bits past the row stay 0
+                    hash(d2 + (size_t)y * ds, ow); hash(d16 + (size_t)y * ds, ow); hash(d1 + (size_t)y * bs, (ow + 7) / 8);
+                }
+            }
+            char msg[128];
+            snprintf(msg, sizeof msg, "Y8D2 = reference dither (%dx%d->%dx%d rot %d, hyst %d)", sw, sh, G[gi].fw, G[gi].fh, G[gi].rot, hy);
+            check(ok2, msg);
+            snprintf(msg, sizeof msg, "Y8D16 = reference dither (%dx%d->%dx%d rot %d, hyst %d)", sw, sh, G[gi].fw, G[gi].fh, G[gi].rot, hy);
+            check(ok16, msg);
+            snprintf(msg, sizeof msg, "Y1 = Y8D2 packed (%dx%d->%dx%d rot %d, hyst %d)", sw, sh, G[gi].fw, G[gi].fh, G[gi].rot, hy);
+            check(ok1, msg);
+            free(d2); free(d16); free(d1); free(e16);
+        }
+        free(Y); free(U); free(V); free(g); free(lv2); free(lv16);
+    }
+    // hysteresis holds pixels: a static noisy picture flips fewer pixels with hyst 8 than without
+    {
+        int sw = 320, sh = 180, cw = 160, ch = 90;
+        uint8_t *Y = malloc(sw * sh), *U = malloc(cw * ch), *V = malloc(cw * ch), *d = calloc(sw, sh), *prev = malloc(sw * sh);
+        memset(U, 128, cw * ch); memset(V, 128, cw * ch);
+        const uint8_t *src[3] = { Y, U, V };
+        int srcs[3] = { sw, cw, cw };
+        long flips[2] = { 0, 0 };
+        for (int hy = 0; hy < 2; hy++) {
+            uint32_t rs = 5;
+            memset(d, 0, sw * sh);
+            for (int f = 0; f < 6; f++) {
+                for (int i = 0; i < sw * sh; i++) { rs = rs * 1103515245 + 12345; Y[i] = (uint8_t)(60 + (i % sw) / 3 + (rs >> 16) % 5); }
+                memcpy(prev, d, sw * sh);
+                ktv_convert_dither(kc, src, srcs, sw, sh, d, sw, sw, sh, 0, KTV_Y8D2, 0, 0, f ? hy * 8 : 0);
+                if (f) for (int i = 0; i < sw * sh; i++) flips[hy] += d[i] != prev[i];
+            }
+        }
+        char msg[96]; snprintf(msg, sizeof msg, "hysteresis 8 flips fewer pixels (%ld vs %ld)", flips[1], flips[0]);
+        printf("static noisy picture, 5 frames: %ld pixel flips with hysteresis 8, %ld without\n", flips[1], flips[0]);
+        check(flips[1] * 2 < flips[0], msg);
+        free(Y); free(U); free(V); free(d); free(prev);
+    }
+    check(ktv_convert_dither(kc, (const uint8_t *const[3]){ 0, 0, 0 }, (int[3]){ 0, 0, 0 }, 64, 32, NULL, 8, 64, 32, 0, KTV_Y1, 3, 0, 0) == -1, "Y1 needs ax % 8 == 0");
+}
+
 static int selftest(void) {
     KtvConv *kc = NULL;
     // flat colour patches, enlarged: every patch centre within 1 of exact BT.601 limited range
@@ -178,6 +297,7 @@ static int selftest(void) {
         printf("exact-size hash %08x\n", fnv);
         fnv ^= f0;
     }
+    dither_tests(&kc);
     ktv_conv_free(&kc);
     free(Y); free(U); free(V); free(o); free(o2);
     printf("picture hash %08x\n%d checks, %d failed\n", fnv, checks, fails);
@@ -186,7 +306,7 @@ static int selftest(void) {
 
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "--selftest")) return selftest();
-    int use_sws = 0, rep = 3, run_new = 1, maxf = 60;
+    int use_sws = 0, rep = 3, run_new = 1, maxf = 60, hyst = 0;
     const char *dump = NULL, *ref = NULL, *sdump = NULL;
     char *pos[8];
     int np = 0;
@@ -197,13 +317,16 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--ref") && i + 1 < argc) ref = argv[++i];
         else if (!strcmp(argv[i], "--no-new")) run_new = 0;
         else if (!strcmp(argv[i], "--frames") && i + 1 < argc) maxf = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--hyst") && i + 1 < argc) hyst = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--sdump") && i + 1 < argc) sdump = argv[++i];
         else if (np < 8) pos[np++] = argv[i];
     }
     if (np < 7) { fprintf(stderr, "usage: conv_test [--sws] [--rep N] [--dump F] [--ref F] IN.yuv SW SH FW FH ROT FMT\n"); return 2; }
     int sw = atoi(pos[1]), sh = atoi(pos[2]), fw = atoi(pos[3]), fh = atoi(pos[4]), rot = atoi(pos[5]);
-    int fmt = !strcmp(pos[6], "y8") ? 2 : (!strcmp(pos[6], "rgbx") ? 1 : 0);
-    int bpp = fmt == 2 ? 1 : 4;
+    const char *fn[] = { "bgrx", "rgbx", "y8", "y8d", "y8d16", "y1" };
+    int fmt = 0;
+    for (int k = 0; k < 6; k++) if (!strcmp(pos[6], fn[k])) fmt = k;
+    int bpp = fmt >= 2 ? 1 : 4;   // (y1: 1/8, the buffer is just bigger than needed)
 #ifndef WITH_SWS
     if (use_sws) { fprintf(stderr, "conv_test: built without swscale\n"); return 2; }
 #endif
@@ -234,7 +357,7 @@ int main(int argc, char **argv) {
         int srcs[3] = { sw, cw, cw };
         for (int r = 0; r < rep; r++) {
             double t = now_s();
-            if (run_new && ktv_convert(&kc, src, srcs, sw, sh, o1, os, fw, fh, rot, fmt) < 0) { fprintf(stderr, "not supported\n"); return 1; }
+            if (run_new && ktv_convert_dither(&kc, src, srcs, sw, sh, o1, os, fw, fh, rot, fmt, 0, 0, i ? hyst : 0) < 0) { fprintf(stderr, "not supported\n"); return 1; }
             tn[i * rep + r] = now_s() - t;
 #ifdef WITH_SWS
             if (use_sws) {

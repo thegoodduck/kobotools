@@ -12,7 +12,8 @@
 //   ktvr_frame(&v, i, &f)            frame i's header, rectangles and payload pointers
 //   ktvr_draw(&v, &f, scratch, dst, stride, fmt, ox, oy)   decompress + write the rectangles into a buffer
 //                                     (fmt KTVR_BGRX / KTVR_RGBX: 32 bit framebuffer, KTVR_Y8: 8 bit)
-// Not hooked into ktvdec.c yet; see the note for the planned "--raw" path.
+//   ktvr_open_head / ktvr_record      the same without the index: a file read front to back (ktvdec)
+// ktvdec plays KTVR files into its shared memory (ktvdec.c, raw_play).
 //
 // Test / speed program (cc -DKTV_RAW_MAIN): ktv_raw --bench FILE [-f bgrx|y8] [--loops N] [--split]
 //                                          ktv_raw --dump FILE N OUT.pnm   (picture after frame N)
@@ -25,29 +26,7 @@
 #define KTVR_NEON 1
 #endif
 
-enum { KTVR_BGRX = 0, KTVR_RGBX = 1, KTVR_Y8 = 2 };
-
-typedef struct {
-    uint16_t x, y, w, h;
-    uint8_t wfm, full;
-    uint16_t dither;
-} ktvr_rect;
-
-typedef struct {
-    const uint8_t *data;
-    size_t len;
-    int w, h, pixfmt, block, codec, half;
-    uint32_t fps_num, fps_den, nframes, key_every, hw_flags;
-    int wfm, full, dither;
-    const uint8_t *index;
-} ktvr;
-
-typedef struct {
-    uint32_t pts_ms, raw_size, comp_size;
-    int nrects, key, codec;
-    const uint8_t *rects; // 12 bytes each
-    const uint8_t *payload;
-} ktvr_frame_t;
+#include "ktv_raw.h"
 
 static uint32_t rd32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
 static uint16_t rd16(const uint8_t *p) { uint16_t v; memcpy(&v, p, 2); return v; }
@@ -65,6 +44,39 @@ int ktvr_open(ktvr *v, const uint8_t *data, size_t len) {
     if ((uint64_t)idx + 4ull * v->nframes > len) return -3;
     v->index = data + idx;
     return 0;
+}
+
+// The header alone (no frame index needed: a file still being written, or read as a stream).
+int ktvr_open_head(ktvr *v, const uint8_t *data, size_t len) {
+    if (len < 64 || memcmp(data, "KTVR", 4) || rd16(data + 4) != 1 || rd16(data + 6) < 64) return -1;
+    v->data = data; v->len = len;
+    v->w = rd16(data + 8); v->h = rd16(data + 10);
+    v->pixfmt = data[12]; v->block = data[13]; v->codec = data[14]; v->half = data[15] & 1;
+    v->fps_num = rd32(data + 16); v->fps_den = rd32(data + 20); v->nframes = rd32(data + 24);
+    v->wfm = data[32]; v->full = data[33]; v->dither = rd16(data + 34); v->hw_flags = rd32(data + 36);
+    v->key_every = rd32(data + 40);
+    v->index = NULL;
+    if (v->pixfmt != 1 && v->pixfmt != 4 && v->pixfmt != 16) return -2;
+    if (v->w < 1 || v->h < 1) return -2;
+    return 0;
+}
+
+// The frame record at p (avail bytes there): its size (> 0), 0 if it is not all there yet, -1 if corrupt.
+long ktvr_record(const uint8_t *p, size_t avail, ktvr_frame_t *f) {
+    if (avail < 16) return 0;
+    uint32_t size = rd32(p);
+    if (size < 16 || size > (64u << 20)) return -1;
+    if (avail < size) return 0;
+    f->pts_ms = rd32(p + 4);
+    f->nrects = rd16(p + 8);
+    f->key = p[10] & 1;
+    f->codec = p[11];
+    f->raw_size = rd32(p + 12);
+    if (16u + 12u * f->nrects > size || f->raw_size > (64u << 20)) return -1;
+    f->rects = p + 16;
+    f->payload = p + 16 + 12 * f->nrects;
+    f->comp_size = size - 16 - 12 * f->nrects;
+    return (long)size;
 }
 
 int ktvr_frame(const ktvr *v, uint32_t i, ktvr_frame_t *f) {
