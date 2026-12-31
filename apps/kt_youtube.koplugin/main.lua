@@ -1688,6 +1688,18 @@ function App.openSettings()
             { icon = "⏱", icon_bg = K.C.teal, text = "Wait for panel between frames: " .. (s:get("wait_panel", true) and "on" or "off"),
               sub = "Off = faster fast modes (A2/DU). Turn on if the picture smears or stutters", fn = function()
                 s:set("wait_panel", not s:get("wait_panel", true)); s:flush(); E.wait_complete = s:get("wait_panel", true) end },
+            { icon = "↓", icon_bg = K.C.green or K.C.blue, text = "Download ahead (Native): " .. (s:get("yt_cache", "off") == "ahead" and "on" or "off"),
+              sub = "Native engine: saves the video to the Kobo up to 3 min ahead of the picture (no Wi-Fi stalls, quick seeks); a video saved to the end plays again with no network", fn = function()
+                s:set("yt_cache", s:get("yt_cache", "off") == "ahead" and "off" or "ahead"); s:flush(); App.refreshTop() end },
+            { icon = "MB", icon_bg = K.C.green or K.C.blue, text = "Download-ahead storage: " .. PL.cacheSizeName(s:get("yt_cache_mb", 2048)),
+              sub = "Most space the saved videos may take on the Kobo; the least recently played go first", fn = function()
+                local names = {}
+                for i, mb in ipairs(PL.CACHE_SIZES) do names[i] = PL.cacheSizeName(mb) end
+                K.choose("Download-ahead storage", names, function(i)
+                    s:set("yt_cache_mb", PL.CACHE_SIZES[i]); s:flush(); App.refreshTop() end) end },
+            { icon = "PC", icon_bg = K.C.navy or K.C.blue, text = "PC transcode (Native): " .. (s:get("yt_pc_transcode", false) and "on" or "off"),
+              sub = "Needs the PC bridge (tools/cc-bridge.py) running with yt-dlp and ffmpeg installed on the PC. The PC makes the video at the screen's size: less work for the Kobo, and videos start without Chromium. If the PC doesn't answer, Chromium plays as usual", fn = function()
+                s:set("yt_pc_transcode", not s:get("yt_pc_transcode", false)); s:flush(); App.refreshTop() end },
             { icon = "⇄", icon_bg = K.C.teal, text = "Frame requests (Chromium): " .. (({ auto = "automatic", early = "1 ahead", early2 = "2 ahead", classic = "classic" })[s:get("sc_ack", "auto")] or "automatic"),
               sub = "How many frames Chromium makes ahead (automatic: 2 when it is the bottleneck, else 1). Classic: the old timing", fn = function()
                 local n = ({ auto = "early", early = "early2", early2 = "classic", classic = "auto" })[s:get("sc_ack", "auto")] or "auto"
@@ -2013,7 +2025,7 @@ function PlayerView:open(it, list, idx)
     Thumbs.trim(36)
     local mem = PL.memAvailableMB()
     if mem and mem < 150 then pcall(N.stopDownloads) end
-    if S.state == "dead" or S.state == "failed" or S.state == "off" then S:start() end
+    -- (S:load starts Chromium when it is needed: not for a Native fast start from the PC or saved addresses)
     if App.store:get("cpu_boost", true) then App.cpuBoost(true) end
     S:setQuality(App.store:get("quality", "small"))
     S:setNativeLook(self:mode().grey)
@@ -2049,7 +2061,7 @@ function PlayerView:close()
     if self.item and self.status and self.status.t then App.store:setResume(self.item.id, self.status.t, self.status.d); App.store:flush() end
     S:cmd("pause")
     S:stopScreencast()
-    S:natStop(); S.nat_n = nil -- (a new open() loads the video again)
+    S:natStop(); S.nat_n, S.fast = nil, nil -- (a new open() loads the video again)
     App.cpuBoost(false)
     self.visible = false
     self:setAwake(false)
@@ -2491,7 +2503,8 @@ function PlayerView:paintTo(bb, x0, y0)
             math.min(self.frame_bb:getWidth(), vw), math.min(self.frame_bb:getHeight(), vh))
     else
         local msg
-        if S.state == "ready" then msg = "Loading video…"
+        if S.fast then msg = S.fast.via == "bridge" and "Loading video from the PC…" or "Loading video…"
+        elseif S.state == "ready" then msg = "Loading video…"
         elseif S.state == "missing" then msg = "The Chromium bundle is not installed.\nInstall kobotools with ./install.sh (it copies .adds/chromium)."
         elseif (S.state == "dead" or S.state == "failed") and self.restarting then msg = S.stage .. "\nRestarting the player…"
         elseif S.state == "dead" or S.state == "failed" then
@@ -2734,7 +2747,7 @@ end
 
 function PlayerView:togglePlay()
     local S = App.session
-    if S.state == "dead" or S.state == "failed" or S.state == "off" then return self:open(self.item, self.list, self.idx) end
+    if not S.nat and (S.state == "dead" or S.state == "failed" or S.state == "off") then return self:open(self.item, self.list, self.idx) end
     S:cmd("toggle")
     UIManager:scheduleIn(0.6, function() if self.visible then UIManager:setDirty(self, "ui") end end)
 end
@@ -2896,7 +2909,7 @@ function App.open(on_close)
     local audio = App.setupSound()
     App.session = PL.new{ W = Screen:getWidth(), H = Screen:getHeight(), codec = App.store:get("codec", "auto"), audio = audio,
         direct = App.store:get("direct", true), native = App.engine() == "native", store = App.store,
-        crash_log = K.dataDir("youtube") .. "/crash-log.txt" }
+        crash_log = K.dataDir("youtube") .. "/crash-log.txt", addr_cache = K.dataDir("youtube") .. "/addr-cache.json" }
     App.restarts = {}
     App.session:on("tick", function(st) if App.player and App.player.visible then App.player:onStatus(st) end end)
     App.session:on("status", function()

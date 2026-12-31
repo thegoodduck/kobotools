@@ -1489,6 +1489,17 @@ end
 -- the video; it is started late, only for captions (captions on and none saved for the video), once the
 -- video plays.
 ---------------------------------------------------------------------------------------------------
+-- Settings > "Download-ahead storage" (yt_cache_mb, read by ktyt_cache; default 2048)
+P.CACHE_SIZES = { 500, 1000, 2048, 4096 }
+function P.cacheSizeName(mb)
+    mb = tonumber(mb) or 2048
+    if mb >= 1000 then
+        local g = mb / 1024
+        if mb % 1000 == 0 then g = mb / 1000 end
+        return (g == math.floor(g) and string.format("%d GB", g) or string.format("%.1f GB", g))
+    end
+    return string.format("%d MB", mb)
+end
 P.ADDR_MAX = 16   -- videos (x quality choices) whose addresses are kept
 P.CUES_MAX = 8    -- videos whose captions are kept with them
 P.CUES_LEN = 4000 -- cues per video at most
@@ -1698,14 +1709,14 @@ function S:fastStart(id, at)
 end
 
 -- a fast start broke: the normal way (Chromium) from where it was
-function S:fastFail(why, at)
+function S:fastFail(why, at, keep)
     local f = self.fast
     self.fast = nil
     self:natStop(); self.nat_n, self.nat_seek = nil, nil
     if not f then return end
     at = at or self.nat_pos or f.at or 0
     logger.warn("kt_youtube: fast start (" .. f.via .. ") failed:", tostring(why), "-> Chromium from", at)
-    self:fastForget(f)
+    if keep then self.nofast[f.id] = true else self:fastForget(f) end
     self.fast_fallbacks = (self.fast_fallbacks or 0) + 1
     self.want = { id = f.id, start = at }
     self.status = { s = -1 }
@@ -1945,7 +1956,7 @@ function S:setQuality(q)
     if f and f.via == "cache" and not f.starting and self.nat and q ~= old and self.want and self.want.id == f.id then
         local c = self:addrCache()
         local N = c and c:get(f.id, self:addrOpts(q), os.time())
-        if N then self:natStart(N, self.nat_pos or 0) else self:fastFail("no saved addresses for " .. tostring(q), self.nat_pos) end
+        if N then self:natStart(N, self.nat_pos or 0) else self:fastFail("no saved addresses for " .. tostring(q), self.nat_pos, true) end
     end
 end
 
