@@ -1,9 +1,11 @@
 -- kt_youtube: the opt-in e-ink experiments of ktyt_eink.lua (latency log, DU before A2, software ordered
 -- dither + hardware quantise, one bounding rectangle for whole-frame motion), on a stand-in for the Kobo's
 -- MTK hwtcon driver: SEND_UPDATE, the submission and completion waits and a fake clock are mocked, so the
--- MTK code path runs here. Also proves that with every setting at its default the engine sends exactly the
--- same updates (region, waveform, flags, dither mode, waits) and leaves exactly the same framebuffer bytes
--- as before these experiments (baseline: commit 5a5a1f5, read with git; plus a recorded digest).
+-- MTK code path runs here. Also proves that with every setting at its default every non-Flow mode sends
+-- exactly the same updates (region, waveform, flags, dither mode, waits) and leaves exactly the same
+-- framebuffer bytes as before these experiments, and every mode does with flow_merge = "legacy"
+-- (baseline: commit 5a5a1f5, read with git; plus recorded digests). The Flow modes' round-39 merge is
+-- tested in flowfix_test.lua.
 -- Run from the repo root:  luajit apps/kt_youtube.koplugin/einkx_test.lua
 local ffi = require("ffi")
 local bit = require("bit")
@@ -187,41 +189,52 @@ local function scenario(Emod, key, mtk, opts)
     flush()
     return table.concat(out, "\n"), eng
 end
-local function allModes(Emod, mtk)
+local function allModes(Emod, mtk, filter)
     local out = {}
     for _, m in ipairs(Emod.MODES) do
-        for _, algo in ipairs({ "auto", "ordered" }) do
+        if not filter or filter(m) then for _, algo in ipairs({ "auto", "ordered" }) do
             for _, wc in ipairs({ true, false }) do
                 Emod.dither_algo, Emod.wait_complete = algo, wc
                 out[#out + 1] = "## " .. m.key .. " " .. algo .. " " .. tostring(wc) .. "\n" .. scenario(Emod, m.key, mtk)
             end
-        end
+        end end
     end
     Emod.dither_algo, Emod.wait_complete = "auto", true
     return table.concat(out, "\n")
 end
 
 ---------------------------------------------------------------------------------------------------
--- 1. defaults = exactly the old behaviour
+-- 1. defaults = exactly the old behaviour for every non-Flow mode; the Flow modes' round-39 merge
+--    (flow_merge "cost", the default) changes their rectangles on purpose (flowfix_test.lua checks it),
+--    and flow_merge = "legacy" still gives the old output for every mode, Flow included
 ---------------------------------------------------------------------------------------------------
 do
-    local newMTK, newGen = allModes(E, true), allModes(E, false)
+    local function notFlow(m) return m.strat ~= "flow" end
+    local newMTK, newGen = allModes(E, true, notFlow), allModes(E, false, notFlow)
+    E.flow_merge = "legacy"
+    local legMTK, legGen = allModes(E, true), allModes(E, false)
+    E.flow_merge = "cost"
     local function digest(s) return string.format("%08x:%d", fnv(ffi.cast("const uint8_t *", s), #s), #s) end
     local p = io.popen("git show 5a5a1f5:apps/kt_youtube.koplugin/ktyt_eink.lua 2>/dev/null")
     local old_src = p and p:read("*a") or ""
     if p then p:close() end
     if #old_src > 1000 then
         local OLD = load(old_src, "ktyt_eink_5a5a1f5")
-        local oldMTK, oldGen = allModes(OLD, true), allModes(OLD, false)
-        check(newMTK == oldMTK, "defaults: MTK driver calls and framebuffer identical to 5a5a1f5")
-        check(newGen == oldGen, "defaults: generic refresh calls and framebuffer identical to 5a5a1f5")
-        if os.getenv("EINKX_DIGEST") then print("digest", digest(oldMTK), digest(oldGen)) end
+        local oldMTK, oldGen = allModes(OLD, true, notFlow), allModes(OLD, false, notFlow)
+        check(newMTK == oldMTK, "defaults, non-Flow modes: MTK driver calls and framebuffer identical to 5a5a1f5")
+        check(newGen == oldGen, "defaults, non-Flow modes: generic refresh calls and framebuffer identical to 5a5a1f5")
+        local allMTK, allGen = allModes(OLD, true), allModes(OLD, false)
+        check(legMTK == allMTK, "flow_merge legacy, every mode: MTK driver calls and framebuffer identical to 5a5a1f5")
+        check(legGen == allGen, "flow_merge legacy, every mode: generic refresh calls and framebuffer identical to 5a5a1f5")
+        if os.getenv("EINKX_DIGEST") then print("digest", digest(oldMTK), digest(oldGen), digest(allMTK), digest(allGen)) end
     else
-        print("(git baseline 5a5a1f5 not available: checking the recorded digest only)")
+        print("(git baseline 5a5a1f5 not available: checking the recorded digests only)")
     end
-    -- recorded from 5a5a1f5 with this scenario
-    check(digest(newMTK) == "1c6774ec:122527", "defaults: MTK log digest " .. digest(newMTK))
-    check(digest(newGen) == "7db41de9:83283", "defaults: generic log digest " .. digest(newGen))
+    -- recorded from 5a5a1f5 with this scenario (all modes: round 38's digests; non-Flow: this round's)
+    check(digest(newMTK) == "ffffffffa0314d40:104775", "defaults, non-Flow modes: MTK log digest " .. digest(newMTK))
+    check(digest(newGen) == "47542a09:77047", "defaults, non-Flow modes: generic log digest " .. digest(newGen))
+    check(digest(legMTK) == "1c6774ec:122527", "flow_merge legacy: MTK log digest " .. digest(legMTK))
+    check(digest(legGen) == "7db41de9:83283", "flow_merge legacy: generic log digest " .. digest(legGen))
     -- the log itself ran with latency logging off: no ring was made
     local _, eng = scenario(E, "flowcolor", true)
     check(eng.lat == nil and eng.sw_buf == nil, "defaults: no latency ring, no dither buffer")
@@ -544,6 +557,7 @@ do
     end end
     -- block 1 (x 32..63) shows a fast picture: drive it once on A2, so it is not settled
     eng.grid.settled[2] = false
+    eng.grid.hq[2], eng.grid.still[2] = true, clock -- (waits for its settle redraw, as after a real A2 update)
     sends = {}
     eng:present(b, a, VX, VY, VX, VY, VW, VH, mode, {})
     check(#sends == 1 and sends[1].w == 96, "a2_prep flow: an unsettled idle block is still bridged (one 96-px rectangle)")
@@ -562,7 +576,18 @@ do
     clock = clock + 1
     sends = {}
     eng:present(b, a, VX, VY, VX, VY, VW, VH, mode, {})
-    check(#sends == 1 and sends[1].w == 96 and sends[1].wfm == E.W.A2, "a2_prep off: bridged as before (one A2 rectangle)")
+    local w2 = {}
+    for _, s in ipairs(sends) do w2[#w2 + 1] = s.w .. "/" .. s.wfm end
+    check(#sends == 2 and sends[1].w == 32 and sends[2].w == 32 and sends[1].wfm == E.W.A2 and sends[2].wfm == E.W.A2,
+        "a2_prep off: a settled block is not bridged either (two A2 rectangles: " .. table.concat(w2, " ") .. ")")
+    E.flow_merge = "legacy"
+    eng = E.new()
+    eng:present(a, nil, VX, VY, VX, VY, VW, VH, mode, { hq = true })
+    clock = clock + 1
+    sends = {}
+    eng:present(b, a, VX, VY, VX, VY, VW, VH, mode, {})
+    check(#sends == 1 and sends[1].w == 96 and sends[1].wfm == E.W.A2, "flow_merge legacy: bridged as in round 38 (one A2 rectangle)")
+    E.flow_merge = "cost"
     -- tiles (hybrid turbo) and bands (B&W stream) use it too
     E.a2_prep = true
     scenario(E, "hybridturbo", true, { steps = 3, dt = 0.5 })

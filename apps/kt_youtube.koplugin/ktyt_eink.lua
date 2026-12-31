@@ -154,8 +154,8 @@ E.now = now
 --              finish, which gives exact waveform durations but stalls that one frame.
 --   a2_prep    true: an A2 update of a region whose panel content is a settled 16-level picture (GLRC16,
 --              GLR16, GC16, a flash) goes out as DU instead (A2 is defined only from black/white;
---              PineNote's prepare_prev_before_a2). Settled Flow blocks are also never bridged into a
---              fast rectangle (that turned them back to 1-bit and re-settled them a moment later).
+--              PineNote's prepare_prev_before_a2). (Since round 39 settled Flow blocks are never bridged
+--              into a fast rectangle in any case; that turned them back to 1-bit and re-settled them.)
 --   sw_dither  "off" | "bluenoise" | "bayer": for the dithered 1-bit (Y8->Y1) updates, threshold the
 --              picture in software against a fixed mask (blue noise or 8x8 Bayer, fixed to the glass) and
 --              ask the hardware for quantise-only (0x300) instead of its own Floyd-Steinberg / Bayer.
@@ -180,6 +180,14 @@ E.sw_dither_scope = "color"
 E.sw_dither_kind = "threshold"
 E.sw_dither_amp = 1.0
 E.flow_bbox = 0
+-- Flow rectangle merge (round 39): "cost" (default) or "legacy" (round 38, for A/B tests); the cost model's
+-- fixed overhead of one update, in 32-px blocks (a tunable estimate until the latency log measures it)
+E.flow_merge = "cost"
+E.FLOW_RECT_COST = 4
+E.flow_rect_cost = E.FLOW_RECT_COST
+-- opt-in (0 = off): a block idle for flow_settle_early x the settle time may join a neighbour's settle
+-- redraw early (fewer, larger settle updates; a little more settle area)
+E.flow_settle_early = 0
 -- the experiments that are on, for the Playback report ("" when all are off)
 function E.activeOptions()
     local t = {}
@@ -189,6 +197,9 @@ function E.activeOptions()
     end
     if E.a2_prep then t[#t + 1] = "DU before A2" end
     if E.flow_bbox > 0 then t[#t + 1] = string.format("one rectangle at %d%%", math.floor(E.flow_bbox * 100 + 0.5)) end
+    if E.flow_merge == "legacy" then t[#t + 1] = "round-38 Flow merge" end
+    if E.flow_rect_cost ~= E.FLOW_RECT_COST then t[#t + 1] = string.format("Flow update cost %g", E.flow_rect_cost) end
+    if E.flow_settle_early > 0 then t[#t + 1] = string.format("early settle %d%%", math.floor(E.flow_settle_early * 100 + 0.5)) end
     if E.lat_log ~= "off" then t[#t + 1] = "latency log" .. (E.lat_log == "probe" and " (probe)" or "") end
     return table.concat(t, ", ")
 end
@@ -205,6 +216,11 @@ function E.configure(get)
     E.sw_dither_amp = math.max(0, math.min(1, amp))
     local fb = tonumber(get("flow_bbox", 0)) or 0
     E.flow_bbox = (fb > 0 and fb <= 1) and fb or 0
+    E.flow_merge = pick("flow_merge", "cost", { cost = true, legacy = true })
+    local rc = tonumber(get("flow_rect_cost", E.FLOW_RECT_COST)) or E.FLOW_RECT_COST
+    E.flow_rect_cost = (rc >= 0 and rc <= 64) and rc or E.FLOW_RECT_COST
+    local se = tonumber(get("flow_settle_early", 0)) or 0
+    E.flow_settle_early = (se > 0 and se < 1) and se or 0
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -708,6 +724,7 @@ function Engine:waitIdle()
     for k, m in pairs(self.markers) do self:waitMarker(m); self.markers[k] = nil end
     for _, r in ipairs(self.regions or {}) do r.busy_until = 0 end
     if self.grid then for i = 1, self.grid.nc * self.grid.nr do self.grid.busy[i] = 0 end end
+
     return now() - t0
 end
 
@@ -1346,6 +1363,9 @@ end
 -- update still in flight (the MTK driver would queue it behind the old one = the global wait we avoid).
 -- Horizontal runs (bridging one idle, non-busy gap block: re-sending unchanged pixels is a no-op on
 -- A2/DU) are merged downwards when the next row has the identical run.
+-- (Round 38's merge, used only with E.flow_merge = "legacy"; mergeCost below is the default. Note that
+-- with the hardware's error-diffusion dither, re-sending unchanged pixels is not quite a no-op: the
+-- pattern depends on the rectangle, so bridged blocks can flip some pixels.)
 local function mergeRects(g, want, canBridge)
     local nc, nr = g.nc, g.nr
     local open, out = {}, {}
@@ -1374,6 +1394,143 @@ local function mergeRects(g, want, canBridge)
         open = nopen
     end
     return out
+end
+
+-- Round 39 merge (E.flow_merge = "cost", the default): cover every wanted block with as few rectangles
+-- as the cost model says, never including a block that is neither wanted nor bridgeable.
+-- Cost of an update = `cost` blocks of fixed overhead (ioctl, a waveform LUT of the 63 the hwtcon has,
+-- MDP/CFA setup) + one per 32-px block it drives. Bridging k idle blocks to save one update pays when
+-- k < cost. Steps:
+--   1. horizontal runs of wanted blocks; a gap of k < cost bridgeable blocks joins two runs
+--   2. runs identical to the run above extend that rectangle downwards (no extra area)
+--   3. greedy agglomeration: repeatedly merge the pair of rectangles whose bounding box gains most
+--      (cost - extra blocks), as long as the box holds no forbidden block and no third rectangle
+--      (rectangles of one frame must never overlap: an overlap is a hwtcon LUT collision, redrawn slow
+--      and grey); stops when no merge gains, unless there are more than `cap` rectangles: then the
+--      least-bad legal merges go on until `cap` is met or none is legal.
+-- Returns the rectangles ({c0, c1, r0, r1, n = wanted blocks}), at most `cap` of them only if a legal
+-- sequence of merges exists; the caller defers what it can't send (explicitly).
+local MERGE_MAXM = 160 -- step 3 runs on at most this many rectangles (more: steps 1-2 only, rest deferred)
+local function mergeCost(g, want, canBridge, cost, cap)
+    local nc, nr = g.nc, g.nr
+    local W1 = nc + 1
+    -- forbidden-block prefix sums: PF[(r)*(nc+1) + c] = forbidden blocks in rows < r, columns < c
+    local PF = g.mc_pf
+    if not PF or g.mc_pfn ~= (nr + 1) * W1 then
+        PF = ffi.new("int32_t[?]", (nr + 1) * W1); g.mc_pf, g.mc_pfn = PF, (nr + 1) * W1
+    end
+    local ok = g.mc_ok or {}
+    g.mc_ok = ok
+    for r = 0, nr - 1 do
+        local acc = 0
+        local row, prow = (r + 1) * W1, r * W1
+        for c = 0, nc - 1 do
+            local i = r * nc + c + 1
+            local a = want[i] and 1 or ((canBridge and canBridge(i)) and 2 or 0)
+            ok[i] = a
+            if a == 0 then acc = acc + 1 end
+            PF[row + c + 1] = PF[prow + c + 1] + acc
+        end
+    end
+    local function forbidden(c0, c1, r0, r1)
+        return PF[(r1 + 1) * W1 + c1 + 1] - PF[r0 * W1 + c1 + 1] - PF[(r1 + 1) * W1 + c0] + PF[r0 * W1 + c0]
+    end
+    -- 1 + 2: runs, extended downwards when identical
+    local out, open = {}, {}
+    for r = 0, nr - 1 do
+        local nopen = {}
+        local c = 0
+        local base = r * nc
+        while c < nc do
+            if ok[base + c + 1] == 1 then
+                local c0, last, nw = c, c, 1
+                local k = c + 1
+                while k < nc do
+                    local a = ok[base + k + 1]
+                    if a == 1 then last = k; nw = nw + 1; k = k + 1
+                    elseif a == 2 and k - last < cost then k = k + 1 -- inside a bridgeable gap
+                    else break end
+                end
+                -- trailing bridged blocks after the last wanted one are not kept
+                local key = c0 * 65536 + last
+                local rc = open[key]
+                if rc then rc.r1 = r; rc.n = rc.n + nw; open[key] = nil
+                else rc = { c0 = c0, c1 = last, r0 = r, r1 = r, n = nw }; out[#out + 1] = rc end
+                nopen[key] = rc
+                c = last + 1
+            else
+                c = c + 1
+            end
+        end
+        open = nopen
+    end
+    local m = #out
+    if m < 2 or m > MERGE_MAXM then return out end
+    -- 3: greedy agglomeration on a gain matrix (gain = cost - extra blocks; -huge = illegal)
+    local NEG = -1e9
+    local G = g.mc_g
+    if not G or g.mc_gm < m then G = ffi.new("double[?]", m * m); g.mc_g, g.mc_gm = G, m end
+    local alive = {}
+    local function area(rc) return (rc.c1 - rc.c0 + 1) * (rc.r1 - rc.r0 + 1) end
+    local function pairGain(a, b)
+        local A, B = out[a], out[b]
+        local c0, c1 = math.min(A.c0, B.c0), math.max(A.c1, B.c1)
+        local r0, r1 = math.min(A.r0, B.r0), math.max(A.r1, B.r1)
+        if forbidden(c0, c1, r0, r1) > 0 then return NEG end
+        return cost - ((c1 - c0 + 1) * (r1 - r0 + 1) - area(A) - area(B))
+    end
+    for a = 1, m do alive[a] = true end
+    for a = 1, m do
+        G[(a - 1) * m + a - 1] = NEG
+        for b = a + 1, m do
+            local v = pairGain(a, b)
+            G[(a - 1) * m + b - 1] = v; G[(b - 1) * m + a - 1] = v
+        end
+    end
+    local live = m
+    while live > 1 do
+        local best, ba, bb = NEG, 0, 0
+        for a = 1, m do
+            if alive[a] then
+                local row = (a - 1) * m - 1
+                for b = a + 1, m do
+                    if alive[b] then
+                        local v = G[row + b]
+                        if v > best then best, ba, bb = v, a, b end
+                    end
+                end
+            end
+        end
+        if ba == 0 or (best <= 0 and live <= cap) then break end
+        -- legal only if the box holds no third rectangle (a rectangle inside it would be overlapped)
+        local A, B = out[ba], out[bb]
+        local c0, c1 = math.min(A.c0, B.c0), math.max(A.c1, B.c1)
+        local r0, r1 = math.min(A.r0, B.r0), math.max(A.r1, B.r1)
+        local clash = false
+        for k = 1, m do
+            if alive[k] and k ~= ba and k ~= bb then
+                local K = out[k]
+                if K.c0 <= c1 and c0 <= K.c1 and K.r0 <= r1 and r0 <= K.r1 then clash = true; break end
+            end
+        end
+        if clash then
+            -- (stays illegal: rectangles only ever grow)
+            G[(ba - 1) * m + bb - 1] = NEG; G[(bb - 1) * m + ba - 1] = NEG
+        else
+            A.c0, A.c1, A.r0, A.r1, A.n = c0, c1, r0, r1, A.n + B.n
+            alive[bb] = false
+            live = live - 1
+            for k = 1, m do
+                if alive[k] and k ~= ba then
+                    local v = pairGain(ba, k)
+                    G[(ba - 1) * m + k - 1] = v; G[(k - 1) * m + ba - 1] = v
+                end
+            end
+        end
+    end
+    local res = {}
+    for a = 1, m do if alive[a] then res[#res + 1] = out[a] end end
+    return res
 end
 
 local function rectPx(g, rc)
@@ -1615,29 +1772,103 @@ function Engine:presentFlow(img, ox, oy, mode)
     self.flow_bbox_used = bbox
     local total = g.w * g.h
     local sent = 0
-    local function send(set, wfm, full, cfa, dmode, after)
-        local rects = mergeRects(g, set, (wfm ~= mode.still and not bbox) and idle or nil)
-        table.sort(rects, function(a, b) return (a.c1 - a.c0 + 1) * (a.r1 - a.r0 + 1) > (b.c1 - b.c0 + 1) * (b.r1 - b.r0 + 1) end)
-        local dur = wfmTime(wfm)
-        for k, rc in ipairs(rects) do
-            local over = sent >= (mode.maxrects or 16)
-            for rr = rc.r0, rc.r1 do for cc = rc.c0, rc.c1 do
-                local i = rr * g.nc + cc + 1
-                if over then g.dirty[i] = g.dirty[i] or set[i] or false
-                else after(i); g.busy[i] = tnow + dur end
-            end end
-            if not over then
-                local px, py, pw, ph = rectPx(g, rc)
-                local sx, sy = px - ox, py - oy
-                local cw, ch = math.min(pw, iw - sx), math.min(ph, ih - sy)
-                if cw > 0 and ch > 0 and sx >= 0 and sy >= 0 then
-                    Screen.bb:blitFrom(img, px, py, sx, sy, cw, ch)
-                    self.shown:blitFrom(img, sx, sy, sx, sy, cw, ch)
+    local maxr = mode.maxrects or 16
+    local function sendRect(rc, wfm, full, cfa, dmode, after, dur)
+        local st = self.flow_stats
+        local fast = wfm ~= mode.still
+        for rr = rc.r0, rc.r1 do for cc = rc.c0, rc.c1 do
+            local i = rr * g.nc + cc + 1
+            -- a settled block (showing its 16-level picture) swept into a fast rectangle (the round-38 bug)
+            if fast and not want[i] and not g.hq[i] and mode.still ~= nil then st.settled_bridged = st.settled_bridged + 1 end
+            after(i); g.busy[i] = tnow + dur
+        end end
+        local px, py, pw, ph = rectPx(g, rc)
+        local sx, sy = px - ox, py - oy
+        local cw, ch = math.min(pw, iw - sx), math.min(ph, ih - sy)
+        if cw > 0 and ch > 0 and sx >= 0 and sy >= 0 then
+            Screen.bb:blitFrom(img, px, py, sx, sy, cw, ch)
+            self.shown:blitFrom(img, sx, sy, sx, sy, cw, ch)
+        end
+        local m = self:rawSubmit(px, py, pw, ph, wfm, full, cfa, dmode)
+        if m then self.markers.flow = m end -- waitIdle() waits for the newest one
+        sent = sent + 1
+        if total > 0 then self.changed = self.changed + pw * ph / total end
+        local a = (rc.c1 - rc.c0 + 1) * (rc.r1 - rc.r0 + 1)
+        st.blocks = st.blocks + a
+        if fast then st.fast = st.fast + 1; st.bridged = st.bridged + a - (rc.n or a)
+        else st.hq = st.hq + 1; st.hq_sent = st.hq_sent + (rc.n or a) end
+    end
+    local send
+    -- what this frame sent (blocks: 32-px blocks driven; bridged: idle blocks inside fast rectangles;
+    -- deferred / hq_deferred: wanted blocks held over to the next frame by the rectangle cap)
+    local st = { fast = 0, hq = 0, want = nwant, hqwant = nhq, deferred = 0, hq_deferred = 0, bridged = 0, blocks = 0,
+        settled_bridged = 0, hq_sent = 0 }
+    self.flow_stats = st
+    if E.flow_merge == "legacy" then
+        -- the round-38 merge, kept for A/B tests: bridges any idle block (settled ones too, unless
+        -- a2_prep), defers rectangles past maxrects by marking them dirty (a deferred settle redraw then
+        -- comes back as a fast update)
+        send = function(set, wfm, full, cfa, dmode, after)
+            local rects = mergeRects(g, set, (wfm ~= mode.still and not bbox) and idle or nil)
+            table.sort(rects, function(a, b) return (a.c1 - a.c0 + 1) * (a.r1 - a.r0 + 1) > (b.c1 - b.c0 + 1) * (b.r1 - b.r0 + 1) end)
+            local dur = wfmTime(wfm)
+            for _, rc in ipairs(rects) do
+                local nw = 0
+                for rr = rc.r0, rc.r1 do for cc = rc.c0, rc.c1 do if set[rr * g.nc + cc + 1] then nw = nw + 1 end end end
+                rc.n = nw
+                if sent >= maxr then
+                    for rr = rc.r0, rc.r1 do for cc = rc.c0, rc.c1 do
+                        local i = rr * g.nc + cc + 1
+                        g.dirty[i] = g.dirty[i] or set[i] or false
+                    end end
+                    if wfm ~= mode.still then st.deferred = st.deferred + nw else st.hq_deferred = st.hq_deferred + nw end
+                else sendRect(rc, wfm, full, cfa, dmode, after, dur) end
+            end
+        end
+    else
+        -- round 39: never bridge a settled block (it would be turned back into a 1-bit picture and
+        -- settled again a moment later: extra flicker and settle work); merge by the cost model;
+        -- anything past maxrects is deferred to the next frame on purpose (fast blocks: dirty; settle
+        -- redraws: they simply stay pending) and counted in self.flow_stats
+        local settledP = E.a2_prep and g.settled
+        local function bridgeable(i)
+            -- (not want[i]: with a2_prep a block wanted by the other pass is never swept into this one)
+            return not want[i] and tnow >= g.busy[i] and not hqwant[i] and (g.hq[i] or mode.still == nil)
+                and not (settledP and settledP[i])
+        end
+        -- a block that shows a fast picture, hasn't changed for flow_settle_early x settle and is idle may
+        -- join a neighbour's settle redraw a little early (fewer, larger 16-level updates)
+        local early = settle * E.flow_settle_early
+        local function settleEarly(i)
+            return g.hq[i] and not want[i] and not hqwant[i] and tnow >= g.busy[i] and tnow - g.still[i] >= early
+        end
+        send = function(set, wfm, full, cfa, dmode, after)
+            local fast = wfm ~= mode.still
+            local budget = maxr - sent
+            local br = nil
+            if fast and not bbox then br = bridgeable
+            elseif not fast and E.flow_settle_early > 0 then br = settleEarly end
+            local rects = mergeCost(g, set, br, E.flow_rect_cost, math.max(1, budget))
+            table.sort(rects, function(a, b)
+                if a.n ~= b.n then return a.n > b.n end
+                if a.r0 ~= b.r0 then return a.r0 < b.r0 end
+                return a.c0 < b.c0
+            end)
+            local dur = wfmTime(wfm)
+            for _, rc in ipairs(rects) do
+                if sent >= maxr then
+                    if fast then
+                        for rr = rc.r0, rc.r1 do for cc = rc.c0, rc.c1 do
+                            local i = rr * g.nc + cc + 1
+                            if set[i] then g.dirty[i] = true end
+                        end end
+                        st.deferred = st.deferred + rc.n
+                    else
+                        st.hq_deferred = st.hq_deferred + rc.n -- g.hq stays true: hqwant again next frame
+                    end
+                else
+                    sendRect(rc, wfm, full, cfa, dmode, after, dur)
                 end
-                local m = self:rawSubmit(px, py, pw, ph, wfm, full, cfa, dmode)
-                if m then self.markers.flow = m end -- waitIdle() waits for the newest one
-                sent = sent + 1
-                if total > 0 then self.changed = self.changed + pw * ph / total end
             end
         end
     end
@@ -1661,7 +1892,7 @@ function Engine:presentFlow(img, ox, oy, mode)
     elseif nwant > 0 then
         send(want, mode.wfm, mode.full, mode.cfa, mode.dither, fastDone)
     end
-    if nhq > 0 and sent < (mode.maxrects or 16) then
+    if nhq > 0 and (sent < maxr or E.flow_merge ~= "legacy") then
         local sw = mode.still
         if sw == W.GLRC16 and not E.hasColor() then sw = W.GLR16 end
         local before = self.changed
@@ -1696,7 +1927,7 @@ function Engine:submit(x, y, w, h, mode, opts)
 end
 
 -- pure helpers, for apps/kt_youtube.koplugin/test.lua
-E._t = { tileDiff = tileDiff, blockDiff = blockDiff, blockDiffAll = blockDiffAll, mergeRects = mergeRects,
+E._t = { tileDiff = tileDiff, blockDiff = blockDiff, blockDiffAll = blockDiffAll, mergeRects = mergeRects, mergeCost = mergeCost,
     rectPx = rectPx, edges = edges }
 
 return E

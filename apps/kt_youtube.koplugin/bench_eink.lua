@@ -51,7 +51,8 @@ local function here()
     return "apps/kt_youtube.koplugin/"
 end
 local NEW = dofile(here() .. "ktyt_eink.lua")
-local OLD = arg[1] and arg[1] ~= "--clip" and dofile(arg[1])
+local function median(t) table.sort(t); return t[math.ceil(#t / 2)] end
+local OLD = arg[1] and arg[1] ~= "--clip" and arg[1] ~= "--flow" and dofile(arg[1])
 
 ---------------------------------------------------------------------------------------------------
 -- --clip FILE.raw [W H]: panel simulation on real decoded frames (bgr0 at capture size, default 536x302,
@@ -241,6 +242,219 @@ if arg[1] == "--clip" then
     os.exit(0)
 end
 
+---------------------------------------------------------------------------------------------------
+-- --flow FILE.raw [W H] [mode,...]: the Flow modes' rectangle merge on real decoded frames (same input as
+-- --clip), round-38 merge ("legacy") against the round-39 cost merge at several per-update costs.
+-- Panel model: every fast rectangle is dithered as the driver would by default (cfa=false modes: luma
+-- ordered/Bayer fixed to the glass; colour: per-channel Floyd-Steinberg inside the rectangle) and compared
+-- with the model's panel state; a settle redraw sets its pixels to "16-level" (any later fast update of
+-- them flips them all). Reported per displayed frame: updates (fast + settle), the most in one frame,
+-- frames at the cap, blocks deferred, area driven by fast updates, idle blocks bridged, pixels flipped,
+-- settle area, the most updates in flight at once (waveform times A2 0.13 s / DU 0.27 s / 16-level
+-- 0.47 s; the hwtcon has 63 LUTs), and present()'s Lua time per frame (no-op driver, median of 3 runs).
+---------------------------------------------------------------------------------------------------
+if arg[1] == "--flow" then
+    local E = NEW
+    local path, cw, ch = arg[2], tonumber(arg[3] or 536), tonumber(arg[4] or 302)
+    local only = arg[5]
+    local f = assert(io.open(path, "rb"))
+    local raw = f:read("*a"); f:close()
+    local fsz = cw * ch * 4
+    local nf = math.floor(#raw / fsz)
+    if os.getenv("FLOW_FRAMES") then nf = math.min(nf, tonumber(os.getenv("FLOW_FRAMES"))) end
+    local VX, VY, VW, VH = 0, 200, cw * 2, ch * 2
+    local caps, gcaps = {}, {}
+    for i = 1, nf do
+        local b = BB.new(cw, ch, BB.TYPE_BBRGB32)
+        ffi.copy(b.data, raw:sub((i - 1) * fsz + 1, i * fsz), fsz)
+        caps[i] = b
+        -- grey copy (the grey modes' CSS makes Chromium send grey pixels)
+        local gb = BB.new(cw, ch, BB.TYPE_BBRGB32)
+        for k = 0, cw * ch - 1 do
+            local o = k * 4
+            local l = math.floor((b.data[o] * 19 + b.data[o + 1] * 183 + b.data[o + 2] * 54) / 256)
+            gb.data[o], gb.data[o + 1], gb.data[o + 2], gb.data[o + 3] = l, l, l, 255
+        end
+        gcaps[i] = gb
+    end
+    raw = nil
+    local fb = Screen.bb
+    local tmp = ffi.new("uint8_t[?]", VW * VH * 4)
+    local e0, e1 = ffi.new("int32_t[?]", (VW + 2) * 3), ffi.new("int32_t[?]", (VW + 2) * 3)
+    local function fsDither(buf, w, h)
+        ffi.fill(e0, (VW + 2) * 12); ffi.fill(e1, (VW + 2) * 12)
+        local cur, nxt = e0, e1
+        for y = 0, h - 1 do
+            local row = buf + y * w * 4
+            for x = 0, w - 1 do
+                for k = 0, 2 do
+                    local v = row[x * 4 + k] + math.floor(cur[(x + 1) * 3 + k] / 16)
+                    local o = v >= 128 and 255 or 0
+                    row[x * 4 + k] = o
+                    local e = v - o
+                    cur[(x + 2) * 3 + k] = cur[(x + 2) * 3 + k] + 7 * e
+                    nxt[x * 3 + k] = nxt[x * 3 + k] + 3 * e
+                    nxt[(x + 1) * 3 + k] = nxt[(x + 1) * 3 + k] + 5 * e
+                    nxt[(x + 2) * 3 + k] = nxt[(x + 2) * 3 + k] + e
+                end
+            end
+            cur, nxt = nxt, cur
+            ffi.fill(nxt, (VW + 2) * 12)
+        end
+    end
+    local DUR = { A2 = 0.13, DU = 0.27, settle = 0.47 }
+    local function setup(key, cfg)
+        E.flow_bbox, E.a2_prep = 0, cfg.prep or false
+        E.flow_merge = cfg.merge
+        E.flow_rect_cost = cfg.cost or E.FLOW_RECT_COST
+        E.flow_settle_early = cfg.early or 0
+        return E.new(), E.BY_KEY[key], E.BY_KEY[key].grey and gcaps or caps
+    end
+    local function model(key, cfg)
+        local eng, mode, src = setup(key, cfg)
+        local nch = mode.cfa and 3 or 1
+        local stt = ffi.new("uint8_t[?]", VW * VH * nch); ffi.fill(stt, VW * VH * nch, 2)
+        -- ghosting proxy: fast-waveform flips of each pixel since its last settle redraw
+        local gh = ffi.new("uint16_t[?]", VW * VH)
+        local r = { frames = 0, upd = 0, fast = 0, hq = 0, max = 0, capped = 0, deferred = 0, hqdef = 0, area = 0,
+            bridged = 0, flips = 0, settle = 0, inflight = 0, fullf = 0, sbr = 0, onebit = 0, hqback = 0, ghost = 0 }
+        local per, clock = 0, 10
+        local live = {} -- end times of updates in flight
+        local function track(kind)
+            local t = fake or clock
+            local k = 0
+            for j = #live, 1, -1 do if live[j] <= t then table.remove(live, j) end end
+            live[#live + 1] = t + DUR[kind]
+            k = #live
+            if k > r.inflight then r.inflight = k end
+        end
+        local function hook(kind)
+            return function(_, x, y, w, h)
+                per = per + 1
+                local x0, y0 = x - VX, y - VY
+                w, h = math.min(w, VW - x0), math.min(h, VH - y0)
+                if x0 < 0 or y0 < 0 or w <= 0 or h <= 0 then return end
+                if kind == "full" then kind = "settle"; r.fullf = r.fullf + 1 end
+                track(kind)
+                if kind == "settle" then
+                    for j = 0, h - 1 do ffi.fill(stt + ((y0 + j) * VW + x0) * nch, w * nch, 2); ffi.fill(gh + (y0 + j) * VW + x0, w * 2) end
+                    r.settle = r.settle + w * h
+                    return
+                end
+                for j = 0, h - 1 do ffi.copy(tmp + j * w * 4, fb.data + (y + j) * fb.stride + x * 4, w * 4) end
+                if mode.cfa then fsDither(tmp, w, h)
+                else E.ditherRect(tmp, w * 4, 0, 0, w, h, "bayer", "threshold", 1, true, 16, 0, x, y) end
+                local fl = 0
+                for j = 0, h - 1 do
+                    local srow = stt + ((y0 + j) * VW + x0) * nch
+                    local trow = tmp + j * w * 4
+                    local grow = gh + (y0 + j) * VW + x0
+                    for i = 0, w - 1 do
+                        local f0 = fl
+                        for k = 0, nch - 1 do
+                            local nb = trow[i * 4 + k] == 255 and 1 or 0
+                            if srow[i * nch + k] ~= nb then srow[i * nch + k] = nb; fl = fl + 1 end
+                        end
+                        if fl > f0 and grow[i] < 65535 then grow[i] = grow[i] + 1 end
+                    end
+                end
+                r.flips = r.flips + fl / nch
+            end
+        end
+        Screen.refreshA2, Screen.refreshFast = hook("A2"), hook("DU")
+        Screen.refreshPartial, Screen.refreshFull = hook("settle"), hook("full")
+        local pool, last, prev = E.newDecoder(), nil, nil
+        for i = 1, nf do
+            clock = clock + 4 / 30; fake = clock
+            local img = E.upscale(src[i], VW, VH, pool, last); last = img
+            per = 0
+            eng:present(img, prev, VX, VY, VX, VY, VW, VH, mode, { hq = i == 1 })
+            fake = nil
+            prev = img
+            if i > 1 then
+                local s = eng.flow_stats or {}
+                r.frames = r.frames + 1
+                r.upd = r.upd + per
+                if per > r.max then r.max = per end
+                if per >= (mode.maxrects or 16) then r.capped = r.capped + 1 end
+                r.fast, r.hq = r.fast + (s.fast or 0), r.hq + (s.hq or 0)
+                r.deferred, r.hqdef = r.deferred + (s.deferred or 0), r.hqdef + (s.hq_deferred or 0)
+                -- settle redraws due but not sent this frame (legacy skips the pass at the cap without counting)
+                r.hqback = r.hqback + (s.hqwant or 0) - (s.hq_sent or 0)
+                r.bridged = r.bridged + (s.bridged or 0)
+                r.sbr = r.sbr + (s.settled_bridged or 0)
+                r.area = r.area + (eng.changed or 0)
+                -- share of the picture showing a 1-bit (fast) picture, not a settled one (sampled)
+                local on, tot = 0, 0
+                for y = 1, VH - 1, 4 do
+                    local row = stt + y * VW * nch
+                    for x = 1, VW - 1, 4 do tot = tot + 1; if row[x * nch] ~= 2 then on = on + 1 end end
+                end
+                local gs = 0
+                for y = 1, VH - 1, 4 do for x = 1, VW - 1, 4 do gs = gs + gh[y * VW + x] end end
+                r.ghost = r.ghost + gs / tot
+                r.onebit = r.onebit + on / tot
+            end
+        end
+        return r
+    end
+    local function timing(key, cfg)
+        local eng, mode, src = setup(key, cfg)
+        for _, k in ipairs({ "refreshA2", "refreshFast", "refreshFull", "refreshPartial" }) do Screen[k] = function() end end
+        local pool, last, prev = E.newDecoder(), nil, nil
+        local imgs = {}
+        -- upscale outside the timed part (two pooled buffers: keep our own copies)
+        for i = 1, nf do
+            local img = E.upscale(src[i], VW, VH, pool, last); last = img
+            local c = BB.new(VW, VH, BB.TYPE_BBRGB32); ffi.copy(c.data, img.data, VW * VH * 4); imgs[i] = c
+        end
+        local tot, clock = 0, 10
+        for i = 1, nf do
+            clock = clock + 4 / 30; fake = clock
+            local t0 = realclock()
+            eng:present(imgs[i], prev, VX, VY, VX, VY, VW, VH, mode, { hq = i == 1 })
+            if i > 1 then tot = tot + realclock() - t0 end
+            fake = nil
+            prev = imgs[i]
+        end
+        return tot / math.max(1, nf - 1) * 1000
+    end
+    local name = path:match("([^/]+)$")
+    print(string.format("clip %s: %d frames %dx%d -> %dx%d, 7.5 fps", name, nf, cw, ch, VW, VH))
+    local cfgs = {
+        { label = "legacy", merge = "legacy" },
+        { label = "cost 0", merge = "cost", cost = 0 },
+        { label = "cost 2", merge = "cost", cost = 2 },
+        { label = "cost 3", merge = "cost", cost = 3 },
+        { label = "cost 4", merge = "cost", cost = 4 },
+        { label = "cost 6", merge = "cost", cost = 6 },
+        { label = "cost 8", merge = "cost", cost = 8 },
+    }
+    if os.getenv("FLOW_OPT") then
+        cfgs[#cfgs + 1] = { label = "4+early.5", merge = "cost", cost = 4, early = 0.5 }
+    end
+    if os.getenv("FLOW_PREP") then
+        cfgs[#cfgs + 1] = { label = "legacy+prep", merge = "legacy", prep = true }
+        cfgs[#cfgs + 1] = { label = "cost 4+prep", merge = "cost", cost = 4, prep = true }
+    end
+    local px = VW * VH
+    print("  mode       merge        upd/f  max  fast  settle  @cap  defer/f hq-wait/f  area%  bridged/f (settled)  flips%   settle%  flips+settle%  1-bit%  ghost  inflight  Lua ms/f")
+    for key in (only or "flow,flowcolor,flowgrey"):gmatch("[^,]+") do
+        for _, cfg in ipairs(cfgs) do
+            local r = model(key, cfg)
+            local ts = {}
+            for k = 1, 3 do ts[k] = timing(key, cfg) end
+            local n = math.max(1, r.frames)
+            print(string.format("  %-10s %-11s %6.2f %4d %5.2f %6.2f %5d %7.2f %9.2f %6.1f %10.2f (%5.2f) %7.2f %8.2f %12.2f %7.1f %6.2f %8d %9.3f",
+                key, cfg.label, r.upd / n, r.max, r.fast / n, r.hq / n, r.capped, r.deferred / n, r.hqback / n, r.area / n * 100,
+                r.bridged / n, r.sbr / n, r.flips / n / px * 100, r.settle / n / px * 100, (r.flips + r.settle) / n / px * 100, r.onebit / n * 100, r.ghost / n,
+                r.inflight, median(ts)))
+        end
+    end
+    E.flow_merge, E.flow_rect_cost, E.a2_prep, E.flow_settle_early = "cost", E.FLOW_RECT_COST, false, 0
+    os.exit(0)
+end
+
 local seed = 7
 local function rnd(k) seed = (seed * 1103515245 + 12345) % 2147483648; return math.floor(seed / 65536) % k end
 local function frame(w, h, t, salt)
@@ -270,7 +484,6 @@ end
 
 local REPS = tonumber(os.getenv("REPS") or 5)
 local diffs = 0
-local function median(t) table.sort(t); return t[math.ceil(#t / 2)] end
 -- mk(E) -> fn(i) [, prep(i), out() -> bytes]
 local function stage(name, n, mk)
     local list = OLD and { NEW, OLD } or { NEW }
