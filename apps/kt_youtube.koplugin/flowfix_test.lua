@@ -334,7 +334,7 @@ do
     local seed = 12345
     local function rnd(m) seed = lcg(seed); return math.floor(seed / 65536) % m end
     local okc, okf, oko, oks, okcap = true, true, true, true, true
-    local worst = 1
+    local worst, rsum, rn = 1, 0, 0
     for t = 1, 400 do
         local small = t <= 150
         local g = { nc = small and 4 or (4 + rnd(30)), nr = small and 3 or (2 + rnd(20)) }
@@ -387,6 +387,7 @@ do
             local opt = optimum(g, want, br, cost)
             local ratio = objective(rects, cost) / opt
             if ratio > worst then worst = ratio end
+            rsum, rn = rsum + ratio, rn + 1
         end
     end
     check(okc, "mergeCost: every wanted block covered exactly once")
@@ -394,6 +395,7 @@ do
     check(oko, "mergeCost: rectangles never overlap")
     check(oks, "mergeCost: never costs more than the plain runs")
     check(okcap, "mergeCost: over the cap only when no legal merge is left")
+    if os.getenv("FLOWFIX_V") then print(string.format("optimum ratio: worst %.3f, mean %.3f over %d grids", worst, rsum / rn, rn)) end
     check(worst <= 1.35, string.format("mergeCost: within %.2fx of the optimum on 150 small grids", worst))
     -- examples
     local g = { nc = 5, nr = 3 }
