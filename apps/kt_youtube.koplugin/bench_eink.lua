@@ -42,7 +42,15 @@ package.loaded["logger"] = { warn = function() end, info = function() end, dbg =
 -- the pre-optimisation file needs this type even without libturbojpeg
 if not pcall(ffi.typeof, "kt_tjscalingfactor") then ffi.cdef("typedef struct { int num; int denom; } kt_tjscalingfactor;") end
 
-local NEW = dofile("apps/kt_youtube.koplugin/ktyt_eink.lua")
+-- ktyt_eink.lua next to this file (run from the repo root, the plugin folder or anywhere by path)
+local function here()
+    local d = (arg and arg[0] or ""):match("^(.*/)")
+    if d then return d end
+    local f = io.open("ktyt_eink.lua")
+    if f then f:close(); return "" end
+    return "apps/kt_youtube.koplugin/"
+end
+local NEW = dofile(here() .. "ktyt_eink.lua")
 local OLD = arg[1] and dofile(arg[1])
 
 local seed = 7

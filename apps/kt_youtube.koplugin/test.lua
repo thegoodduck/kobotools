@@ -53,7 +53,15 @@ package.loaded["ffi/blitbuffer"] = BB
 package.loaded["device"] = { screen = Screen }
 package.loaded["logger"] = { warn = function() end, info = function() end, dbg = function() end }
 package.loaded["ffi/util"] = { getTimestamp = function() return clock end }
-local E = dofile("apps/kt_youtube.koplugin/ktyt_eink.lua")
+-- ktyt_eink.lua next to this file (run from the repo root, the plugin folder or anywhere by path)
+local function here()
+    local d = (arg and arg[0] or ""):match("^(.*/)")
+    if d then return d end
+    local f = io.open("ktyt_eink.lua")
+    if f then f:close(); return "" end
+    return "apps/kt_youtube.koplugin/"
+end
+local E = dofile(here() .. "ktyt_eink.lua")
 for k, v in pairs(saved) do package.loaded[k] = v end
 local T = E._t
 
