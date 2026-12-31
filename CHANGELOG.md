@@ -512,3 +512,56 @@ Nothing in this round was tested on a real Kobo.
 - **Docs**: a new user guide, docs/guide.md (launcher, Updates, System Monitor, the 8 new games, what is
   tested), linked from the README.
 Nothing in this round was tested on a real Kobo.
+
+## Round 36 — video engines faster (Dec 30–31)
+Goal from Viktor: make both YouTube video engines (Native = ktvdec, Chromium = screencast) as fast
+as possible. Five helpers. Measured on the PC (x86) and with the ARM build under qemu, which only
+gives rough relative numbers (qemu emulates NEON slowly). Nothing here was run on a Kobo yet.
+- **Native engine, decoding** (`native/ktvdec/ktvdec.c`): H.264 frames that are never shown and not
+  needed by others are skipped (shown frames stay byte-identical); a slow decoder still shows a
+  picture every 0.5 s; jumps to the next keyframe when far behind; faster seeks; options `--tt`,
+  `--fast 1|2` (opt-in, lower quality), `--noskip`, `--copt`, `--dump`. qemu CPU for 480p H.264,
+  1 thread: 2.17 → 1.48 s.
+- **Native engine, colour conversion** (new `ktv_conv.c`): own NEON scale + rotate + YUV→BGRX/RGBX/grey
+  in one pass (C fallback gives the same bytes). Instructions per 1072x604 frame: colour 28.9M → 5.0M,
+  grey 14.6M → 2.0M, rotated 64.4M → 9.9M. Under qemu it is still slower in wall time because qemu
+  emulates NEON slowly, so the real Kobo speed needs `native/ktvdec/device-conv-bench.sh`. `--conv sws`
+  brings back FFmpeg's swscale.
+- **Native player** (`ktvideo.lua`): waits until the next picture is due instead of checking every
+  millisecond (wake-ups per second while paused 990 → 50). New `apps/kt_video.koplugin/test.lua`.
+- **Chromium engine** (`ktyt_eink.lua`, `ktyt_player.lua`): sharpening 1.5–3x faster, colour effects
+  ~1.5x, Flow present 2–7x, tile diff 1.7–2.5x (same pictures); new Settings > "Frame requests
+  (Chromium)" (classic / auto / 1 ahead / 2 ahead, default auto) asks Chromium for the next frame
+  before the last one is drawn: 8.3 → 15.8 fps in Flow mode against a fake Chromium, A2 6.2 → 7.7.
+- **Tests**: `apps/kt_youtube.koplugin/test.lua` 118 checks, `sctest/flow_test.lua` 856,
+  `apps/kt_video.koplugin/test.lua` 45, `native/ktvdec/test-conv.sh` 107; all apps under ktmock 805
+  passed, 0 failed. Device check: Settings > Frame requests classic vs auto vs 2 ahead, compare the
+  Playback report's fps; run the two device bench scripts.
+
+## Round 37 — getting the video to the Kobo faster (Dec 31)
+Viktor asked what other people do on e-ink and for alternatives to downloading YouTube with yt-dlp
+before playing. Four helpers, research notes with sources plus working code (off by default).
+- **Research** (`research_notes/Kobo eink video quality and fps/other_projects.md`): PineNote,
+  reMarkable, epdiy, Boox, Kindle/reMarkable mirroring tools, dithering studies. Ten ranked ideas;
+  top ones: blue-noise dither with hwtcon's plain quantise mode for the colour fast modes, turn off
+  the kernel's colour-filter pass in grey modes, DU before A2 on settled colour blocks, a per-update
+  latency log. A PC simulation shows Floyd–Steinberg changes 2.5–18x more pixels per frame than
+  ordered dither.
+- **Stream addresses** (new `ktyt_streams.lua`, note `research_notes/YouTube stream sources/`): asking
+  YouTube directly from Lua is refused by its bot check (measured Dec 18), so the fast paths are an
+  address cache (addresses last about 6 h), yt-dlp on the PC, and download-ahead. The module reads
+  YouTube's or yt-dlp's answer, picks the stream like the page does (same pick on 400 random lists)
+  and keeps a cache. Not wired into the player yet. 178 checks.
+- **PC transcoding + download-ahead**: cc-bridge `/api/yt/start|status|s/<sid>/v.mp4|a.m4a` uses the
+  PC's own yt-dlp and ffmpeg to make the video exactly the player's size, H.264 Baseline, 10 fps, and
+  serves it while it is being written. Under qemu ktvdec then needs 2.3x less CPU (1072x604 colour),
+  2.4x (grey), 5.7x (536x302). New `ktyt_cache.lua` downloads the stream to
+  `.kobotools/youtube/cache` in 4 MB pieces, up to 180 s ahead, resumes, keeps under 2 GB, and serves
+  ktvdec from 127.0.0.1. A short hook in `S:natStart`; both off until switched on (keys
+  `yt_pc_transcode`, `yt_cache = "ahead"`). Tests: `ktyt_cache_test.lua` 81, `tools/cc-bridge-yt-test.py`
+  45, with a fake yt-dlp and local servers. PC setup: install yt-dlp and ffmpeg (see cc-bridge.py).
+- **Panel-ready video** (prototype `tools/ktv-prerender.py`, `native/ktvdec/ktv_raw.c`): the PC dithers
+  and diffs the frames ahead of time and the Kobo only unpacks them: 0.84M instructions per
+  black-and-white frame vs 19.2M for ktvdec. Files are bigger (4–14 MB/min B&W), and the panel, not
+  the CPU, limits fps, so the verdict is an optional B&W/offline mode, not the default. 49 checks.
+- `tools/test-all.sh` now also runs `apps/*/*_test.lua` and `apps/*/sctest/*_test.lua`.
