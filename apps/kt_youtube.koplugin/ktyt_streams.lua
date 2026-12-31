@@ -22,6 +22,7 @@
 --   S.urlInfo(u)               -> { expire, ip, clen, dur, c, n } read from a googlevideo address
 --   S.ranges(u, size, chunk)   -> list of "&range=a-b" addresses (yt-dlp fetches YouTube in 10 MiB pieces)
 --   S.bytes(fmt, dur)          -> size in bytes (contentLength, else bitrate x duration)
+--   S.cache(max)               -> :put(N, opts) / :get(id, opts, now) / :drop(id): reuse fresh addresses
 local S = {}
 
 -- Same clients as P.CLIENTS in ktyt_player.lua (test.lua checks the versions match). The player's own
@@ -399,6 +400,45 @@ function S.resolve(answer, opts)
     else r = S.parse(j, opts.client) end
     local N, why = S.native(r, opts)
     return N, why, r
+end
+
+---------------------------------------------------------------------------------------------------
+-- address cache: Chromium's (or a helper's) addresses stay valid ~6 h on the same home IP, so playing
+-- the same video again (resume, restart, "Try again") needs no Chromium while they are fresh.
+--   local C = S.cache(8); C:put(N); local N2 = C:get(id, { q = "small", sound = true })
+-- An entry is reused only for the same quality, codec and sound choice, and not within 2 min of expiry.
+---------------------------------------------------------------------------------------------------
+local Cache = {}
+Cache.__index = Cache
+function S.cache(max) return setmetatable({ max = max or 8, list = {} }, Cache) end
+local function ckey(o) return (o.q or "small") .. "|" .. (o.codec or "auto") .. "|" .. (o.sound and "s" or "-") end
+function Cache:put(N, opts)
+    if not N or not N.id or not N.u then return end
+    local e = N.expire_at or S.urlInfo(N.u).expire
+    if not e then return end
+    local k = ckey(opts or {})
+    for i = #self.list, 1, -1 do
+        if self.list[i].N.id == N.id and self.list[i].k == k then table.remove(self.list, i) end
+    end
+    table.insert(self.list, 1, { N = N, k = k, e = e })
+    while #self.list > self.max do table.remove(self.list) end
+end
+function Cache:get(id, opts, now)
+    now = now or os.time()
+    local k = ckey(opts or {})
+    for i, c in ipairs(self.list) do
+        if c.N.id == id and c.k == k then
+            if c.e - 120 <= now then table.remove(self.list, i); return nil end
+            local N = {}
+            for x, v in pairs(c.N) do N[x] = v end
+            N.at = opts and opts.at or 0
+            return N
+        end
+    end
+    return nil
+end
+function Cache:drop(id)
+    for i = #self.list, 1, -1 do if self.list[i].N.id == id then table.remove(self.list, i) end end
 end
 
 ---------------------------------------------------------------------------------------------------

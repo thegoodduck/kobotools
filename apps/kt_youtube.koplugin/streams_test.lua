@@ -432,6 +432,32 @@ do
 end
 
 ---------------------------------------------------------------------------------------------------
+-- 6b. address cache
+---------------------------------------------------------------------------------------------------
+do
+    local r = S.parse(IOS, "ios_producer")
+    local o = { q = "small", sound = true }
+    local N = S.native(r, { id = "kTfIxtUre01", q = "small", sound = true, at = 30, now = NOW })
+    local C = S.cache(2)
+    C:put(N, o)
+    local G = C:get("kTfIxtUre01", { q = "small", sound = true, at = 99 }, NOW + 3600)
+    eq(G and G.itag, 133, "cache hit within the expiry"); eq(G and G.at, 99, "cache hit takes the new start")
+    eq(N.at, 30, "cached entry not changed by a hit")
+    eq(C:get("kTfIxtUre01", { q = "medium", sound = true }, NOW), nil, "other quality: miss")
+    eq(C:get("kTfIxtUre01", { q = "small", sound = false }, NOW), nil, "other sound choice: miss")
+    eq(C:get("kTfIxtUre01", o, EXP - 60), nil, "within 2 min of expiry: miss")
+    eq(#C.list, 0, "expired entry dropped")
+    C:put(N, o)
+    C:put({ id = "b", u = "https://x/videoplayback?expire=" .. EXP }, o)
+    C:put({ id = "c", u = "https://x/videoplayback?expire=" .. EXP }, o)
+    eq(#C.list, 2, "cache keeps at most max entries")
+    eq(C:get("kTfIxtUre01", o, NOW), nil, "oldest entry evicted")
+    check(C:get("c", o, NOW) ~= nil, "newest entry kept")
+    C:drop("c"); eq(C:get("c", o, NOW), nil, "drop")
+    C:put({ id = "d", u = "https://x/no-expiry" }, o); eq(C:get("d", o, NOW), nil, "address without expiry not cached")
+end
+
+---------------------------------------------------------------------------------------------------
 -- 7. same choice as the page's kt.pick (JavaScript), if node is installed
 ---------------------------------------------------------------------------------------------------
 do
