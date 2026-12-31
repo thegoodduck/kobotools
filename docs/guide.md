@@ -1,9 +1,8 @@
 # kobotools user guide (Kobo Clara Colour)
 
 This guide is for someone who has just installed kobotools. It covers the launcher, keeping the apps
-up to date, System Monitor, the newest games and faster YouTube video. Every setting and file of the
-launcher is listed in [launcher.md](launcher.md), and what changed recently is in
-[CHANGELOG.md](../CHANGELOG.md).
+up to date, System Monitor and the newest games. Every setting and file of the launcher is listed in
+[launcher.md](launcher.md), and what changed recently is in [CHANGELOG.md](../CHANGELOG.md).
 
 ## Getting started
 
@@ -171,93 +170,6 @@ game when you leave and has its rules in the app (Rules or How to play).
   colour, all different, or an exact sum). Each round, one die picks the colour and another the row
   or column. Only 18 rounds for 25 squares, so choose which panels to finish. Bronze, silver and gold
   ribbons, a daily window, Hint and Undo.
-
-## YouTube: faster video
-
-All of these are in the YouTube app under **Playback & e-ink settings**. Everything new is off by
-default, so the app plays exactly as before until you turn something on. **None of it has been tried
-on a real Kobo yet** (see the limits below).
-
-### Which engine
-
-- **Engine: Chromium (normal)** is the default. Chromium finds the video, plays it and the app copies
-  its picture to the screen.
-- **Engine: Native (experimental, faster)**: Chromium (or your PC) only finds the video; the Kobo's
-  own player (ktvdec, from the kt_video app) decodes and draws it. Less work per frame. If a video
-  won't play this way, Chromium takes over at the same place. Needs kt_video: run Updates if the
-  setting says it is missing.
-
-Pick Native if you want speed; go back to Chromium if a video misbehaves.
-
-### The new settings, one line each
-
-| Setting | Default | What it does | Turn it on when |
-|---|---|---|---|
-| Download ahead (Native) | off | Saves the video to the Kobo up to 3 minutes ahead of the picture. A video saved to the end plays again with no network. | Wi-Fi stalls or seeks are slow. |
-| Download-ahead storage | 2 GB | Most space saved videos may take (500 MB, 1 GB, 2 GB or 4 GB); the least recently played go first. | Your Kobo is short of space (pick less). |
-| PC transcode (Native) | off | Your PC fetches the video and makes it exactly the screen's size, so the Kobo decodes less and Chromium isn't needed. | Your PC is on and runs the bridge (steps below). |
-| Dither on the Kobo's CPU (Native, B&W modes) | off | In Black & white and Greyscale (and their stream modes) ktvdec dithers the picture itself and the panel shows it as it is. Not used by Flow greyscale or the colour modes. | You use those modes and want to try a steadier pattern. |
-| Frame requests (Chromium) | automatic | How many frames Chromium makes ahead: automatic (2 when Chromium is the slow part, else 1), 1 ahead, 2 ahead, classic (the old timing). | Only to compare; automatic is meant to be best. |
-| Latency log | off | Times every screen update and adds them to the Playback report. "on + exact timings" pauses one frame in 25. | You want to measure a setting. |
-| Colour dither (fast modes) | hardware | Blue noise or Bayer grid instead of the panel's own dither, for the fast colour updates (Smart colour, Flow colour, Fast colour, Turbo colour, Fast colour stream). Flips fewer pixels per frame. | You see a lot of ghosting in those modes. |
-| DU before A2 | off | Black & white motion starts from a clean black & white picture after a colour redraw. | Black & white motion over a colour picture smears (Flow, Hybrid turbo). |
-| One rectangle for full-screen motion | off | Flow modes: one screen update instead of many when nearly everything moved. | Full-screen motion looks choppy in Flow. |
-| Flow rectangles | cost model | Flow modes: how changed blocks become screen updates. Cost model makes the fewest updates for the area; legacy is the older merge. | Only if cost model looks worse than before. |
-
-If both PC transcode and Download ahead are on, the PC is tried first.
-
-### Setting up PC transcode
-
-The PC and the Kobo must be on the same Wi-Fi.
-
-1. On the PC, install ffmpeg and yt-dlp (yt-dlp through pipx, so it is easy to update):
-
-   ```
-   sudo apt install ffmpeg pipx
-   pipx ensurepath
-   pipx install yt-dlp
-   ```
-
-   Open a new terminal, then check that both answer: `yt-dlp --version` and `ffmpeg -version`.
-   YouTube changes often, so update yt-dlp now and then: `pipx upgrade yt-dlp`.
-2. Run the bridge as in [From your PC (cc-bridge)](#from-your-pc-cc-bridge): in the kobotools folder,
-   `python3 tools/cc-bridge.py`, and tell the Kobo where the PC is once (`--kobo <Kobo mount>`, or the
-   address and token in the Claude Code app's Settings). Start it from the terminal where
-   `yt-dlp --version` works, so the bridge finds it.
-3. On the Kobo, open YouTube > **Playback & e-ink settings**: set **Engine** to **Native** and turn
-   **PC transcode (Native)** on. Leave **Streams** on "direct" (the default).
-4. Play a video. The screen says "Loading video from the PC…".
-
-If the PC is off or doesn't answer within 2 seconds, Chromium plays the video as usual, and the app
-doesn't ask the PC again for a minute. If the PC can't play one video, that video goes to Chromium.
-Without the Chromium bundle installed, the PC (or saved stream addresses) is the only way to play, and
-the app says so when neither works. The PC keeps finished videos in `~/.cache/kobotools/yt` (about
-4 GB, oldest removed first) and stops its work as soon as you seek or close the video.
-
-### Comparing settings on the Kobo
-
-- **Playback report** (in the same settings): the last 12 videos with fps, decode and show times
-  per frame, which experiments were on, and stream breaks. Play the same video for about a minute
-  with a setting off, then on, and compare the fps.
-- **Latency log**: with it on, the report also shows how long each kind of screen update took. The
-  full log of the last video is written to `.kobotools/youtube/latency.csv` on the Kobo drive
-  (replaced after each video).
-- **Speed test**: [speedtest.md](speedtest.md) runs the Native player alone on the Kobo with 17
-  settings (threads, VP9 or H.264, colour or grey, PC transcode size and so on) and prints a table.
-  Use it to check how much PC transcode really helps on your Kobo.
-
-### Known limits
-
-- Not tested on a Kobo yet. All the numbers so far come from a PC and from the Kobo's program run
-  in an emulator, which only gives rough comparisons.
-- YouTube refuses video lookups made straight from the Kobo (its bot check), so the Kobo still
-  needs Chromium or the PC's yt-dlp to find a video. Saved stream addresses let a video replayed
-  within about 6 hours (same quality, codec and sound) start without either (Native engine).
-- Captions on the PC path are English only: the video's English subtitles, else YouTube's automatic
-  English captions or translation, else whatever track the video has.
-- PC transcode needs the PC on and the bridge running; yt-dlp stops working until it is updated
-  when YouTube changes.
-- Download ahead uses the Kobo's storage, up to the size you picked.
 
 ## What's tested
 

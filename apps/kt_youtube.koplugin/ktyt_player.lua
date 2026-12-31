@@ -452,16 +452,6 @@ kt.capsOnly = function(D){
   };
   (c.vd ? kt.visitor().then(go) : go(''))['catch'](function(e){ kt.note('captions: ' + e); });
 };
-// a fast start plays this video without the page (Lua's "Fast start"): only its captions, as kt.cues
-kt.capD = function(id){
-  if (kt.D && kt.D.id == id && kt.D.capOnly) return 'busy';
-  kt.dropI(); kt.stopD();
-  kt.mode = 'd'; kt.err = 0; kt.st = -1; kt.N = null; kt.cues = null;
-  kt.D = {id:id, at:0, ci:0, tries:0, seq:++kt.seq, nat:1, capOnly:1};
-  kt.note('captions only ' + id);
-  kt.capsOnly(kt.D);
-  return 'caps';
-};
 kt.capUrl = function(D){
   var c = D.caps || [], en = function(x){ return /^en/.test(x.l); }, pick = null, tl = '';
   pick = c.filter(function(x){ return en(x) && !x.asr; })[0] || c.filter(en)[0];
@@ -839,7 +829,6 @@ function P.new(opts)
     local s = setmetatable({
         cdp = nil, state = "off", stage = "", opts = opts or {}, contexts = {}, embed_frame = nil,
         status = {}, frame = nil, screencasting = false, listeners = {},
-        nofast = {}, nobridge = {}, -- videos that go the normal way this session (see "Fast start")
     }, S)
     return s
 end
@@ -931,9 +920,7 @@ function S:start()
         end
     end
     h["Page.screencastFrame"] = function(p)
-        -- sc_rx counts every frame of this screencast, also those replaced before the player saw them
-        self.sc_rx = (self.sc_rx or 0) + 1
-        self.frame = { data = p.data, sid = p.sessionId, t = os.time(), meta = p.metadata, rt = ffiutil.getTimestamp(), gen = self.sc_gen }
+        self.frame = { data = p.data, sid = p.sessionId, t = os.time(), meta = p.metadata, rt = ffiutil.getTimestamp() }
         self:emit("frame")
     end
     h["Inspector.targetCrashed"] = function() self:died("the page crashed") end
@@ -1011,9 +998,7 @@ end
 
 function S:died(why)
     if self.state == "dead" then return end
-    -- a fast start doesn't need Chromium: it plays on (Chromium was only fetching captions)
-    local fast = self.fast and not self.fast.starting
-    if not fast then self:natStop(); self.nat_n = nil end
+    self:natStop(); self.nat_n = nil
     self.prev_state = self.state
     self.state = "dead"
     -- the pipe usually closes a moment before the process is gone: wait up to 0.4 s for its status
@@ -1033,7 +1018,7 @@ function S:died(why)
     logger.warn("kt_youtube: chromium died:", why, "MemAvailable", P.memAvailableMB())
     self:writeCrashReport(why)
     self:emit("status")
-    if not fast then self:emit("died", why) end
+    self:emit("died", why)
 end
 
 function S:attach(tid)
@@ -1167,11 +1152,7 @@ function S:applyGeometry(geo, force)
     local same = self.geo and not force and self.geo.vw == geo.vw and self.geo.vh == geo.vh and self.geo.rot == geo.rot
         and self.geo.filter == geo.filter and self.geo.calsig == geo.calsig and self.geo.cap == geo.cap
     self.geo = geo
-    if not self.session then
-        -- (no Chromium page: a fast start playing from the PC or saved addresses still follows the new size)
-        if self.nat and self.nat_size ~= self:natSizeKey() then self:natRestart() end
-        return
-    end
+    if not self.session then return end
     local vw, vh = capSize(geo)
     if not same then
         self.cdp:send("Emulation.setDeviceMetricsOverride", { width = vw, height = vh, deviceScaleFactor = 1,
@@ -1189,7 +1170,7 @@ function S:applyGeometry(geo, force)
     self.lay = lay
     self.layout_json = rapidjson.encode(lay)
     if self.screencasting then self:startScreencast(self.sc_quality, true) end
-    if self.nat and self.nat_size ~= self:natSizeKey() then self:natRestart() end
+    if self.nat and self.nat_size ~= vw .. "x" .. vh .. ":" .. (geo.rot or 0) then self:natRestart() end
 end
 
 -- colour gains only (auto colour balance): no re-layout, no screencast restart
@@ -1212,8 +1193,6 @@ function S:startScreencast(quality, restart)
     if self.held then self:ackFrame(self.held); self.held = nil end
     self.sc_quality = quality or 70
     self.frame = nil
-    -- a new screencast: Chromium starts counting its frames in flight from 0 again
-    self.sc_gen, self.sc_rx, self.sc_acks, self.sc_t = (self.sc_gen or 0) + 1, 0, 0, ffiutil.getTimestamp()
     self.cdp:send("Page.startScreencast", { format = "jpeg", quality = self.sc_quality,
         maxWidth = (capSize(self.geo)), maxHeight = select(2, capSize(self.geo)), everyNthFrame = 1 }, nil, self.session)
     self.screencasting = true
@@ -1226,170 +1205,8 @@ function S:stopScreencast()
     self.held = nil
 end
 function S:ackFrame(f)
-    if f and self.session and self.cdp then
-        self.cdp:send("Page.screencastFrameAck", { sessionId = f.sid }, nil, self.session)
-        if f.gen == self.sc_gen then self.sc_acks = (self.sc_acks or 0) + 1 end
-    end
+    if f and self.session and self.cdp then self.cdp:send("Page.screencastFrameAck", { sessionId = f.sid }, nil, self.session) end
 end
-
----------------------------------------------------------------------------------------------------
--- Screencast flow control (used by PlayerView:frameTick; pure, so sctest/ can drive it without
--- Chromium). Chromium 150 keeps up to 3 frames of a screencast un-acked ("in flight") and captures a
--- new one only while fewer are; an ack (of any frame of the screencast) frees one slot. The player
--- holds an un-acked frame (S.held) and acks it about one capture latency before the panel can show
--- the frame that ack asks for, so Chromium captures and encodes while the panel is still busy.
--- Frames that are never acked keep their slot for good; the slots left over are how many frames
--- Chromium may work on ahead of us (the depth).
---   "classic": the behaviour measured on the Kobo up to round 35. One ack per shown frame, sent only
---     once the held frame has been shown, checked once per poll tick. The depth is left to chance:
---     frames that happen to be replaced before they were acked are parked for good. In a PC model of
---     Chromium that gave depth 1, 2 or 3 depending on the mode and on start-up timing.
---   "early" (1 ahead) / "early2" (2 ahead): the depth is fixed (the first 2 / 1 frames of each
---     screencast are parked on purpose). The ack goes out when the frame it asks for is due on the
---     panel one capture latency from now: when Chromium is the bottleneck that is as soon as a frame
---     arrives, so the next capture + encode runs during our decode / colour / upscale / submit. The
---     ack is also checked right after a frame is shown, and the poll loop wakes when an ack falls
---     due or a frame should arrive, instead of on its 20 ms grid.
---   "auto" (default): 2 ahead while Chromium is the bottleneck (its frames arrive after the panel is
---     free: a deeper pipeline keeps Chromium busy), 1 ahead otherwise (fresher frames).
----------------------------------------------------------------------------------------------------
-local Flow = {}
-Flow.__index = Flow
-P.ACK_MODES = { "auto", "early", "early2", "classic" }
-local SLOTS = 3 -- Chromium 150: frames in flight per screencast (hard-coded before maxFramesInFlight)
-function P.newFlow(mode)
-    local f = setmetatable({ n_rx = 0, n_ack = 0, req = {}, late = 0.5 }, Flow)
-    f:setMode(mode)
-    return f
-end
-function Flow:setMode(mode)
-    if mode ~= "classic" and mode ~= "early" and mode ~= "early2" then mode = "auto" end
-    if mode == self.mode then return end
-    self.mode = mode
-    self.depth = (mode == "early2" or mode == "auto") and 2 or (mode == "early" and 1 or nil)
-    if mode == "auto" then self.depth = (self.late or 0.5) > 0.5 and 2 or 1 end
-    self.gen = nil -- recount at the next frame
-end
--- how long before the panel needs a frame to ask for it: about one capture latency, from a smoothed
--- average and a slowly falling peak (Chromium's capture time spikes now and then: a keyframe, its GC)
-function Flow:lead()
-    return math.min(0.35, math.max((self.cap_lat or 0.1) * 1.25, (self.cap_hi or 0) * 1.1) + 0.03)
-end
--- frames of this screencast received and not acked, minus the parked ones
-function Flow:owed(S)
-    local rx = S.sc_rx or 0
-    return rx - math.min(rx, self.park or 0) - (S.sc_acks or 0)
-end
--- a screencast frame f (S.frame) was seen; returns true when it is new. ready_in (optional): seconds
--- until the panel can take a frame, to tell whether Chromium or the panel is the bottleneck
-function Flow:observe(S, f, ready_in, unshown)
-    if not f or f == self.seen then return false end
-    self.seen = f
-    self.n_rx = self.n_rx + 1
-    self.last_f = f
-    -- capture latency: from the ack that asked for this frame (oldest outstanding one) to its arrival
-    local t_ack
-    if self.depth then
-        t_ack = table.remove(self.req, 1)
-    else
-        t_ack = self.ack_t
-    end
-    if t_ack and f.rt then
-        local lat = f.rt - t_ack
-        if lat > 0 and lat < 2 then
-            self.cap_lat = self.cap_lat and (self.cap_lat * 0.8 + lat * 0.2) or lat
-            self.cap_hi = math.max(lat, (self.cap_hi or lat) * 0.97)
-        end
-    end
-    self.ack_t = nil
-    if self.depth and S.sc_rx then
-        if f.gen ~= self.gen then self.gen = f.gen; self.park = SLOTS - self.depth; self.req = {} end
-        if self.mode == "auto" and ready_in and t_ack then
-            -- did the panel have to wait for this frame? (only frames we asked for count)
-            local late = (ready_in <= 0 and not unshown) and 1 or 0
-            self.late = self.late * 0.85 + late * 0.15
-            local want = self.late > 0.6 and 2 or (self.late < 0.25 and 1 or self.depth)
-            if want ~= self.depth then
-                -- one more slot live: give a parked one back (acked below as owed); one fewer: park the next
-                self.park = math.max(0, math.min(SLOTS - 1, self.park + (self.depth - want)))
-                self.depth = want
-            end
-        end
-        S.held = self:owed(S) >= 1 and f or nil
-    else
-        S.held = f
-    end
-    return true
-end
--- Seconds until the held frame should be acked (<= 0: now), nil when there is nothing to ack yet.
--- ready_in: seconds until the panel can take a frame; iv: the mode's frame interval; unshown: a frame
--- (received or decoded) is waiting to be shown; shown: the engine's count of shown frames.
-function Flow:ackIn(S, now, ready_in, iv, unshown, shown)
-    local h = S.held
-    if not h then return nil end
-    -- never sit on a frame for long (a failed decode shows nothing, so no new shown frame would unlock it)
-    local stuck = h.rt and now - h.rt > 1
-    if stuck then self.acked_at = nil end
-    local lead = self:lead()
-    if not self.depth then
-        if self.acked_at == shown then return nil end -- one ack per shown frame
-        return ready_in - lead
-    end
-    if stuck then return 0 end
-    -- the frame this ack asks for comes after the waiting one and the ones already asked for: it can be
-    -- on the panel one interval after each of them at the earliest
-    local k = (unshown and 1 or 0) + #self.req
-    local d = ready_in + iv * k - lead
-    if unshown and #self.req == 0 then
-        -- and it must not arrive before the waiting one is on the panel (it would replace it unseen)
-        d = math.max(d, ready_in - 0.8 * (self.cap_lat or 0.1))
-    end
-    return d
-end
-function Flow:maybeAck(S, now, ready_in, iv, unshown, shown, playing)
-    local d = self:ackIn(S, now, ready_in, iv, unshown, shown)
-    if not d then
-        -- starved: the last frame was parked, nothing is owed, and no frame came for a long time although
-        -- the video plays. Chromium may still count frames of ours from before (if it ever kept its count
-        -- across startScreencast): give one slot back instead of waiting forever. (A still picture after
-        -- an ack is different: Chromium has a free slot and sends when the picture changes.)
-        local lf = self.last_f
-        local fresh = lf and lf.gen == S.sc_gen
-        if self.depth and playing and lf and not S.held and #self.req == 0 and (fresh and (self.park or 0) > 0
-            and now - (lf.rt or now) > 1.5 or not fresh and (S.sc_rx or 0) == 0 and now - (S.sc_t or now) > 1.5) then
-            -- (no frame at all since a new screencast started: the ack carries an older frame's number;
-            -- a Chromium that started counting from 0 ignores it)
-            if fresh then self.park = self.park - 1 else S.sc_t = now end
-            S:ackFrame(lf)
-            self.req[#self.req + 1] = now
-            self.n_ack = self.n_ack + 1
-        end
-        return false
-    end
-    if d > 0 then return false end
-    S:ackFrame(S.held)
-    self.acked_at = shown
-    self.ack_t = now
-    self.n_ack = self.n_ack + 1
-    if self.depth and S.sc_rx then
-        self.req[#self.req + 1] = now
-        if self:owed(S) < 1 then S.held = nil end
-    else
-        S.held = nil
-    end
-    return true
-end
--- early modes: seconds until the oldest frame asked for should arrive (poll more often from then on)
-function Flow:arrivalIn(now)
-    local t = self.depth and self.req[1]
-    if not t then return nil end
-    local lat = self.cap_lat or 0.1
-    -- nothing coming (paused video: Chromium has no new picture to capture): back to the normal tick
-    if now - t > 2 * lat + 0.1 then return nil end
-    return t + 0.7 * lat - now
-end
--- the number of frames Chromium may work on ahead of us (nil: left to chance, classic)
-function Flow:ahead() return self.depth end
 
 ---------------------------------------------------------------------------------------------------
 -- Native engine (Settings -> Engine -> Native). The page still asks YouTube for the stream addresses
@@ -1405,740 +1222,46 @@ function P.nativeEngine()
 end
 function P.nativeAvailable() return P.nativeEngine() ~= nil end
 
--- picture format of the native engine: "y8" for the grey modes, else 32-bit in the framebuffer's order.
--- pre (Settings > "Dither on the Kobo's CPU", see ktyt_eink E.preDitherFmt): { fmt = "y8d" | "y8d16",
--- curve = { A, D } } makes ktvdec dither the grey picture itself, at the video rectangle's full size
--- (no upscale here), with the mode's brightness / contrast v' = A v + D applied before the dither.
-P.PRE_FMT = { y8d = true, y8d16 = true, y1 = true }
-local function curveKey(c) return c and string.format("%.4f,%.4f", c[1], c[2]) or "" end
-function S:setNativeLook(grey, pre)
+-- picture format of the native engine: "y8" for the grey modes, else 32-bit in the framebuffer's order
+function S:setNativeLook(grey)
     local Screen = require("device").screen
     local fmt = grey and "y8" or ((Screen.isBGRFrameBuffer and Screen:isBGRFrameBuffer()) and "bgrx" or "rgbx")
-    local curve = nil
-    if type(pre) == "table" and P.PRE_FMT[pre.fmt or ""] then
-        fmt = pre.fmt
-        if type(pre.curve) == "table" and tonumber(pre.curve[1]) and tonumber(pre.curve[2]) then
-            curve = { tonumber(pre.curve[1]), tonumber(pre.curve[2]) }
-        end
-    end
-    if fmt ~= self.nat_fmt or curveKey(curve) ~= curveKey(self.nat_curve) then
-        self.nat_fmt, self.nat_curve = fmt, curve
+    if fmt ~= self.nat_fmt then
+        self.nat_fmt = fmt
         if self.nat then self:natRestart() end
     end
-end
--- true when the native engine's frames are dithered by ktvdec (sent to the panel with its dither off)
-function S:natPredithered() return P.PRE_FMT[self.nat_fmt or ""] == true end
--- ktvdec's picture size: the capture size (scaled up here), or the full video rectangle for pre-dithered
--- frames (a dither pattern can't be scaled)
-function S:natSize()
-    if self:natPredithered() then return self.geo.vw, self.geo.vh end
-    return capSize(self.geo)
-end
-function S:natSizeKey()
-    local vw, vh = self:natSize()
-    return vw .. "x" .. vh .. ":" .. (self.geo.rot or 0)
 end
 
 function S:natStart(N, at)
     local V = P.nativeEngine()
     self:natStop()
-    self.nat_seek, self.nat_keep = nil, nil
-    if not V then return self:natFailed("engine missing", at) end
-    -- (the PC transcodes at the capture size either way: ktvdec's own scaler makes the full size of
-    -- pre-dithered frames, cheaper than decoding 4x the pixels)
+    if not V then
+        self:eval(string.format("kt.natFail(%q, %.2f)", "engine missing", at or 0))
+        return
+    end
     local vw, vh = capSize(self.geo)
-    local ow, oh = self:natSize()
     local AU = self.opts.audio and N.a ~= "" and require("ktyt_audio")
     local settings = self.opts.store
     local delay = settings and (settings:get("av_delay_ms", 200) or 200) / 1000 or 0.2
-    local src, off = N, 0
-    -- the PC bridge (Settings > PC transcode): the PC's yt-dlp + ffmpeg make the video at exactly this size.
-    -- A transcode from the middle starts its picture at `start` (ktvdec counts from 0 there: offset below).
-    -- A restart of the same video (seek, new size) names the PC session it takes over (`replaces`): the PC
-    -- stops that transcode at once. Captions on: the PC fetches the caption track next to the transcode.
-    local prev = self.nat_src
-    local rep = prev and prev.via == "bridge" and prev.sid and self.nat_N and self.nat_N.id == N.id and prev.sid or nil
-    local want_bridge = N.bridge_only or (self:setting("yt_pc_transcode", false) and not self.nobridge[N.id or ""])
-    if want_bridge and N.id then
-        local b, why = self:bridgeOpen(N.id, vw, vh, at or 0, AU and true or false,
-            { replaces = rep, cc = self.cc and P.CC_LANG or nil })
-        if b then src, off = b, b.start or 0
-        elseif N.bridge_only then
-            self:bridgeStop() -- (the old session was not taken over: the PC stops it)
-            return self:natFailed("PC bridge: " .. tostring(why), at)
-        end
-    end
-    -- an old session that the new start did not take over: the PC stops it
-    if prev and prev.via == "bridge" and self.nat_src == prev and not (rep and src.via == "bridge") then self:bridgeStop() end
-    if src == N then
-        -- [ktyt_cache hook] the download-ahead cache, when switched on (else nil). The bridge is asked above
-        -- (here only the store without yt_pc_transcode, so it is not asked twice).
-        local okc, Cache = pcall(require, "ktyt_cache")
-        local okf, alt = false, nil
-        local store = settings and { get = function(_, k, d)
-            if k == "yt_pc_transcode" then return false end
-            return settings:get(k, d)
-        end } or nil
-        if okc then okf, alt = pcall(Cache.forNative, N, { store = store, w = vw, h = vh, at = at, ua = WEB_UA,
-            ca = V.caFile and V.caFile() or nil }) end
-        if okf and type(alt) == "table" then src = alt end
-        -- [/ktyt_cache hook]
-    end
-    if src ~= N then logger.info("kt_youtube native: via", src.via, (src.u or ""):sub(1, 60)) end
-    self.nat_src, self.nat_off = src, off -- (before ktvdec starts: a failure below stops this bridge session)
     local h, err = V.start{
-        url = src.u, audio = AU and src.a ~= "" and src.a or nil, pcm = AU and AU.FIFO or nil,
-        start = math.max(0, (at or 0) - off), w = ow, h = oh, fmt = self.nat_fmt or "bgrx", rot = self.geo.rot or 0,
-        curve = self:natPredithered() and self.nat_curve or nil,
+        url = N.u, audio = AU and N.a or nil, pcm = AU and AU.FIFO or nil,
+        start = at or 0, w = vw, h = vh, fmt = self.nat_fmt or "bgrx", rot = self.geo.rot or 0,
         ua = WEB_UA, alat = 0.45 + delay, vol = self.vol or 100, timeout = 20,
         fps = 15, -- the panel shows ~8 a second: converting all 30 only takes CPU from the player
     }
-    if not h then return self:natFailed(err, at) end
-    logger.info(string.format("kt_youtube native: itag %s %s %dx%d -> %dx%d rot %d at %.1f%s %s", tostring(N.itag),
-        tostring(N.m), N.w or 0, N.h or 0, ow, oh, self.geo.rot or 0, at or 0, AU and " +sound" or "", self.nat_fmt or "bgrx"))
+    if not h then
+        logger.warn("kt_youtube native:", err)
+        self:eval(string.format("kt.natFail(%q, %.2f)", tostring(err), at or 0))
+        return
+    end
+    logger.info(string.format("kt_youtube native: itag %s %s %dx%d -> %dx%d rot %d at %.1f%s", tostring(N.itag),
+        tostring(N.m), N.w or 0, N.h or 0, vw, vh, self.geo.rot or 0, at or 0, AU and " +sound" or ""))
     self.nat, self.nat_N, self.nat_pos, self.nat_t0 = h, N, at or 0, os.time()
-    self.nat_src, self.nat_off = src, off
-    self.nat_size = self:natSizeKey()
+    self.nat_size = vw .. "x" .. vh .. ":" .. (self.geo.rot or 0)
     -- the screencast only costs CPU now; remembered for a fallback
     if self.screencasting then
         self.sc_want = self.sc_quality
         self:stopScreencast()
-    end
-    return true
-end
-
--- the native engine could not play N: a fast start goes the normal way (Chromium), else the page plays it
-function S:natFailed(why, at)
-    logger.warn("kt_youtube native:", tostring(why))
-    local f = self.fast
-    if f then
-        if f.starting then f.failed = tostring(why) else self:fastFail(why, at) end
-        return false
-    end
-    self:bridgeStop()
-    self:eval(string.format("kt.natFail(%q, %.2f)", tostring(why), at or 0))
-    return false
-end
-
----------------------------------------------------------------------------------------------------
--- Fast start for the Native engine: ktvdec starts without waiting for Chromium.
---  * PC transcode (Settings > "PC transcode", key yt_pc_transcode): the PC bridge (tools/cc-bridge.py,
---    /api/yt/*) runs yt-dlp + ffmpeg itself and needs only the video id: no Chromium at all.
---  * Saved stream addresses: the addresses Chromium found for a video are kept (ktyt_streams' cache, saved
---    in addr-cache.json) until 2 min before YouTube's expire= (~6 h). Playing that video again with the
---    same quality / codec / sound choice starts ktvdec from them at once.
--- Chromium stays the fallback: any failure (bridge off or refusing, ktvdec error, addresses refused, a
--- quality the cache doesn't have, a stalled stream) hands the video to the normal path at the same place
--- and starts Chromium if it isn't running. While a fast start plays, Chromium (when it runs) does not load
--- the video; it is started late, only for captions (captions on and none saved for the video), once the
--- video plays.
----------------------------------------------------------------------------------------------------
--- Settings > "Download-ahead storage" (yt_cache_mb, read by ktyt_cache; default 2048)
-P.CACHE_SIZES = { 500, 1000, 2048, 4096 }
-function P.cacheSizeName(mb)
-    mb = tonumber(mb) or 2048
-    if mb >= 1000 then
-        local g = mb / 1024
-        if mb % 1000 == 0 then g = mb / 1000 end
-        return (g == math.floor(g) and string.format("%d GB", g) or string.format("%.1f GB", g))
-    end
-    return string.format("%d MB", mb)
-end
-P.ADDR_MAX = 16   -- videos (x quality choices) whose addresses are kept
-P.CUES_MAX = 8    -- videos whose captions are kept with them
-P.CUES_LEN = 4000 -- cues per video at most
-local ST_ -- ktyt_streams (false: not there)
-local function streams()
-    if ST_ == nil then local ok, m = pcall(require, "ktyt_streams"); ST_ = ok and m or false end
-    return ST_ or nil
-end
--- what of N is kept (the page's kt.N shape)
-local NKEYS = { "id", "u", "a", "itag", "m", "h", "w", "fps", "client" }
-local function safeUrl(u) return type(u) == "string" and u:match("^https://[%w%.%-]+/") and not u:find("[%s'\"`\\]") and #u < 4000 end
-P.safeUrl = safeUrl
-
--- the saved form: { v = 1, list = { { N = {...}, k = "small|auto|s", e = expire }... }, cues = { { id, c }... } }
-function P.addrDump(c, cues, now)
-    local out = { v = 1, list = {}, cues = {} }
-    for _, e in ipairs(c and c.list or {}) do
-        if e.e - 120 > now then
-            local n = {}
-            for _, k in ipairs(NKEYS) do n[k] = e.N[k] end
-            out.list[#out.list + 1] = { N = n, k = e.k, e = e.e }
-        end
-    end
-    for i, x in ipairs(cues or {}) do if i <= P.CUES_MAX then out.cues[#out.cues + 1] = { id = x.id, c = x.c } end end
-    return out
-end
-function P.addrLoad(c, cues, t, now)
-    if type(t) ~= "table" or t.v ~= 1 then return end
-    for _, e in ipairs(type(t.list) == "table" and t.list or {}) do
-        local n = type(e) == "table" and e.N
-        if type(n) == "table" and type(e.k) == "string" and type(e.e) == "number" and e.e - 120 > now
-            and type(n.id) == "string" and n.id:match("^[%w_%-]+$") and safeUrl(n.u) then
-            if type(n.a) ~= "string" or (n.a ~= "" and not safeUrl(n.a)) then n.a = "" end
-            if #c.list < c.max then c.list[#c.list + 1] = { N = n, k = e.k, e = e.e } end
-        end
-    end
-    for _, x in ipairs(type(t.cues) == "table" and t.cues or {}) do
-        if type(x) == "table" and type(x.id) == "string" and type(x.c) == "table" and #cues < P.CUES_MAX then
-            cues[#cues + 1] = { id = x.id, c = x.c }
-        end
-    end
-end
--- captions of a video, newest first, at most P.CUES_MAX videos
-function P.cuesPut(cues, id, c)
-    if type(c) ~= "table" or #c == 0 then return end
-    for i = #cues, 1, -1 do if cues[i].id == id then table.remove(cues, i) end end
-    if #c > P.CUES_LEN then local t = {}; for i = 1, P.CUES_LEN do t[i] = c[i] end; c = t end
-    table.insert(cues, 1, { id = id, c = c })
-    while #cues > P.CUES_MAX do table.remove(cues) end
-end
-
-function S:setting(k, d)
-    local s = self.opts.store
-    if s then local v = s:get(k, d); if v ~= nil then return v end end
-    return d
-end
--- (without the Chromium bundle the Native engine's fast start is the only way to play, whatever the
--- Engine setting says)
-function S:fastEnabled()
-    return (self.opts.native or self.state == "missing") and self.opts.direct ~= false and P.nativeAvailable()
-end
--- can video `id` start without Chromium (PC bridge, or saved addresses)? -> true, how | false, why not
-function S:canPlayWithoutChromium(id)
-    if not P.nativeAvailable() then return false, "the Native video engine (kt_video) is not installed" end
-    if self.opts.direct == false then return false, "Settings > Streams is set to the YouTube embed" end
-    local c = self:addrCache()
-    if c and type(id) == "string" and not self.nofast[id] and c:get(id, self:addrOpts(), os.time()) then return true, "cache" end
-    if not self:setting("yt_pc_transcode", false) then return false, "PC transcode (Native) is off" end
-    if not self:bridgeConf() then return false, "the PC bridge is not set up (run tools/cc-bridge.py --kobo on the PC)" end
-    if type(id) == "string" and (self.nofast[id] or self.nobridge[id]) then return false, "the PC could not play this video" end
-    local okc, Cache = pcall(require, "ktyt_cache")
-    local down = math.max(P.bridge_down_until or 0, okc and type(Cache) == "table" and tonumber(Cache.bridge_down_until) or 0)
-    if os.time() < down then return false, "the PC did not answer a moment ago" end
-    return true, "bridge"
-end
--- the choices that decide which stream the page picks (kt.q, kt.codec, kt.sound)
-function S:addrOpts(q)
-    return { q = q or self.quality or "small", codec = self.opts.codec == "h264" and "h264" or "auto",
-             sound = self.opts.audio and true or false }
-end
-function S:addrCache()
-    if self.acache ~= nil then return self.acache or nil end
-    local M = streams()
-    if not M then self.acache = false; return nil end
-    local c = M.cache(P.ADDR_MAX)
-    self.acache, self.acues = c, {}
-    local path = self.opts.addr_cache
-    local f = path and io.open(path, "r")
-    if f then
-        local s = f:read("*a")
-        f:close()
-        local ok, t = pcall(rapidjson.decode, s or "")
-        if ok then pcall(P.addrLoad, c, self.acues, t, os.time()) end
-    end
-    return c
-end
-function S:addrSave()
-    local path = self.opts.addr_cache
-    if not self.acache or not path then return end
-    local ok, s = pcall(rapidjson.encode, P.addrDump(self.acache, self.acues, os.time()))
-    if not ok or type(s) ~= "string" then return end
-    local f = io.open(path .. ".tmp", "w")
-    if not f then return end
-    f:write(s)
-    f:close()
-    os.rename(path .. ".tmp", path)
-end
--- the page found N for this video (st.q: the quality the page picked it for)
-function S:addrRemember(N, q)
-    local c = self:addrCache()
-    local M = streams()
-    if not c or not M or type(N.id) ~= "string" or not safeUrl(N.u) then return end
-    local n = {}
-    for _, k in ipairs(NKEYS) do if type(N[k]) ~= "userdata" then n[k] = N[k] end end
-    if type(n.a) ~= "string" or (n.a ~= "" and not safeUrl(n.a)) then n.a = "" end
-    local ev, ea = M.urlInfo(n.u).expire, n.a ~= "" and M.urlInfo(n.a).expire or nil
-    if not ev then return end
-    n.expire_at = ea and math.min(ev, ea) or ev
-    c:put(n, self:addrOpts(q))
-    self:addrSave()
-end
-function S:addrDrop(id)
-    local c = self:addrCache()
-    if c then c:drop(id); self:addrSave() end
-end
-function S:cuesFor(id)
-    self:addrCache()
-    for _, x in ipairs(self.acues or {}) do if x.id == id then return x.c end end
-    return nil
-end
-
--- HTTP for the bridge (socket.http; tests pass opts.http): -> code, body
-function P.http(url, method, headers, body, timeout)
-    local okh, http = pcall(require, "socket.http")
-    local okl, ltn12 = pcall(require, "ltn12")
-    if not (okh and okl) then return nil, "no socket.http" end
-    local h = {}
-    for k, v in pairs(headers or {}) do h[k] = v end
-    if body then h["Content-Length"] = tostring(#body) end
-    local out = {}
-    local old = http.TIMEOUT
-    http.TIMEOUT = timeout or 2
-    local ok, r, code = pcall(http.request, { url = url, method = method or "GET", headers = h,
-        sink = ltn12.sink.table(out), source = body and ltn12.source.string(body) or nil })
-    http.TIMEOUT = old
-    if not ok or not r then return nil, tostring(code or r) end
-    return code, table.concat(out)
-end
-P.bridge_down_until = 0
--- A plain-http request that never blocks the frame loop (the PC bridge's caption track and status, asked
--- while a video plays): P.httpAsync(url, method, headers, body, timeout) -> req; req:poll() -> false (not
--- yet) | true, code (nil when it failed), body (or why); req:close() drops it. Non-blocking socket through
--- the FFI, under names of its own (KOReader's posix_h declares poll / connect with other struct types);
--- each poll does what the socket allows without waiting. A host name (not an IPv4 address) is looked up
--- with getaddrinfo, which waits for the resolver (the bridge's host is normally an address).
-local NB = nil -- the FFI functions, false when they can't be declared
-local function nbLib()
-    if NB ~= nil then return NB end
-    NB = false
-    local ok = pcall(ffi.cdef, [[
-struct ktyt_nb_pollfd { int fd; short events; short revents; };
-struct ktyt_nb_sin { uint16_t family; uint16_t port; uint32_t addr; uint8_t zero[8]; };
-struct ktyt_nb_ai { int flags; int family; int socktype; int protocol; unsigned int addrlen;
-                    struct ktyt_nb_sin *addr; char *canonname; struct ktyt_nb_ai *next; };
-int ktyt_nb_socket(int, int, int) __asm__("socket");
-int ktyt_nb_connect(int, const void *, unsigned int) __asm__("connect");
-int ktyt_nb_fcntl(int, int, ...) __asm__("fcntl");
-int ktyt_nb_poll(struct ktyt_nb_pollfd *, unsigned long, int) __asm__("poll");
-long ktyt_nb_recv(int, void *, size_t, int) __asm__("recv");
-long ktyt_nb_send(int, const void *, size_t, int) __asm__("send");
-int ktyt_nb_close(int) __asm__("close");
-int ktyt_nb_getsockopt(int, int, int, void *, unsigned int *) __asm__("getsockopt");
-int ktyt_nb_inet_pton(int, const char *, void *) __asm__("inet_pton");
-int ktyt_nb_getaddrinfo(const char *, const char *, const struct ktyt_nb_ai *, struct ktyt_nb_ai **) __asm__("getaddrinfo");
-void ktyt_nb_freeaddrinfo(struct ktyt_nb_ai *) __asm__("freeaddrinfo");
-uint16_t ktyt_nb_htons(uint16_t) __asm__("htons");
-]])
-    if ok then NB = { pfd = ffi.new("struct ktyt_nb_pollfd[1]"), buf = ffi.new("uint8_t[?]", 65536) } end
-    return NB
-end
-local NB_EAGAIN, NB_EINTR, NB_EINPROGRESS = 11, 4, 115
-local NB_POLLOUT = 4
-local bit = require("bit")
-P.HTTP_ASYNC_MAX = 4 * 1024 * 1024 -- (a caption track is a few hundred KB at most)
-
--- the answer of an HTTP/1.0 request (read to the end) -> code, body | nil, why
-function P.httpParse(raw)
-    local head, rest = raw:match("^(.-)\r\n\r\n(.*)$")
-    local code = head and tonumber(head:match("^HTTP/%d%.%d (%d%d%d)"))
-    if not code then return nil, "bad answer" end
-    local hl = "\n" .. head:lower()
-    if hl:find("\ntransfer%-encoding:%s*chunked") then
-        local out, i = {}, 1
-        while true do
-            local sz, j = rest:match("^(%x+)[^\r\n]*\r\n()", i)
-            sz = sz and tonumber(sz, 16)
-            if not sz or sz == 0 then break end
-            out[#out + 1] = rest:sub(j, j + sz - 1)
-            i = j + sz + 2
-        end
-        rest = table.concat(out)
-    else
-        local cl = tonumber(hl:match("\ncontent%-length:%s*(%d+)"))
-        if cl then
-            if #rest < cl then return nil, "cut answer" end
-            rest = rest:sub(1, cl)
-        end
-    end
-    return code, rest
-end
-
-local function nbAddr(host, port)
-    local sa = ffi.new("struct ktyt_nb_sin")
-    sa.family, sa.port = 2, C.ktyt_nb_htons(port)
-    if C.ktyt_nb_inet_pton(2, host, ffi.cast("void *", ffi.cast("uint8_t *", sa) + 4)) == 1 then return sa end
-    local hints = ffi.new("struct ktyt_nb_ai")
-    hints.family, hints.socktype = 2, 1
-    local res = ffi.new("struct ktyt_nb_ai *[1]")
-    if C.ktyt_nb_getaddrinfo(host, nil, hints, res) ~= 0 or res[0] == nil or res[0].addr == nil then return nil end
-    sa.addr = res[0].addr.addr
-    C.ktyt_nb_freeaddrinfo(res[0])
-    return sa
-end
-
--- requests with a socket open: one that nobody polls any more is closed once its time is up (P.httpReap)
-P.http_open = {}
-function P.httpReap()
-    local t = ffiutil.getTimestamp()
-    for req in pairs(P.http_open) do if t > req.t_end then req:close() end end
-end
-function P.httpAsync(url, method, headers, body, timeout)
-    local clock = ffiutil.getTimestamp
-    P.httpReap()
-    local req = { t_end = clock() + (timeout or 2), buf = {}, n = 0, i = 1 }
-    local function finish(code, b)
-        if req.fd then C.ktyt_nb_close(req.fd); req.fd = nil end
-        P.http_open[req] = nil
-        req.res = { code, b }
-        return true, code, b
-    end
-    function req:close()
-        if self.fd then C.ktyt_nb_close(self.fd); self.fd = nil end
-        P.http_open[self] = nil
-        self.res = self.res or { nil, "closed" }
-    end
-    local L = nbLib()
-    local host, port, path = tostring(url):match("^http://([%w%.%-]+):(%d+)(/[^%s]*)$")
-    if not host then host, path = tostring(url):match("^http://([%w%.%-]+)(/[^%s]*)$"); port = "80" end
-    port = tonumber(port)
-    if not L then finish(nil, "no sockets")
-    elseif not host or not port or port < 1 or port > 65535 then finish(nil, "bad address")
-    else
-        local sa = nbAddr(host, port)
-        local fd = sa and C.ktyt_nb_socket(2, 1, 0) or -1
-        if not sa then finish(nil, "dns: " .. host)
-        elseif fd < 0 then finish(nil, "socket")
-        else
-            req.fd = fd
-            P.http_open[req] = true
-            local fl = C.ktyt_nb_fcntl(fd, 3, 0) -- F_GETFL
-            C.ktyt_nb_fcntl(fd, 4, ffi.new("int", bit.bor(fl, 2048))) -- F_SETFL O_NONBLOCK
-            if C.ktyt_nb_connect(fd, sa, ffi.sizeof(sa)) ~= 0 and ffi.errno() ~= NB_EINPROGRESS then
-                finish(nil, "connect")
-            else
-                local h = { (method or "GET") .. " " .. path .. " HTTP/1.0", "Host: " .. host .. ":" .. port,
-                    "Connection: close" }
-                for k, v in pairs(headers or {}) do h[#h + 1] = tostring(k) .. ": " .. tostring(v):gsub("[\r\n]", "") end
-                if body then h[#h + 1] = "Content-Length: " .. #body end
-                req.out = table.concat(h, "\r\n") .. "\r\n\r\n" .. (body or "")
-                req.st = "connect"
-            end
-        end
-    end
-    -- one step without waiting; past its time (and nothing complete read) it ends as "timeout"
-    local step
-    function req:poll()
-        if self.res then return true, self.res[1], self.res[2] end
-        local done, code, b = step(self)
-        if done then return done, code, b end
-        if clock() > self.t_end then return finish(nil, "timeout") end
-        return false
-    end
-    step = function(self)
-        local fd = self.fd
-        if self.st == "connect" then
-            local p = L.pfd
-            p[0].fd, p[0].events, p[0].revents = fd, NB_POLLOUT, 0
-            if C.ktyt_nb_poll(p, 1, 0) <= 0 then return false end
-            local e, len = ffi.new("int[1]"), ffi.new("unsigned int[1]", 4)
-            C.ktyt_nb_getsockopt(fd, 1, 4, e, len) -- SOL_SOCKET SO_ERROR
-            if e[0] ~= 0 then return finish(nil, "connect") end
-            self.st = "send"
-        end
-        if self.st == "send" then
-            local s = self.out
-            local r = C.ktyt_nb_send(fd, ffi.cast("const char *", s) + (self.i - 1), #s - self.i + 1, 0x4000) -- MSG_NOSIGNAL
-            if r < 0 then
-                local e = ffi.errno()
-                if e == NB_EAGAIN or e == NB_EINTR then return false end
-                return finish(nil, "send")
-            end
-            self.i = self.i + tonumber(r)
-            if self.i <= #s then return false end
-            self.st = "recv"
-        end
-        for _ = 1, 64 do -- (at most 4 MB in one poll)
-            local r = C.ktyt_nb_recv(fd, L.buf, 65536, 0)
-            if r > 0 then
-                self.buf[#self.buf + 1] = ffi.string(L.buf, r)
-                self.n = self.n + tonumber(r)
-                if self.n > P.HTTP_ASYNC_MAX then return finish(nil, "answer too big") end
-            elseif r == 0 then
-                return finish(P.httpParse(table.concat(self.buf)))
-            else
-                local e = ffi.errno()
-                if e == NB_EAGAIN or e == NB_EINTR then break end
-                return finish(nil, "recv")
-            end
-        end
-        -- the whole body is there (Content-Length) even if the PC keeps the connection open
-        if #self.buf > 0 then
-            local raw = table.concat(self.buf)
-            self.buf = { raw }
-            local head = raw:match("^(.-)\r\n\r\n")
-            local cl = head and tonumber(("\n" .. head:lower()):match("\ncontent%-length:%s*(%d+)"))
-            if cl and #raw - #head - 4 >= cl then return finish(P.httpParse(raw)) end
-        end
-        return false
-    end
-    return req
-end
-
--- bridge settings: opts.bridge, else ktyt_cache's (ccremote's settings / bridge.txt)
-function S:bridgeConf()
-    local b = self.opts.bridge
-    if b == nil then
-        local okc, Cache = pcall(require, "ktyt_cache")
-        b = okc and Cache.bridgeConfig and Cache.bridgeConfig() or nil
-    end
-    if type(b) ~= "table" or type(b.host) ~= "string" or not b.host:match("^[%w%.%-:%[%]]+$") or type(b.token) ~= "string"
-        or b.token == "" then return nil end
-    return b
-end
--- ask the bridge for video `id` at w x h from `at`: { u, a, via = "bridge", start, growing, dur, sid, cc } or nil, why
---  o.replaces: the sid of the session this one takes over (same video: a seek / restart); o.cc: caption language
-P.CC_LANG = "en" -- (the page asks YouTube for English captions too)
-local function sidOk(x) return type(x) == "string" and #x >= 16 and #x <= 64 and x:match("^[%w_%-]+$") ~= nil end
-local function langOk(l) return type(l) == "string" and #l <= 12 and (l:match("^%a%a%a?$") or l:match("^%a%a%a?%-%w+$")) ~= nil end
-function S:bridgeOpen(id, w, h, at, sound, o)
-    o = o or {}
-    local b = self:bridgeConf()
-    if not b then return nil, "not set up (run cc-bridge.py --kobo)" end
-    local now = os.time()
-    local okc, Cache = pcall(require, "ktyt_cache")
-    if now < P.bridge_down_until or (okc and type(Cache) == "table" and now < (Cache.bridge_down_until or 0)) then
-        return nil, "the PC did not answer a moment ago"
-    end
-    local req = { id = id, w = w, h = h, fps = 10, t = math.floor((at or 0) * 10) / 10, sound = sound and 1 or 0, wait = 0 }
-    if sidOk(o.replaces) then req.replaces = o.replaces end
-    if langOk(o.cc) then req.cc = o.cc end
-    local body = rapidjson.encode(req)
-    local base = string.format("http://%s:%d", b.host, tonumber(b.port) or 8765)
-    local code, text = (self.opts.http or P.http)(base .. "/api/yt/start", "POST",
-        { ["Content-Type"] = "application/json", ["Authorization"] = "Bearer " .. b.token }, body, 2)
-    if type(code) ~= "number" then P.bridge_down_until = now + 60; return nil, "the PC does not answer" end
-    local ok, r = pcall(rapidjson.decode, text or "")
-    if not ok or type(r) ~= "table" then return nil, "HTTP " .. code end
-    if code ~= 200 or r.state == "error" then return nil, (type(r.error) == "string" and r.error or ("HTTP " .. code)) end
-    local pat = "^/api/yt/s/[%w_%-]+/"
-    if type(r.video) ~= "string" or not r.video:match(pat .. "v%.mp4$") then return nil, "bad answer" end
-    local a = sound and type(r.audio) == "string" and r.audio:match(pat .. "a%.m4a$") and (base .. r.audio) or ""
-    local cc = type(r.cc) == "string" and r.cc:match(pat .. "cc%.vtt$") and r.cc or nil
-    return { u = base .. r.video, a = a, via = "bridge", start = tonumber(r.start) or 0, growing = r.state ~= "done",
-             dur = tonumber(r.duration), sid = sidOk(r.sid) and r.sid or nil, base = base, token = b.token, cc = cc }
-end
--- the video playing from the bridge is closed / replaced by another: the PC stops working on it (ffmpeg,
--- yt-dlp). Not in natStop: natStart stops ktvdec before every restart, and a restart names the old session
--- in `replaces` instead.
-function S:bridgeStop()
-    local src = self.nat_src
-    if not src or src.via ~= "bridge" then return false end
-    self.nat_src = nil
-    if src.dur_req then src.dur_req:close(); src.dur_req = nil end
-    if not sidOk(src.sid) or src.stopped then return false end
-    src.stopped = true
-    local okc, Cache = pcall(require, "ktyt_cache")
-    if not okc or type(Cache) ~= "table" or type(Cache.stopBridge) ~= "function" then return false end
-    local now = os.time()
-    if now < P.bridge_down_until or now < (tonumber(Cache.bridge_down_until) or 0) then return false end
-    local ok, r = pcall(Cache.stopBridge, src, { http = self.opts.http or P.http, json = rapidjson })
-    logger.info("kt_youtube: bridge session stopped:", ok and tostring(r) or "error")
-    return ok and r == true
-end
--- the player closes the video (Chromium may stay up): ktvdec and the PC's work on it stop
-function S:natClose()
-    self:fastDrop(self.fast)
-    self:natStop(); self.nat_n, self.fast, self.nat_seek = nil, nil, nil
-    self:bridgeStop()
-end
--- the video's length from the bridge (known once yt-dlp has answered; asked once, while it plays)
--- (without waiting: the answer is picked up by a later status, a second on)
-function S:bridgeDuration(src)
-    if src.dur or not src.sid then return src.dur end
-    if not src.dur_asked then
-        src.dur_asked = true
-        src.dur_req = self:httpAsync(src.base .. "/api/yt/status?sid=" .. src.sid, "GET",
-            { ["Authorization"] = "Bearer " .. src.token }, nil, 2)
-    end
-    local req = src.dur_req
-    if not req then return nil end
-    local done, code, text = req:poll()
-    if not done then return nil end
-    src.dur_req = nil
-    if code == 200 then
-        local ok, r = pcall(rapidjson.decode, text or "")
-        if ok and type(r) == "table" then src.dur = tonumber(r.duration) end
-    end
-    return src.dur
-end
--- a request to the bridge that the frame loop doesn't wait for (P.httpAsync); tests: opts.http_async (the
--- same kind of req), or opts.http (answered at once, as before)
-function S:httpAsync(url, method, headers, body, timeout)
-    if self.opts.http_async then return self.opts.http_async(url, method, headers, body, timeout) end
-    if self.opts.http then
-        local code, b = self.opts.http(url, method, headers, body, timeout)
-        return { poll = function() return true, code, b end, close = function() end }
-    end
-    return P.httpAsync(url, method, headers, body, timeout)
-end
-
--- S:load's first try: true when ktvdec started without Chromium
-function S:fastStart(id, at)
-    if not self:fastEnabled() or not self.geo or self.nofast[id] then return false end
-    local tries = {}
-    if self:setting("yt_pc_transcode", false) and not self.nobridge[id] then tries[#tries + 1] = "bridge" end
-    tries[#tries + 1] = "cache"
-    for _, via in ipairs(tries) do
-        local N
-        if via == "bridge" then N = { id = id, a = self.opts.audio and "sound" or "", bridge_only = true, m = "PC transcode" }
-        else local c = self:addrCache(); N = c and c:get(id, self:addrOpts(), os.time()) end
-        if N then
-            self.fast = { via = via, id = id, at = at, starting = true, t0 = os.time() }
-            local ok = self:natStart(N, at)
-            if ok and self.nat then
-                self.fast.starting = nil
-                self.nat_n = "fast"
-                self.cues = self:cuesFor(id)
-                logger.info("kt_youtube: fast start (" .. via .. ") for", id, "at", at)
-                return true
-            end
-            logger.info("kt_youtube: fast start (" .. via .. ") not possible:", tostring(self.fast.failed))
-            self.fast_why = self.fast.failed
-            self.fast = nil
-        end
-    end
-    self:bridgeStop() -- (a session started for a try that failed)
-    return false
-end
-
--- a fast start broke: the normal way (Chromium) from where it was
--- a fast start ends: its request in flight (captions) is dropped
-function S:fastDrop(f)
-    if f and f.bridge_cc_req then f.bridge_cc_req:close(); f.bridge_cc_req = nil end
-end
-function S:fastFail(why, at, keep)
-    local f = self.fast
-    self:fastDrop(f)
-    self.fast = nil
-    self:natStop(); self.nat_n, self.nat_seek = nil, nil
-    self:bridgeStop()
-    if not f then return end
-    at = at or self.nat_pos or f.at or 0
-    logger.warn("kt_youtube: fast start (" .. f.via .. ") failed:", tostring(why), "-> Chromium from", at)
-    self.fast_why = tostring(why)
-    if keep then self.nofast[f.id] = true else self:fastForget(f) end
-    self.fast_fallbacks = (self.fast_fallbacks or 0) + 1
-    self.want = { id = f.id, start = at }
-    self.status = { s = -1 }
-    self.gen = (self.gen or 0) + 1
-    if self.state == "ready" then self:eval(string.format("kt.load(%q, %d)", f.id, math.floor(at)))
-    else self:needChromium() end
-    self:emit("status")
-end
--- this video goes the normal way from now on (this session); its saved addresses are dropped
-function S:fastForget(f)
-    self.nofast[f.id] = true
-    if f.via == "cache" then self:addrDrop(f.id) end
-    if f.via == "bridge" then self.nobridge[f.id] = true end
-end
-function S:needChromium()
-    if self.state == "off" or self.state == "dead" or self.state == "failed" then self:start() end
-end
-
--- the status the player gets while a fast start plays (the page has nothing to say about it)
-function S:fastTick()
-    local f = self.fast
-    if not f or f.starting or not self.nat then return end
-    -- the bridge's caption track in flight: looked at on every poll (it costs nothing while nothing came)
-    if f.bridge_cc_req and self.cc and not self.cues then self:bridgeCaps(f) end
-    local t = os.time()
-    if self.fast_t == t then return end
-    self.fast_t = t
-    local st = self:natStatus({ api = 1, ready = 1, m = "n", id = f.id, e = 0 })
-    if self.fast ~= f then return end -- it failed over to Chromium
-    self.status = st
-    self:emit("tick", st)
-    if st.s == 1 then
-        -- captions: saved ones, else Chromium (started now if needed) fetches the track only
-        if self.cc and not self.cues then self:fastCaps() end
-    end
-end
-function S:fastCaps()
-    local f = self.fast
-    if not f or f.caps_asked then return end
-    local c = self:cuesFor(f.id)
-    if c then self.cues = c; return end
-    -- from the PC bridge: its caption track (fetched next to the transcode), no Chromium needed
-    if f.via == "bridge" and not f.bridge_cc_done and self:bridgeCaps(f) then return end
-    if self.state == "ready" then
-        f.caps_asked = true
-        self:eval(string.format("kt.capD && kt.capD(%q)", f.id))
-    elseif self.state == "off" or self.state == "dead" or self.state == "failed" then
-        f.caps_asked = "start"
-        self:start()
-    end
-end
--- the bridge session's captions -> self.cues (kept like the page's): true when found or still worth asking
--- (the PC doesn't answer: asked again on the next ticks, 3 tries); false: none there, Chromium's turn.
--- The request runs without blocking (S:httpAsync): each tick looks once whether its answer is there, so the
--- picture never waits for the PC (a blocking fetch could stop it for up to 3 x 2 s).
-P.CC_TIMEOUT = 2
-function S:bridgeCaps(f)
-    local src = self.nat_src
-    local okc, Cache = pcall(require, "ktyt_cache")
-    if not src or src.via ~= "bridge" or not src.sid or not okc or type(Cache) ~= "table"
-        or type(Cache.bridgeCaptions) ~= "function" then f.bridge_cc_done = true; return false end
-    local req = f.bridge_cc_req
-    if req and f.bridge_cc_src ~= src then req:close(); req = nil; f.bridge_cc_req = nil end -- (a new session)
-    if not req then
-        local t = os.time()
-        if f.bridge_cc_t == t then return true end
-        f.bridge_cc_t = t
-        f.bridge_cc_tries = (f.bridge_cc_tries or 0) + 1
-        -- the request ktyt_cache would send (its checks of the session and language), sent without waiting
-        local ask
-        local ok0, _, why0 = pcall(Cache.bridgeCaptions, src, nil, { timeout = P.CC_TIMEOUT,
-            http = function(...) ask = { ... }; return nil, "asked" end })
-        if not ask then
-            f.bridge_cc_done = true
-            logger.info("kt_youtube: no captions from the PC bridge:", ok0 and tostring(why0) or "error")
-            return false
-        end
-        req = self:httpAsync(ask[1], ask[2], ask[3], ask[4], ask[5] or P.CC_TIMEOUT)
-        f.bridge_cc_req, f.bridge_cc_src = req, src
-    end
-    local done, code, body = req:poll()
-    if not done then return true end
-    f.bridge_cc_req = nil
-    -- the answer, read by ktyt_cache as if it had fetched it itself
-    local ok, c, why = pcall(Cache.bridgeCaptions, src, nil, { timeout = P.CC_TIMEOUT,
-        http = function() return code, body end })
-    if ok and type(c) == "table" and #c > 0 then
-        f.bridge_cc_done = true
-        self.cues = c
-        self:addrCache()
-        if self.acues then P.cuesPut(self.acues, f.id, c); self:addrSave() end
-        logger.info("kt_youtube: captions from the PC bridge,", #c, "cues")
-        return true
-    end
-    -- the PC said it has none (404 / error): Chromium tries; no answer: again a little later
-    if ok and why == "the PC does not answer" and f.bridge_cc_tries < 3 then return true end
-    f.bridge_cc_done = true
-    logger.info("kt_youtube: no captions from the PC bridge:", ok and tostring(why) or tostring(c))
-    return false
-end
--- the page's captions for `id` (kt.cues) -> self.cues, kept with the saved addresses
-function S:fetchCues(id)
-    self:eval("kt.cues ? JSON.stringify(kt.cues.c) : '[]'", function(v)
-        local ok, c = pcall(rapidjson.decode, v or "[]")
-        c = ok and type(c) == "table" and c or nil
-        if self.fast and self.fast.id ~= id then return end
-        self.cues = c
-        if c and #c > 0 and type(id) == "string" then
-            self:addrCache()
-            if self.acues then P.cuesPut(self.acues, id, c); self:addrSave() end
-        end
-    end)
-end
--- a seek on a stream the bridge is still writing (it can't seek): a new transcode from there, once the
--- taps stop for 0.8 s (each tap would otherwise start one on the PC)
-function S:natPending()
-    local p = self.nat_seek
-    if p and self.nat and ffiutil.getTimestamp() - p.t >= 0.8 then
-        self.nat_seek = nil
-        self:natStart(self.nat_N, p.to)
     end
 end
 
@@ -2164,16 +1287,19 @@ function S:natUpdate(st)
     if N and N.n ~= self.nat_n then
         self.nat_n = N.n
         local at = (N.at or 0) >= 0 and N.at or (self.nat_pos or 0)
-        -- saved for a fast start next time once ktvdec plays them (refused ones, e.g. visionos' 403s, are not)
-        if self:natStart(N, at) then self.nat_keep = { N = N, q = st.q } end
+        self:natStart(N, at)
     elseif not N and self.nat then
         self:natStop() -- the page plays it itself now
     end
     if st.cn and st.cn ~= self.cues_n then
         self.cues_n = st.cn
-        self:fetchCues(st.id)
+        self:eval("kt.cues ? JSON.stringify(kt.cues.c) : '[]'", function(v)
+            local ok, c = pcall(rapidjson.decode, v or "[]")
+            self.cues = ok and type(c) == "table" and c or nil
+        end)
     end
-    if not self.nat then
+    local h = self.nat
+    if not h then
         if self.sc_want and not self.screencasting and self.state == "ready" then
             local q = self.sc_want
             self.sc_want = nil
@@ -2181,42 +1307,23 @@ function S:natUpdate(st)
         end
         return st
     end
-    return self:natStatus(st)
-end
-
--- st + the native engine's own state (position, playing / paused, ended); an engine error hands the video
--- back (to the page's <video>, or for a fast start to the normal way)
-function S:natStatus(st)
-    local h = self.nat
     local ns = h:status()
     if ns.state == "error" then
         local at = self.nat_pos or 0
         logger.warn("kt_youtube native:", ns.err, "-> Chromium plays this video from", at)
         self:natStop()
         self.nat_n = nil
-        self:natFailed(ns.err, at)
+        self:eval(string.format("kt.natFail(%q, %.2f)", tostring(ns.err), at))
         st.s = 3
         return st
     end
-    local off = self.nat_off or 0
     st.native = true
     st.s = NAT_S[ns.state] or 3
-    if ns.state == "playing" and self.nat_keep then
-        local k = self.nat_keep
-        self.nat_keep = nil
-        pcall(self.addrRemember, self, k.N, k.q)
-    end
     if ns.state ~= "opening" then
-        st.t = (ns.pos or 0) + off
-        self.nat_pos = st.t
-    else
-        st.t = self.nat_pos
+        st.t = ns.pos
+        self.nat_pos = ns.pos
     end
-    if self.nat_seek then st.t, st.s = self.nat_seek.to, 3 end
-    local src = self.nat_src
-    local dur = src and src.via == "bridge" and self:bridgeDuration(src) or nil
-    if dur and dur > 0 then st.d = dur
-    elseif ns.dur and ns.dur > 0 then st.d = ns.dur + off end
+    if ns.dur and ns.dur > 0 then st.d = ns.dur end
     st.b = nil
     return st
 end
@@ -2230,21 +1337,13 @@ function S:natCmd(c, a)
     if c == "play" then h:resume()
     elseif c == "pause" or c == "stop" then h:pause()
     elseif c == "toggle" then if ns.state == "paused" then h:resume() else h:pause() end
-    elseif c == "seek" or c == "seekto" then
-        local off = self.nat_off or 0
-        local to = c == "seekto" and (a or 0) or ((self.nat_pos or ns.pos or 0) + (a or 0))
-        local dur = (self.status and self.status.d) or (ns.dur and ns.dur > 0 and ns.dur + off) or nil
-        if c == "seek" and dur and dur > 1 then to = math.min(dur - 1, to) end
+    elseif c == "seek" then
+        local to = (self.nat_pos or ns.pos or 0) + (a or 0)
+        if ns.dur and ns.dur > 1 then to = math.min(ns.dur - 1, to) end
         to = math.max(0, to)
         self.nat_pos = to
-        local src = self.nat_src
-        if src and src.growing then
-            -- the bridge is still writing this stream (no seeking in it): a new transcode from `to`
-            self.nat_seek = { to = to, t = ffiutil.getTimestamp() }
-        else
-            h:seek(math.max(0, to - off))
-            if c == "seekto" and ns.state == "ended" then h:resume() end
-        end
+        h:seek(to)
+    elseif c == "seekto" then self.nat_pos = math.max(0, a or 0); h:seek(self.nat_pos); if ns.state == "ended" then h:resume() end
     else return false end
     return true
 end
@@ -2268,28 +1367,19 @@ end
 -- Only ever evaluates our own constant JS; ids are validated so they cannot inject anything.
 function S:load(id, start)
     if type(id) ~= "string" or not id:match("^[%w_%-]+$") or #id > 20 then return end
-    -- another video: the PC stops the old one (the same video again: its restart replaces the session)
-    if not (self.nat_N and self.nat_N.id == id) then self:bridgeStop() end
     self:natStop(); self.nat_n, self.cues, self.cues_n, self.nat_pos = nil, nil, nil, start or 0
-    self.fast, self.nat_seek, self.fast_why = nil, nil, nil
     self.want = { id = id, start = start or 0 }
     self.status = { s = -1 }
     self.quality_set_for = nil
     self.gen = (self.gen or 0) + 1
-    -- Native engine: start at once from the PC bridge or saved addresses when possible (Chromium not needed)
-    if self:fastStart(id, start or 0) then return end
     if self.state == "ready" then
         self:eval(string.format("kt.load(%q, %d)", id, math.floor(start or 0)))
-    else
-        self:needChromium()
     end
 end
 -- Recover a broken stream: new player instance at `start`; fresh=true also drops YouTube's cookies
 -- (new visitor id -> new attestation).
 function S:reload(id, start, fresh)
     if type(id) ~= "string" or not id:match("^[%w_%-]+$") or #id > 20 then return end
-    -- a fast start that broke (stalled / cut): this video goes the normal way now
-    if self.fast then local f = self.fast; self.fast = nil; self:fastDrop(f); self:fastForget(f) end
     if self.state ~= "ready" then return self:load(id, start) end
     self:natStop(); self.nat_n, self.nat_pos = nil, start or 0
     self.want = { id = id, start = start or 0 }
@@ -2303,29 +1393,15 @@ function S:reload(id, start, fresh)
 end
 function S:cmd(c, a)
     if c == "vol" then self.vol = a end
-    if c == "cc" then self.cc = a and true or false end
     if self.nat and self:natCmd(c, a) then return end
     if self.state ~= "ready" then return end
     local arg = a == nil and "null" or (type(a) == "boolean" and (a and "true" or "false") or tostring(a))
     self:eval(string.format("kt.cmd(%q, %s)", c, arg))
 end
-function S:setQuality(q)
-    local old = self.quality
-    self.quality = q; self.quality_set_for = nil
-    -- playing from saved addresses: the saved ones of the new quality, else the normal way from here
-    local f = self.fast
-    if f and f.via == "cache" and not f.starting and self.nat and q ~= old and self.want and self.want.id == f.id then
-        local c = self:addrCache()
-        local N = c and c:get(f.id, self:addrOpts(q), os.time())
-        if N then self:natStart(N, self.nat_pos or 0) else self:fastFail("no saved addresses for " .. tostring(q), self.nat_pos, true) end
-    end
-end
+function S:setQuality(q) self.quality = q; self.quality_set_for = nil end
 
 -- Called by the app's poll loop. Drains the pipe; once a second asks the page for its status.
 function S:poll()
-    if next(P.http_open) then P.httpReap() end
-    self:natPending()
-    if self.fast then self:fastTick() end
     if not self.cdp then return end
     if self.cdp.alive then
         self.cdp:poll()
@@ -2348,24 +1424,15 @@ function S:poll()
                 self.state = "ready"
                 self.stage = "ready"
                 if self.layout_json then self:eval("kt.layout(" .. self.layout_json .. ")") end
-                if self.fast then
-                    -- a fast start plays: the page only fetches captions, if they're wanted
-                    self.fast.caps_asked = nil
-                    if self.cc and not self.cues and not self.fast.starting then self:fastCaps() end
-                elseif self.want then self:eval(string.format("kt.load(%q, %d)", self.want.id, math.floor(self.want.start or 0))) end
+                if self.want then self:eval(string.format("kt.load(%q, %d)", self.want.id, math.floor(self.want.start or 0))) end
                 self:emit("status")
             end
             -- asked before a load/reload: describes the old player (its stale error 5 fired recovery
             -- tries 2 and 3 a second apart); the error of the old player can also linger a moment
             if gen ~= self.gen then return end
             if st.e and st.e ~= 0 and self.reload_t and os.time() - self.reload_t < 5 then st.e = 0 end
-            if st.nl and st.nl ~= self.page_nl then self:pageLog(st.nl) end
-            if self.fast then
-                -- the page has nothing to do with this video but its captions (kt.capD)
-                if st.cn and st.cn ~= self.cues_n and st.id == self.fast.id then self.cues_n = st.cn; self:fetchCues(st.id) end
-                return
-            end
             self.mode = st.m
+            if st.nl and st.nl ~= self.page_nl then self:pageLog(st.nl) end
             st = self:natUpdate(st)
             self.status = st
             self:emit("tick", st)
@@ -2422,7 +1489,7 @@ function S:fixFrame(st)
 end
 
 function S:stop(on_done)
-    self:natClose()
+    self:natStop(); self.nat_n = nil
     self.screencasting = false
     self.state = "off"
     -- forget the page session and any frame of the old Chromium: the player must not ack / draw them

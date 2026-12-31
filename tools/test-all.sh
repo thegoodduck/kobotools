@@ -15,11 +15,6 @@ for t in "$ROOT"/apps/*/test.lua; do
     out="$(luajit "$t" 2>&1)" || { echo "FAILED $t"; echo "$out" | tail -5; FAIL=1; continue; }
     echo "ok $(basename "$(dirname "$t")"): $(echo "$out" | tail -1)"
 done
-for t in "$ROOT"/apps/*/*_test.lua "$ROOT"/apps/*/sctest/*_test.lua; do
-    [ -f "$t" ] || continue
-    out="$(cd "$ROOT" && timeout 900 luajit "$t" 2>&1)" || { echo "FAILED $t"; echo "$out" | tail -5; FAIL=1; continue; }
-    echo "ok $(basename "$t"): $(echo "$out" | tail -1)"
-done
 echo "== scripted UI tests"
 for t in "$ROOT"/apps/*/uitest.lua; do
     app="$(basename "$(dirname "$t")" | sed 's/^kt_//; s/\.koplugin$//')"

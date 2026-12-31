@@ -93,16 +93,7 @@ end
 -- thumbnails: decoded + scaled BlitBuffers, cropped to fill (kept for the session)
 ---------------------------------------------------------------------------------------------------
 local Thumbs = { cache = {}, order = {}, queue = {}, pre = {}, dirty = nil, dirty_t = 0 }
--- (a number always: a KOReader without ffi/util.getTimestamp, or a stand-in that returns nothing, gets the
--- socket clock, else whole seconds; the thumbnail loader does arithmetic on it)
-local function clockNow()
-    local fu = require("ffi/util")
-    local t = type(fu.getTimestamp) == "function" and fu.getTimestamp() or nil
-    if type(t) == "number" then return t end
-    local oks, socket = pcall(require, "socket")
-    t = oks and type(socket) == "table" and type(socket.gettime) == "function" and socket.gettime() or nil
-    return type(t) == "number" and t or os.time()
-end
+local function clockNow() return require("ffi/util").getTimestamp() end
 function Thumbs.key(id, kind, w, h) return id .. "|" .. kind .. "|" .. w .. "x" .. h end
 function Thumbs.get(id, kind, w, h) return Thumbs.cache[Thumbs.key(id, kind, w, h)] end
 -- Small images on purpose: decoding is the slow part on the Kobo. Shorts: frame0 is a 268x480 portrait
@@ -287,8 +278,7 @@ function App.sysInfo()
     local hw = tonumber(readLine(CPU_SYS .. "/cpu0/cpufreq/cpuinfo_max_freq") or "")
     out[#out + 1] = string.format("mhz=%s/%s/%s", cur and math.floor(cur / 1000) or "?", max and math.floor(max / 1000) or "?", hw and math.floor(hw / 1000) or "?")
     out[#out + 1] = "online=" .. (readLine(CPU_SYS .. "/online") or "?")
-    -- (the Kobo device's sysfs directory when it is a path; a stand-in Device may answer anything here)
-    local bat = type(Device.battery_sysfs) == "string" and Device.battery_sysfs or "/sys/class/power_supply/battery"
+    local bat = Device.battery_sysfs or "/sys/class/power_supply/battery"
     out[#out + 1] = "bat=" .. (readLine(bat .. "/capacity") or "?") .. "% " .. (readLine(bat .. "/status") or "?")
     local t = tonumber(readLine(bat .. "/temp") or "")
     if t then out[#out + 1] = string.format("battemp=%.1fC", t / 10) end
@@ -324,22 +314,10 @@ function App.tick()
         -- (at A2's 0.12 s interval a 20 ms grid alone cost ~10% of the frame rate)
         if delay == 0.02 and (App.session.frame or App.player.pending or App.session.nat) then
             local r = App.player.engine:readyIn(App.player:mode())
-            -- native: wake when it is time to take the next picture (see PlayerView:natLead); if that
-            -- time has come but ktvdec has no new picture yet, when its next one is due (ktvideo
-            -- waitDelay) instead of every millisecond (paused, or ktvdec slower than the panel)
-            if App.session.nat and not App.player.pending then
-                r = r - App.player:natLead()
-                local why = App.player.nat_wait
-                if why and r < 0.002 then r = App.session.nat:waitDelay(E.now(), why) end
-            end
+            -- native: wake when it is time to take the next picture (see PlayerView:natLead)
+            if App.session.nat and not App.player.pending then r = r - App.player:natLead() end
             -- (due within 2 ms or overdue: come straight back, not a whole 20 ms later)
             if r < delay then delay = math.max(0.001, r) end
-        end
-        -- screencast with early frame requests: also wake when an ack falls due or the asked-for frame
-        -- should be arriving (see PlayerView:scWakeIn)
-        if delay <= 0.02 and App.player.visible and not App.session.nat then
-            local w = App.player:scWakeIn()
-            if w and w < delay then delay = math.max(0.001, w) end
         end
     elseif st == "starting" or st == "loading" then
         delay = 0.3
@@ -832,12 +810,7 @@ function App.playReport()
                 r.fx == "Kobo" and "on the Kobo" or "in Chromium")
             out[#out + 1] = string.format("   per frame: decode %.1f ms, show %.1f ms (screen driver %.1f ms) · %d frames",
                 r.dec or 0, r.pres or 0, r.wait or 0, r.frames)
-            if r.ack then
-                out[#out + 1] = string.format("   frame requests %s · Chromium capture %.0f ms (ack to frame)", r.ack, r.cap or 0)
-            end
         end
-        if r.opts and r.opts ~= "" then out[#out + 1] = "   experiments: " .. tostring(r.opts) end
-        if r.lat and r.lat ~= "" then out[#out + 1] = "   " .. tostring(r.lat):gsub("\n", "\n   ") end
         local b = r.breaks or {}
         local tail = r.ended and (" · " .. r.ended) or ""
         if #b == 0 then out[#out + 1] = "   stream: no breaks" .. tail
@@ -1437,19 +1410,6 @@ function App.calTable(mode, gains)
     for i = 1, 3 do t[i] = { math.floor(m[i] * gains[i] * 1000 + 0.5) / 1000, ex } end
     return t
 end
--- Settings > "Dither on the Kobo's CPU (Native, B&W modes)" (nat_cpu_dither, off by default): for the
--- black & white / grey modes the Native engine's ktvdec dithers the picture itself, with the mode's
--- brightness / contrast (and the calibration's) folded into its grey curve, at the video rectangle's size;
--- nothing is upscaled, coloured or sharpened here and the panel's own dither is off for these frames.
--- -> nil (setting off, or a mode it doesn't fit) or { fmt = "y8d" | "y8d16", curve = { A, D } }
-function App.natPre(mode)
-    if not App.store:get("nat_cpu_dither", false) then return nil end
-    local fmt = E.preDitherFmt(mode)
-    if not fmt then return nil end
-    -- the CSS chain as Chromium would get it (gamma as brightness / contrast), folded to v' = A v + D
-    local _, A, D = E.parseCSS((App.calibFilter(mode, nil, false)))
-    return { fmt = fmt, curve = { A, D } }
-end
 -- colour correction done on the Kobo (ktyt_eink applyFX) instead of by Chromium's CSS filters
 function App.colorOnKobo() return App.store:get("colorfx", true) end
 -- the unsharp mask for the chosen strength (nil = off); rebuilt only when the setting changes
@@ -1548,7 +1508,6 @@ function App.tune(view)
         App.store:flush()
         if view and App.session and view.geometry then
             view.geo = view:geometry()
-            if view.natLook then view:natLook() end
             App.session:applyGeometry(view.geo, true)
             if view.engine then view.engine:resetStats() end
             view.first_frame = true
@@ -1714,47 +1673,6 @@ function App.openSettings()
             { icon = "⏱", icon_bg = K.C.teal, text = "Wait for panel between frames: " .. (s:get("wait_panel", true) and "on" or "off"),
               sub = "Off = faster fast modes (A2/DU). Turn on if the picture smears or stutters", fn = function()
                 s:set("wait_panel", not s:get("wait_panel", true)); s:flush(); E.wait_complete = s:get("wait_panel", true) end },
-            { icon = "⏲", icon_bg = K.C.teal, text = "Latency log: " .. (({ off = "off", on = "on", probe = "on + exact timings" })[s:get("lat_log", "off")] or "off"),
-              sub = "Times every screen update (Playback report). Exact timings pause one frame in 25", fn = function()
-                s:set("lat_log", ({ off = "on", on = "probe", probe = "off" })[s:get("lat_log", "off")] or "off"); s:flush()
-                E.configure(function(k, d) return s:get(k, d) end); App.refreshTop() end },
-            { icon = "░", icon_bg = K.C.orange, text = "Colour dither (fast modes): " .. (({ off = "hardware", bluenoise = "blue noise", bayer = "Bayer grid" })[s:get("sw_dither", "off")] or "hardware"),
-              sub = "Experimental: a stable pattern flips fewer pixels per frame (less ghosting)", fn = function()
-                s:set("sw_dither", ({ off = "bluenoise", bluenoise = "bayer", bayer = "off" })[s:get("sw_dither", "off")] or "off"); s:flush()
-                E.configure(function(k, d) return s:get(k, d) end); App.refreshTop() end },
-            { icon = "◐", icon_bg = K.C.purple, text = "DU before A2: " .. (s:get("a2_prep", false) and "on" or "off"),
-              sub = "Experimental: black & white motion starts from clean black & white after a colour redraw", fn = function()
-                s:set("a2_prep", not s:get("a2_prep", false)); s:flush()
-                E.configure(function(k, d) return s:get(k, d) end); App.refreshTop() end },
-            { icon = "▭", icon_bg = K.C.blue, text = "One rectangle for full-screen motion: " .. ((s:get("flow_bbox", 0) or 0) > 0 and "on" or "off"),
-              sub = "Experimental (Flow modes): one screen update instead of many when nearly everything moved", fn = function()
-                s:set("flow_bbox", (s:get("flow_bbox", 0) or 0) > 0 and 0 or 0.85); s:flush()
-                E.configure(function(k, d) return s:get(k, d) end); App.refreshTop() end },
-            { icon = "▦", icon_bg = K.C.blue, text = "Flow rectangles: " .. (s:get("flow_merge", "cost") == "legacy" and "legacy" or "cost model"),
-              sub = "Experimental (Flow modes): how changed blocks become screen updates. Cost model: fewest updates for the area; legacy: the older merge", fn = function()
-                s:set("flow_merge", s:get("flow_merge", "cost") == "legacy" and "cost" or "legacy"); s:flush()
-                E.configure(function(k, d) return s:get(k, d) end); App.refreshTop() end },
-            { icon = "↓", icon_bg = K.C.green or K.C.blue, text = "Download ahead (Native): " .. (s:get("yt_cache", "off") == "ahead" and "on" or "off"),
-              sub = "Native engine: saves the video to the Kobo up to 3 min ahead of the picture (no Wi-Fi stalls, quick seeks); a video saved to the end plays again with no network", fn = function()
-                s:set("yt_cache", s:get("yt_cache", "off") == "ahead" and "off" or "ahead"); s:flush(); App.refreshTop() end },
-            { icon = "MB", icon_bg = K.C.green or K.C.blue, text = "Download-ahead storage: " .. PL.cacheSizeName(s:get("yt_cache_mb", 2048)),
-              sub = "Most space the saved videos may take on the Kobo; the least recently played go first", fn = function()
-                local names = {}
-                for i, mb in ipairs(PL.CACHE_SIZES) do names[i] = PL.cacheSizeName(mb) end
-                K.choose("Download-ahead storage", names, function(i)
-                    s:set("yt_cache_mb", PL.CACHE_SIZES[i]); s:flush(); App.refreshTop() end) end },
-            { icon = "PC", icon_bg = K.C.navy or K.C.blue, text = "PC transcode (Native): " .. (s:get("yt_pc_transcode", false) and "on" or "off"),
-              sub = "Needs the PC bridge (tools/cc-bridge.py) running with yt-dlp and ffmpeg installed on the PC. The PC makes the video at the screen's size: less work for the Kobo, and videos start without Chromium. If the PC doesn't answer, Chromium plays as usual", fn = function()
-                s:set("yt_pc_transcode", not s:get("yt_pc_transcode", false)); s:flush(); App.refreshTop() end },
-            { icon = "▒", icon_bg = K.C.teal, text = "Dither on the Kobo's CPU (Native, B&W modes): " .. (s:get("nat_cpu_dither", false) and "on" or "off"),
-              sub = "Experimental: in the Black & white and Greyscale modes the Native engine dithers the picture itself (a stable pattern, at full size) and the panel shows it as it is. Not used by Flow greyscale or the colour modes", fn = function()
-                s:set("nat_cpu_dither", not s:get("nat_cpu_dither", false)); s:flush()
-                if App.player and App.player.visible and App.player.item then App.player:natLook() end
-                App.refreshTop() end },
-            { icon = "⇄", icon_bg = K.C.teal, text = "Frame requests (Chromium): " .. (({ auto = "automatic", early = "1 ahead", early2 = "2 ahead", classic = "classic" })[s:get("sc_ack", "auto")] or "automatic"),
-              sub = "How many frames Chromium makes ahead (automatic: 2 when it is the bottleneck, else 1). Classic: the old timing", fn = function()
-                local n = ({ auto = "early", early = "early2", early2 = "classic", classic = "auto" })[s:get("sc_ack", "auto")] or "auto"
-                s:set("sc_ack", n); s:flush(); App.refreshTop() end },
             { icon = "⚙", icon_bg = K.C.red or RED, text = "Full CPU speed while playing: " .. (s:get("cpu_boost", true) and "on" or "off"),
               sub = "Much smoother on battery; uses a little more battery", fn = function() s:set("cpu_boost", not s:get("cpu_boost", true)); s:flush() end },
             { icon = "⚡", icon_bg = K.C.teal, text = "Warm up player at start: " .. (s:get("prewarm", true) and "on" or "off"),
@@ -2047,18 +1965,13 @@ function PlayerView:endDiag()
         fps = d.fps_n > 0 and d.fps_s / d.fps_n or 0, dec = d.n > 0 and d.dec / d.n * 1000 or 0,
         pres = d.n > 0 and d.pres / d.n * 1000 or 0, wait = d.n > 0 and d.wait / d.n * 1000 or 0,
         frames = d.n, breaks = d.breaks, ended = d.ended,
-        ack = d.ack, cap = d.cap and d.cap * 1000 or nil,
-        opts = E.activeOptions and E.activeOptions() or nil,
-        lat = self.engine and self.engine.latText and self.engine:latText() or nil,
     })
-    if self.engine and self.engine.latCSV then pcall(self.engine.latCSV, self.engine, K.dataDir("youtube") .. "/latency.csv") end
     while #log > 12 do table.remove(log) end
     App.store:set("playlog", log); App.store:flush()
 end
 
 function PlayerView:open(it, list, idx)
     self:endDiag()
-    if self.engine and self.engine.latReset then self.engine:latReset() end
     self.diag = { t0 = os.time(), title = tostring(it.title or it.id or "?"), n = 0, dec = 0, pres = 0, wait = 0,
         fps_s = 0, fps_n = 0, breaks = {} }
     self.item, self.list, self.idx = it, list or { it }, idx or 1
@@ -2080,13 +1993,12 @@ function PlayerView:open(it, list, idx)
     Thumbs.trim(36)
     local mem = PL.memAvailableMB()
     if mem and mem < 150 then pcall(N.stopDownloads) end
-    -- (S:load starts Chromium when it is needed: not for a Native fast start from the PC or saved addresses)
+    if S.state == "dead" or S.state == "failed" or S.state == "off" then S:start() end
     if App.store:get("cpu_boost", true) then App.cpuBoost(true) end
     S:setQuality(App.store:get("quality", "small"))
-    self:natLook()
+    S:setNativeLook(self:mode().grey)
     S:applyGeometry(self.geo)
     local start = (not it.short) and App.store:resumePos(it.id) or 0
-    S.cc = App.store:get("cc", true) -- (known before the load: a PC bridge start asks for the caption track)
     S:load(it.id, start)
     S:cmd("cc", App.store:get("cc", true))
     S:cmd("vol", App.volume())
@@ -2102,14 +2014,9 @@ function PlayerView:open(it, list, idx)
     App.schedule(0.05)
 end
 
--- the Native engine's picture format for the mode (and Settings > Dither on the Kobo's CPU)
-function PlayerView:natLook()
-    local mode = self:mode()
-    App.session:setNativeLook(mode.grey, App.natPre(mode))
-end
 function PlayerView:applyCapture()
     self.geo = self:geometry()
-    self:natLook()
+    App.session:setNativeLook(self:mode().grey)
     App.session:applyGeometry(self.geo, true)
     App.session:startScreencast(self:mode().jpeg, true)
 end
@@ -2122,7 +2029,7 @@ function PlayerView:close()
     if self.item and self.status and self.status.t then App.store:setResume(self.item.id, self.status.t, self.status.d); App.store:flush() end
     S:cmd("pause")
     S:stopScreencast()
-    S:natClose() -- ktvdec stops, and the PC bridge's work on it (a new open() loads the video again)
+    S:natStop(); S.nat_n = nil -- (a new open() loads the video again)
     App.cpuBoost(false)
     self.visible = false
     self:setAwake(false)
@@ -2149,28 +2056,6 @@ function PlayerView:natLead()
     return math.min(0.15, math.max(0.012, d * 1.15 + 0.008))
 end
 
--- the screencast flow control (see PL.newFlow); Settings > "Frame requests" picks its mode
-function PlayerView:scFlow()
-    local m = App.store:get("sc_ack", "auto")
-    if not self.flow then self.flow = PL.newFlow(m) else self.flow:setMode(m) end
-    return self.flow
-end
--- early frame requests: seconds until the poll loop should run again for the screencast (an ack falls
--- due, or the asked-for frame should be arriving), or nil
-function PlayerView:scWakeIn()
-    local S, flow = App.session, self.flow
-    if not flow or not flow.depth or S.nat then return nil end
-    local mode = self:mode()
-    local now = E.now()
-    local ri = self.engine:readyIn(mode)
-    local a = flow:ackIn(S, now, ri, ri + (now - self.engine.last_present), S.frame ~= nil or self.pending ~= nil, self.engine.frames)
-    local b = flow:arrivalIn(now)
-    -- once the frame is due, look every 8 ms (the 20 ms grid cost ~10 ms of every frame)
-    if b then b = math.max(b, 0.008) end
-    if a and b then return math.min(a, b) end
-    return a or b
-end
-
 -- Called by the poll loop: show the newest screencast frame when the panel can take it.
 function PlayerView:frameTick()
     local S = App.session
@@ -2178,19 +2063,37 @@ function PlayerView:frameTick()
     local f = S.frame
     local mode = self:mode()
     local st = self.status or {}
-    -- Screencast flow control (PL.newFlow, ktyt_player.lua): Chromium captures a new frame only when
-    -- we ack one, so the held frame (S.held) is acked about one capture latency before the panel can
-    -- show the frame that ack asks for (as soon as a frame arrives when Chromium is the bottleneck), and
-    -- a fixed number of frames is parked so Chromium works 1 or 2 frames ahead (Settings > Frame requests).
-    local flow = self:scFlow()
-    flow:observe(S, f, self.engine:readyIn(mode), self.pending ~= nil)
-    local function maybeAck()
-        if S.nat then return end
-        local ri = self.engine:readyIn(mode)
-        flow:maybeAck(S, E.now(), ri, ri + (E.now() - self.engine.last_present), S.frame ~= nil or self.pending ~= nil,
-            self.engine.frames, st.s == 1 and S.screencasting)
+    -- Screencast flow control. Chromium 150 keeps ~3 frames in flight and only captures again when one is
+    -- acked; frames we replace without acking keep their slot, so in steady state each ack buys exactly one
+    -- capture. We hold the newest frame unacked (S.held) and ack it once per shown frame, a little *before*
+    -- the panel is ready -- about one capture latency ahead (measured) -- so the next frame is captured
+    -- and encoded while the panel is still busy, and is fresh when it frees up. (Acking only when ready
+    -- put the whole capture+encode time in front of every frame.)
+    if f and f ~= self.seen_frame then
+        self.seen_frame = f
+        if self.ack_t and f.rt then
+            local lat = f.rt - self.ack_t
+            if lat > 0 and lat < 2 then
+                self.cap_lat = self.cap_lat and (self.cap_lat * 0.8 + lat * 0.2) or lat
+                -- slow-falling peak: Chromium's capture time spikes now and then (a keyframe, its GC);
+                -- an average-based lead let those frames arrive late = a visible hitch every few seconds
+                self.cap_hi = math.max(lat, (self.cap_hi or lat) * 0.97)
+            end
+        end
+        self.ack_t = nil
+        S.held = f
     end
-    maybeAck()
+    -- never sit on a frame for long (a failed decode shows nothing, so no new shown frame would unlock it)
+    if S.held and S.held.rt and E.now() - S.held.rt > 1 then self.acked_at = nil end
+    if S.held and self.acked_at ~= self.engine.frames then
+        local lead = math.min(0.35, math.max((self.cap_lat or 0.1) * 1.25, (self.cap_hi or 0) * 1.1) + 0.03)
+        if self.engine:readyIn(mode) <= lead then
+            S:ackFrame(S.held)
+            S.held = nil
+            self.acked_at = self.engine.frames
+            self.ack_t = E.now()
+        end
+    end
     -- Decode a frame as soon as it arrives, while the panel is still busy with the previous one, and
     -- present it the moment the panel is ready: decode / colour / sharpen / upscale then cost nothing
     -- in the frame period (they used to sit between "panel ready" and "frame sent", every frame).
@@ -2204,26 +2107,16 @@ function PlayerView:frameTick()
     -- take the newest picture one processing time before the panel is free: colour / sharpen / upscale
     -- then overlap the running refresh (as with the screencast) instead of sitting between "panel
     -- ready" and "frame sent", yet still run once per shown frame, not on all of ktvdec's pictures
-    -- (look first, then get a buffer: while waiting for ktvdec's next picture this runs every few ms)
-    self.nat_wait = nil
     if nat and not self.pending and self.engine:readyIn(mode) <= self:natLead() then
-        local t = E.now()
-        local ok, why = nat:fresh(t)
-        if ok then
-            local buf = self.decoder:buffer(nat.w, nat.h, nat.bpp == 1 and Blitbuffer.TYPE_BB8 or Blitbuffer.TYPE_BBRGB32, self.frame_bb)
-            nat_pts, why = nat:take(buf, t)
-            if nat_pts then nat_img = buf end
-        end
-        if not nat_pts then self.nat_wait = why or "same" end -- App.tick: when to look again
+        local buf = self.decoder:buffer(nat.w, nat.h, nat.bpp == 1 and Blitbuffer.TYPE_BB8 or Blitbuffer.TYPE_BBRGB32, self.frame_bb)
+        nat_pts = nat:take(buf)
+        if nat_pts then nat_img = buf end
     end
     if f or nat_img then
         local x, y, w, h = self:videoRect()
         local t_dec = E.now()
         local bgr = Screen.isBGRFrameBuffer and Screen:isBGRFrameBuffer()
         local ok, img
-        -- frames ktvdec already dithered (Settings > Dither on the Kobo's CPU): at full size, curve applied,
-        -- so no colour pass, no sharpening (it would break the pattern) and no upscale here
-        local pre = nat_img and S.natPredithered and S:natPredithered()
         if nat_img then
             ok, img = true, nat_img
         else
@@ -2231,16 +2124,16 @@ function PlayerView:frameTick()
             local data = require("mime").unb64(f.data)
             ok, img = pcall(self.decoder.decode, self.decoder, data, not mode.grey, self.frame_bb)
         end
-        if ok and img and self.fx and not pre then
+        if ok and img and self.fx then
             local okfx, e = pcall(E.applyFX, img, self.fx, bgr)
             if not okfx then logger.warn("kt_youtube colour:", e); self.fx = nil end
         end
-        local sharp = ok and img and not pre and App.sharpener()
+        local sharp = ok and img and App.sharpener()
         if sharp then
             local oks, e = pcall(E.sharpen, img, sharp, bgr)
             if not oks then logger.warn("kt_youtube sharpen:", e); App.sharp_off = true end
         end
-        if ok and img and not pre and (img:getWidth() < w - 8 or img:getHeight() < h - 8) then
+        if ok and img and (img:getWidth() < w - 8 or img:getHeight() < h - 8) then
             -- reduced-size capture: back up to the video rectangle
             local ok2, up = pcall(E.upscale, img, w, h, self.upscaler, self.frame_bb)
             if ok2 then img = up else ok, img = false, up end
@@ -2250,7 +2143,7 @@ function PlayerView:frameTick()
             local cue = S:cueAt(nat_pts)
             if cue then pcall(self.drawCue, self, img, cue) end
         end
-        self.pending = (ok and img) and { img = img, dec = E.now() - t_dec, pre = pre } or nil
+        self.pending = (ok and img) and { img = img, dec = E.now() - t_dec } or nil
         if nat_img and self.pending then
             -- running average of the processing time: how early natLead() takes the next picture
             local d = self.pending.dec
@@ -2280,8 +2173,7 @@ function PlayerView:frameTick()
             self.first_frame = false
             local prev = self.frame_bb
             if prev and (prev:getType() ~= img:getType()) then prev = nil end
-            -- (pre-dithered frames: the same mode with the panel's dither off)
-            self.engine:present(img, prev, ox, oy, x, y, w, h, pend.pre and E.preDithered(mode) or mode, { hq = hq })
+            self.engine:present(img, prev, ox, oy, x, y, w, h, mode, { hq = hq })
             -- the progress / info line rides along with the frame (same waveform, sent right after it)
             -- instead of a separate refresh at a random moment that held up the next frame
             local ir = self.info_due
@@ -2303,10 +2195,9 @@ function PlayerView:frameTick()
                     local f = self.engine:fps()
                     if f > 0 then d.fps_s, d.fps_n = d.fps_s + f, d.fps_n + 1 end
                     d.mode, d.size, d.fx = mode.key, iw .. "×" .. ih, self.fx and "Kobo" or "Chromium"
-                    if not S.nat and flow.cap_lat then d.ack, d.cap = flow.mode .. (flow:ahead() and (", " .. flow:ahead() .. " ahead") or ""), flow.cap_lat end
                 end
                 logger.info(string.format("kt_youtube perf: %s %dx%d decode %.1f ms, present %.1f ms (driver wait %.1f), %.2f fps",
-                    mode.key, iw, ih, pf.dec / pf.n * 1000, pf.pres / pf.n * 1000, (self.engine.sub_wait or 0) / pf.n * 1000, self.engine:fps()) .. string.format(", capture %.0f ms, requests %s/%s ahead | ", (flow.cap_lat or 0) * 1000, flow.mode, tostring(flow:ahead() or "?")) .. App.sysInfo())
+                    mode.key, iw, ih, pf.dec / pf.n * 1000, pf.pres / pf.n * 1000, (self.engine.sub_wait or 0) / pf.n * 1000, self.engine:fps()) .. string.format(", capture %.0f ms | ", (self.cap_lat or 0) * 1000) .. App.sysInfo())
                 self.perf = nil
                 self.engine.sub_wait = 0
             end
@@ -2333,8 +2224,6 @@ function PlayerView:frameTick()
             self.paused_hq = false
             self.last_frame_t = os.time()
         end
-        -- Chromium-bound: the ack can be due the moment a frame is shown, not one poll tick later
-        if flow.depth then maybeAck() end
     elseif st.s == 2 and not self.paused_hq and self.frame_bb and self.last_frame_t and os.time() - self.last_frame_t >= 1 then
         -- paused: redraw the still frame in full quality once
         self.paused_hq = true
@@ -2568,10 +2457,7 @@ function PlayerView:paintTo(bb, x0, y0)
             math.min(self.frame_bb:getWidth(), vw), math.min(self.frame_bb:getHeight(), vh))
     else
         local msg
-        if S.fast then msg = S.fast.via == "bridge" and "Loading video from the PC…" or "Loading video…"
-        elseif S.state == "ready" then msg = "Loading video…"
-        elseif S.state == "missing" and S.fast_why then
-            msg = "Couldn't play it from the PC (" .. tostring(S.fast_why) .. ") and the Chromium bundle is not installed.\nCheck cc-bridge.py on the PC, or install kobotools with ./install.sh."
+        if S.state == "ready" then msg = "Loading video…"
         elseif S.state == "missing" then msg = "The Chromium bundle is not installed.\nInstall kobotools with ./install.sh (it copies .adds/chromium)."
         elseif (S.state == "dead" or S.state == "failed") and self.restarting then msg = S.stage .. "\nRestarting the player…"
         elseif S.state == "dead" or S.state == "failed" then
@@ -2814,7 +2700,7 @@ end
 
 function PlayerView:togglePlay()
     local S = App.session
-    if not S.nat and (S.state == "dead" or S.state == "failed" or S.state == "off") then return self:open(self.item, self.list, self.idx) end
+    if S.state == "dead" or S.state == "failed" or S.state == "off" then return self:open(self.item, self.list, self.idx) end
     S:cmd("toggle")
     UIManager:scheduleIn(0.6, function() if self.visible then UIManager:setDirty(self, "ui") end end)
 end
@@ -2886,13 +2772,8 @@ function PlayerView:onBack() self:close(); return true end
 function App.play(it, list, idx)
     if not it or not it.id then return end
     if App.session.state == "missing" then
-        -- no Chromium: the Native engine can still play from the PC bridge (PC transcode) or saved addresses
-        local ok, why = App.session:canPlayWithoutChromium(it.id)
-        if not ok then
-            K.info("Can't play: the Chromium bundle (.adds/chromium) is not installed, and the PC can't play it instead ("
-                .. tostring(why) .. ").\nInstall kobotools with ./install.sh, or turn on Settings > PC transcode (Native) with tools/cc-bridge.py running on the PC.", 10)
-            return
-        end
+        K.info("Playing needs the Chromium bundle (.adds/chromium). Install kobotools with ./install.sh, it is copied together with the apps.", 8)
+        return
     end
     if not App.player then App.player = PlayerView:new{} end
     local mem = PL.memAvailableMB()
@@ -2976,13 +2857,12 @@ function App.open(on_close)
     App.store = A.Store.open(K.dataDir("youtube"))
     E.dither_algo = App.store:get("dither2", "auto")
     E.wait_complete = App.store:get("wait_panel", true)
-    E.configure(function(k, d) return App.store:get(k, d) end)
     local force_mode = os.getenv("KT_YOUTUBE_MODE") -- testing
     if force_mode and E.BY_KEY[force_mode] then App.store:set("mode", force_mode) end
     local audio = App.setupSound()
     App.session = PL.new{ W = Screen:getWidth(), H = Screen:getHeight(), codec = App.store:get("codec", "auto"), audio = audio,
         direct = App.store:get("direct", true), native = App.engine() == "native", store = App.store,
-        crash_log = K.dataDir("youtube") .. "/crash-log.txt", addr_cache = K.dataDir("youtube") .. "/addr-cache.json" }
+        crash_log = K.dataDir("youtube") .. "/crash-log.txt" }
     App.restarts = {}
     App.session:on("tick", function(st) if App.player and App.player.visible then App.player:onStatus(st) end end)
     App.session:on("status", function()
@@ -3052,8 +2932,6 @@ function App.open(on_close)
     UIManager:scheduleIn(2, warm)
 end
 
--- scripted UI tests under ktmock (KT_MOCK_SCRIPT, see uitest.lua) reach the app's tables
-if os.getenv("KT_MOCK_SCRIPT") then rawset(_G, "KT_YOUTUBE_APP", App) end
 _G.KT_APPS = rawget(_G, "KT_APPS") or {}
 _G.KT_APPS.youtube = function(on_close) App.open(on_close) end
 
