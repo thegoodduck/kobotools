@@ -229,7 +229,7 @@ static inline uint8_t clamp8(int v) { return v < 0 ? 0 : (v > 255 ? 255 : (uint8
 // onto a constant): no sum can saturate 16 bits, so this too gives the same bytes.
 static inline __attribute__((always_inline)) void yuv2rgbx_t(uint8_t *d, const uint8_t *y, const uint8_t *ua,
                                                              const uint8_t *ub, const uint8_t *va, const uint8_t *vb,
-                                                             int w, int n, const int rgb) {
+                                                             int w, int n, const int rgb, const int blend) {
     int i = 0;
 #ifdef KTV_NEON
     const uint8x8_t k149 = vdup_n_u8(149), k128 = vdup_n_u8(128), xff = vdup_n_u8(255);
@@ -238,7 +238,7 @@ static inline __attribute__((always_inline)) void yuv2rgbx_t(uint8_t *d, const u
     for (; i + 16 <= n; i += 16) {
         uint8x8x2_t yv = vld2_u8(y + i);
         uint8x8_t u8 = vld1_u8(ua + i / 2), v8 = vld1_u8(va + i / 2);
-        if (w) {
+        if (blend) {
             u8 = vrshrn_n_u16(vmlal_u8(vmull_u8(u8, wa), vld1_u8(ub + i / 2), wb), 7);
             v8 = vrshrn_n_u16(vmlal_u8(vmull_u8(v8, wa), vld1_u8(vb + i / 2), wb), 7);
         }
@@ -265,7 +265,7 @@ static inline __attribute__((always_inline)) void yuv2rgbx_t(uint8_t *d, const u
 #endif
     for (; i < n; i += 2) {
         int u = ua[i / 2], v = va[i / 2];
-        if (w) { u = (u * (128 - w) + ub[i / 2] * w + 64) >> 7; v = (v * (128 - w) + vb[i / 2] * w + 64) >> 7; }
+        if (blend) { u = (u * (128 - w) + ub[i / 2] * w + 64) >> 7; v = (v * (128 - w) + vb[i / 2] * w + 64) >> 7; }
         int us = u - 128, vs = v - 128;
         int cr = 102 * vs, cg = 25 * us + 52 * vs, cb = 129 * us;
         for (int k = 0; k < 2; k++) {
@@ -276,10 +276,15 @@ static inline __attribute__((always_inline)) void yuv2rgbx_t(uint8_t *d, const u
         }
     }
 }
+// (blend 0: one chroma line as it is, the usual case when chroma was scaled into a line buffer)
 static void yuv2bgrx(uint8_t *d, const uint8_t *y, const uint8_t *ua, const uint8_t *ub, const uint8_t *va,
-                     const uint8_t *vb, int w, int n) { yuv2rgbx_t(d, y, ua, ub, va, vb, w, n, 0); }
+                     const uint8_t *vb, int w, int n) { yuv2rgbx_t(d, y, ua, ub, va, vb, w, n, 0, 0); }
 static void yuv2rgbx(uint8_t *d, const uint8_t *y, const uint8_t *ua, const uint8_t *ub, const uint8_t *va,
-                     const uint8_t *vb, int w, int n) { yuv2rgbx_t(d, y, ua, ub, va, vb, w, n, 1); }
+                     const uint8_t *vb, int w, int n) { yuv2rgbx_t(d, y, ua, ub, va, vb, w, n, 1, 0); }
+static void yuv2bgrx_b(uint8_t *d, const uint8_t *y, const uint8_t *ua, const uint8_t *ub, const uint8_t *va,
+                       const uint8_t *vb, int w, int n) { yuv2rgbx_t(d, y, ua, ub, va, vb, w, n, 0, 1); }
+static void yuv2rgbx_b(uint8_t *d, const uint8_t *y, const uint8_t *ua, const uint8_t *ub, const uint8_t *va,
+                       const uint8_t *vb, int w, int n) { yuv2rgbx_t(d, y, ua, ub, va, vb, w, n, 1, 1); }
 
 // limited -> full range grey
 static void y2grey(uint8_t *d, const uint8_t *y, int n) {
@@ -395,8 +400,8 @@ static void do_row(KtvConv *c, const uint8_t *const src[3], const int srcs[3], i
         ua = ub = pline(c, 1, src, srcs, c->yc[r], c->wyc[r]);
         va = vb = pline(c, 2, src, srcs, c->yc[r], c->wyc[r]);
     }
-    if (c->fmt == KTV_RGBX) yuv2rgbx(d, ly, ua, ub, va, vb, w, c->fw);
-    else yuv2bgrx(d, ly, ua, ub, va, vb, w, c->fw);
+    if (c->fmt == KTV_RGBX) (w ? yuv2rgbx_b : yuv2rgbx)(d, ly, ua, ub, va, vb, w, c->fw);
+    else (w ? yuv2bgrx_b : yuv2bgrx)(d, ly, ua, ub, va, vb, w, c->fw);
 }
 
 // rotate plane s (w x h) by rot into d (h x w, line size h): 90 clockwise d(x, y) = s(y, h-1-x),
