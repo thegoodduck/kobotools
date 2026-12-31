@@ -15,6 +15,13 @@ Updates (the Kobo's Updates app) are served from this checkout's apps/ folder, o
 a git branch: the bridge fetches it from GitHub at most once a minute and serves the files straight
 from git, so a branch reaches the Kobo without merging it to master or touching this checkout.
 
+YouTube for the Kobo (optional, /api/yt/*): with yt-dlp and ffmpeg installed on this PC, the YouTube app's
+Native engine can play videos that the PC fetched and transcoded to exactly the Kobo player's size, H.264
+Baseline at 10 fps with AAC sound (about 2.3-2.7x less decoding work on the Kobo; see "YouTube for the Kobo"
+below). Setup: `pipx install yt-dlp` (or `pip install --user -U yt-dlp`; keep it updated, YouTube changes
+often) and ffmpeg from the distribution (`sudo apt install ffmpeg`), then run this bridge as usual and turn
+on "yt_pc_transcode" in the YouTube app's settings. Transcodes are kept in ~/.cache/kobotools/yt (4 GB).
+
 Security: anyone with the token can type into your Claude Code sessions (= run commands on this
 PC). The token lives in ~/.config/kobotools/cc-bridge.json (mode 600); every request must carry
 it. Use it on a home network only. Stdlib only, no dependencies.
