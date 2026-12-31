@@ -92,6 +92,44 @@ bc = C.bridgeConfig(tmpd .. "/cc")
 check(bc and bc.host == "10.0.0.2", "ccremote's saved settings win")
 
 ---------------------------------------------------------------------------------------------------
+-- the hook in ktyt_player.lua's S:natStart, with KOReader stubbed: what reaches ktvdec
+---------------------------------------------------------------------------------------------------
+do
+    local started, evals = {}, {}
+    local stub = {
+        ["ui/uimanager"] = {}, ["ffi/util"] = {}, ["ffi/posix_h"] = true, ["libs/libkoreader-lfs"] = {}, rapidjson = {},
+        logger = { info = function() end, warn = function() end, dbg = function() end, err = function() end },
+        device = { screen = {} },
+        ktvideo = { available = function() return true end, caFile = function() return "/ca.crt" end,
+                    start = function(o) started[#started + 1] = o; return { stop = function() end } end },
+    }
+    local saved = {}
+    for k, v in pairs(stub) do saved[k] = package.loaded[k]; package.loaded[k] = v end
+    local realCache = package.loaded["ktyt_cache"]
+    local okP, P = pcall(dofile, HERE .. "/ktyt_player.lua")
+    if check(okP and type(P) == "table", "ktyt_player.lua loads with stubs: " .. tostring(not okP and P or "")) then
+        local s = P.new({ audio = false, store = nil })
+        s.geo = { vw = 1072, vh = 604, rot = 0 }
+        s.eval = function(_, e) evals[#evals + 1] = e end
+        local N = { u = "https://yt/v", a = "https://yt/a", id = "abcdefghijk", itag = 135 }
+        local seen
+        package.loaded["ktyt_cache"] = { forNative = function(n, o) seen = o; return nil end }
+        s:natStart(N, 12)
+        check(started[1] and started[1].url == "https://yt/v" and started[1].start == 12, "hook off: YouTube's address as before")
+        check(seen and seen.w == 1072 and seen.h == 604 and seen.at == 12 and seen.ca == "/ca.crt", "hook gets size, position, CA")
+        package.loaded["ktyt_cache"] = { forNative = function(n) return { u = "http://127.0.0.1:1/t/v", a = "http://127.0.0.1:1/t/a", via = "ahead" } end }
+        s:natStart(N, 0)
+        check(started[2] and started[2].url == "http://127.0.0.1:1/t/v", "hook on: the local address reaches ktvdec")
+        check(s.nat_N == N, "the page's stream description is kept for restarts")
+        package.loaded["ktyt_cache"] = { forNative = function() error("boom") end }
+        s:natStart(N, 0)
+        check(started[3] and started[3].url == "https://yt/v" and #evals == 0, "hook error: plays YouTube's address, no fallback to Chromium")
+    end
+    for k in pairs(stub) do package.loaded[k] = saved[k] end
+    package.loaded["ktyt_cache"] = realCache
+end
+
+---------------------------------------------------------------------------------------------------
 -- the real worker against a local server
 ---------------------------------------------------------------------------------------------------
 local function sh(cmd)
@@ -216,9 +254,28 @@ srv.serve_forever()
         check(r and r.local_file and r.u == cache .. "/vid1_135.mp4", "complete: startAhead gives the file")
     end
 
+    -- the hook: settings switched on, a stream that isn't cached yet -> the worker's addresses
+    local N = { id = "vidH", itag = 135, u = string.format("http://127.0.0.1:%d/v.mp4?clen=%d&dur=60", port, #vdata),
+                a = AUDIO and string.format("http://127.0.0.1:%d/a.m4a", port) or "", at = 0 }
+    local hs = { v = { yt_cache = "ahead", yt_pc_transcode = true } }
+    function hs:get(k, d) local v = self.v[k]; if v == nil then return d end return v end
+    local M = C.forNative(N, { store = hs, ua = "KT-test", dir = cache, luajit = LUAJIT, linger = 2, bridge = false })
+    check(M and M.via == "ahead" and M.u:match("^http://127%.0%.0%.1:%d+/%x+/v$"), "hook: local server address (" .. tostring(M and M.u) .. ")")
+    check(N.u:find("v.mp4"), "hook: the page's description is left alone")
+    check(not AUDIO or (M and M.a:match("/a$")), "hook: sound through the local server too")
+    local M2 = C.forNative(N, { store = hs, ua = "KT-test", dir = cache, luajit = LUAJIT, linger = 2 })
+    check(M2 and M and (M2.u == M.u or M2.via == "file"), "hook again (restart): same worker (or the file, if already complete)")
+    check(M and curl(M.u) == vdata, "hook's address serves the video")
+    check(waitGone("vidH_135", 12), "hook's worker quits")
+    local M3 = C.forNative(N, { store = hs, ua = "KT-test", dir = cache, luajit = LUAJIT, linger = 2 })
+    check(M3 and M3.via == "file" and M3.u == cache .. "/vidH_135.mp4", "hook after the download: the file itself (" .. tostring(M3 and M3.via) .. " " .. sh("ls " .. cache):gsub("\n", " ") .. ")")
+
     -- 2. slow server (500 KB/s): the player starts before the download ends; window ahead; resume; relay
     local port2, log2 = server(500 * 1024)
+    -- chunks and the relay distance scaled to the clip (defaults: 4 MB and 3 MB)
+    local CK = math.min(C.CHUNK, math.floor(#vdata / 16))
     local job2 = { dir = cache, key = "vid2_135", linger = 2, tok = "tok2", ua = "KT-test", ahead = 5, dur = 60, whole = false,
+                   chunk = CK, jump = math.floor(CK * 3 / 4),
                    streams = { v = { url = string.format("http://127.0.0.1:%d/r/v.mp4", port2), total = #vdata } } }
     t0 = C.now()
     st = startWorker(job2)
@@ -230,18 +287,24 @@ srv.serve_forever()
         check(head == vdata:sub(1, 65536), "first 64 KB before the download is done")
         print(string.format("worker (500 KB/s link): first 64 KB served %.2f s after start", t_first))
         check(t_first < 1.5, "first bytes come at once, not after the whole file")
+        sleep(1.5)
+        local s1 = C.readTable(cache .. "/vid2_135.st")
+        local have1 = s1 and s1.streams.v.have or 0
+        -- the window: 5 s of the 60 s the job claims, at least 2 chunks; then it stops, not at the end
+        local win = math.max(math.floor(5 * #vdata / 60), 2 * CK)
+        check(have1 <= win + CK and have1 > 0, "download held at the window ahead (" .. have1 .. " bytes, window " .. win .. ")")
         -- far seek: relayed, not saved
-        local off = #vdata - 300000
-        local tail = curl(base .. "v", off .. "-" .. (off + 99999))
-        check(tail == vdata:sub(off + 1, off + 100000), "far seek relayed from the server: right bytes")
+        local off = math.floor(#vdata / 2)
+        local tail = curl(base .. "v", off .. "-" .. (off + CK - 1))
+        check(tail == vdata:sub(off + 1, off + CK), "far seek relayed from the server: right bytes")
         local reqs = readAll(log2) or ""
-        check(reqs:find("bytes=" .. off .. "%-" .. (off + 99999)), "relay asked the server for exactly that range")
+        check(reqs:find("bytes=" .. off .. "%-" .. (off + CK - 1)), "relay asked the server for exactly that range")
         check(reqs:find("^/r/v.mp4") and reqs:find("\n/v.mp4"), "redirect followed")
         sleep(1.5)
         local s2 = C.readTable(cache .. "/vid2_135.st")
         local have = s2 and s2.streams.v.have or 0
-        -- 5 s window over 60 s of 8.7 MB = 0.7 MB -> at least 2 chunks (8 MB): stops there, not at the end
-        check(have <= 2 * C.CHUNK + 65536 and have > 0, "download held at the window ahead (" .. have .. " bytes)")
+        check(have > have1 and have <= off + CK + win + CK and have < #vdata,
+            "after the far seek the download went on towards it, then held (" .. have .. " bytes)")
         check((s2 and s2.streams.v.rate or 0) > 100 * 1024, "download rate reported (" .. tostring(s2 and math.floor(s2.streams.v.rate)) .. " B/s)")
         check(waitGone("vid2_135", 12), "worker 2 quits after the player left")
         local parthave = #(readAll(cache .. "/vid2_135.mp4.part") or "")

@@ -114,10 +114,10 @@ end
 
 -- the window ahead: the player at byte `pos` of `total` bytes lasting `dur` s, `ahead` s in front
 -- (0 = everything). Returns the byte not to download past (nil: no limit).
-function C.aheadLimit(pos, total, dur, ahead)
+function C.aheadLimit(pos, total, dur, ahead, chunk)
     if not ahead or ahead <= 0 or not total or not dur or dur <= 0 then return nil end
     local bps = total / dur
-    return math.floor(pos + math.max(ahead * bps, 2 * C.CHUNK))
+    return math.floor(pos + math.max(ahead * bps, 2 * (chunk or C.CHUNK)))
 end
 
 -- will a request at byte `off` be served from the file (or wait for it), or relayed from YouTube?
@@ -556,7 +556,7 @@ function W.new(job)
     local w = setmetatable({ job = job, streams = {}, clients = {}, last_client = now(), t_status = 0 }, W)
     for name, s in pairs(job.streams or {}) do
         local final, part = C.paths(job.dir, job.key, name)
-        local st = { name = name, url = s.url, total = s.total, final = final, part = part, have = 0,
+        local st = { name = name, url = s.url, total = (s.total or 0) > 0 and s.total or nil, final = final, part = part, have = 0,
                      rate = 0, t0 = nil, b0 = 0 }
         local f = io.open(final, "rb")
         if f then -- already complete
@@ -589,9 +589,9 @@ end
 
 function W:frontDownload(st)
     if st.complete or st.xfer or st.err then return end
-    local limit = C.aheadLimit(self:playerPos(st), st.total, self.job.dur, self.job.ahead or 0)
+    local limit = C.aheadLimit(self:playerPos(st), st.total, self.job.dur, self.job.ahead or 0, self.job.chunk)
     if not self.job.whole and #self.clients == 0 and now() - self.last_client > (self.job.linger or C.LINGER) then return end
-    local s, e = C.nextChunk(st.have, st.total, limit, C.CHUNK)
+    local s, e = C.nextChunk(st.have, st.total, limit, self.job.chunk or C.CHUNK)
     if not s then return end
     if not st.t0 then st.t0, st.b0 = now(), st.have end
     st.xfer = Xfer.new{ url = st.url, s = s, e = e, ua = self.job.ua, ca = self.job.ca,
@@ -646,7 +646,7 @@ function W:serveHead(c)
         "Connection: close\r\n\r\n" })
     c.oi = 1
     c.state = "body"
-    if not st.complete and C.relay(s, st.have, st.total) then -- far past the download: straight from YouTube
+    if not st.complete and C.relay(s, st.have, st.total, self.job.jump) then -- far past the download: straight from YouTube
         c.relay = { buf = {}, n = 0 }
         c.relay.x = Xfer.new{ url = st.url, s = s, e = e, ua = self.job.ua, ca = self.job.ca,
             on_data = function(x, d) c.relay.buf[#c.relay.buf + 1] = d; c.relay.n = c.relay.n + #d end,
@@ -681,7 +681,7 @@ function W:feed(c)
         if st.err or (st.complete and c.pos >= st.have) then return self:drop(c) end
         c.t_wait = c.t_wait or now()
         if now() - c.t_wait > C.WAIT_MAX then return self:drop(c) end
-        if C.relay(c.pos, st.have, st.total) then -- the player went ahead of us after all
+        if C.relay(c.pos, st.have, st.total, self.job.jump) then -- the player went ahead of us after all
             c.out = ""
             self:serveRelayFrom(c)
         end
@@ -927,10 +927,10 @@ function C.startAhead(N, o)
     local st = C.workerStatus(dir, key)
     if not st then
         local clen, dur = C.urlInfo(N.u)
-        local aclen = want_a and C.urlInfo(N.a) or 0
+        local aclen = want_a and C.urlInfo(N.a) or nil
         if lfs then pcall(C.evict, dir, lfs, o.cap_mb or 2048, (clen or 0) + (aclen or 0), { [key] = true }) end
         local job = { dir = dir, key = key, tok = randomToken(), ua = o.ua, ca = o.ca, ahead = o.ahead or 180,
-                      dur = dur or N.dur, whole = o.whole or false,
+                      dur = dur or N.dur, whole = o.whole or false, linger = o.linger,
                       streams = { v = { url = N.u, total = clen } } }
         if want_a then job.streams.a = { url = N.a, total = aclen } end
         local jf = dir .. "/" .. key .. ".job"
@@ -1006,7 +1006,8 @@ function C.forNative(N, o)
     if get("yt_pc_transcode", false) then src = C.startBridge(N, o) end
     if not src and get("yt_cache", "off") == "ahead" then
         local ok, r = pcall(C.startAhead, N, { ua = o.ua, ca = o.ca, cap_mb = get("yt_cache_mb", 2048),
-                                               ahead = get("yt_cache_ahead_s", 180) })
+                                               ahead = get("yt_cache_ahead_s", 180),
+                                               dir = o.dir, lfs = o.lfs, luajit = o.luajit, linger = o.linger })
         src = ok and r or nil
     end
     if not src then return nil end
