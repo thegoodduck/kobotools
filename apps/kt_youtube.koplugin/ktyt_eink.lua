@@ -261,11 +261,14 @@ end
 local tj_up = false
 if tj then
     pcall(function()
-        ffi.cdef[[
+        -- (declared once per LuaJIT state: a second load of this file, e.g. a test, must not fail here)
+        if not pcall(ffi.typeof, "kt_tjscalingfactor") then
+            ffi.cdef[[
 typedef struct { int num; int denom; } kt_tjscalingfactor;
 int tj3SetScalingFactor(void *handle, kt_tjscalingfactor scalingFactor);
 kt_tjscalingfactor *tj3GetScalingFactors(int *numScalingFactors);
 ]]
+        end
         local n = ffi.new("int[1]")
         local sf = tj.tj3GetScalingFactors(n)
         if sf ~= nil then
@@ -276,7 +279,7 @@ kt_tjscalingfactor *tj3GetScalingFactors(int *numScalingFactors);
     end)
 end
 function E.canUpscale() return tj_up end
-local SF_1 = ffi.new("kt_tjscalingfactor", { 1, 1 })
+local SF_1 = tj_up and ffi.new("kt_tjscalingfactor", { 1, 1 }) or nil
 local SF_2 = tj_up and ffi.new("kt_tjscalingfactor", { 2, 1 }) or nil
 
 local Dec = {}
@@ -477,6 +480,15 @@ function E.makeFX(spec)
             fx.direct[c] = t
         end
     end
+    -- the per-channel steps folded into one table each (same integers, shorter chains of dependent
+    -- loads, no multiplies): SCF[c][v] = SC[l1[c][v]], LWF[c][v] = luma weight * l1[c][v]
+    fx.SCF, fx.LWF = {}, {}
+    local LW = { 54, 183, 19 }
+    for c = 1, 3 do
+        local sc, lw = ffi.new("int32_t[256]"), ffi.new("int32_t[256]")
+        for v = 0, 255 do sc[v] = SC[fx.l1[c][v]]; lw[v] = LW[c] * fx.l1[c][v] end
+        fx.SCF[c], fx.LWF[c] = sc, lw
+    end
     -- 8-bit (grey) frames: the mean gain/exponent on luma, then the curve (saturation is moot)
     local gm = (g[1] + g[2] + g[3]) / 3
     local Y = ffi.new("uint8_t[256]")
@@ -498,8 +510,8 @@ function E.applyFX(bb, fx, bgr)
         end
         return
     end
-    local ri, bi = bgr and 2 or 0, bgr and 0 or 2
     if fx.direct then
+        local ri, bi = bgr and 2 or 0, bgr and 0 or 2
         local R, G, B = fx.direct[1], fx.direct[2], fx.direct[3]
         for y = 0, h - 1 do
             local row = p + y * stride
@@ -509,14 +521,21 @@ function E.applyFX(bb, fx, bgr)
         end
         return
     end
-    local R1, G1, B1 = fx.l1[1], fx.l1[2], fx.l1[3]
-    local SC, SL, F = fx.SC, fx.SL, fx.F
+    -- one 32-bit load and one 32-bit store per pixel (the 4th byte kept as it was), tables picked by byte
+    -- position (byte 0 is blue in BGRX, red in RGBX): fewer memory operations, which is what an in-order
+    -- A53 core waits on (ARM LuaJIT under qemu: 1.5-3x faster; x86: the same)
+    local c0, c2 = bgr and 3 or 1, bgr and 1 or 3
+    local band, bor, rshift, lshift = bit.band, bit.bor, bit.rshift, bit.lshift
+    local S0, S1, S2 = fx.SCF[c0], fx.SCF[2], fx.SCF[c2]
+    local L0, L1, L2 = fx.LWF[c0], fx.LWF[2], fx.LWF[c2]
+    local SL, F = fx.SL, fx.F
     for y = 0, h - 1 do
-        local row = p + y * stride
-        for o = 0, (w - 1) * 4, 4 do
-            local r, g, b = R1[row[o + ri]], G1[row[o + 1]], B1[row[o + bi]]
-            local l = SL[bit.rshift(54 * r + 183 * g + 19 * b, 8)]
-            row[o + ri] = F[SC[r] + l]; row[o + 1] = F[SC[g] + l]; row[o + bi] = F[SC[b] + l]
+        local r32 = ffi.cast("uint32_t *", p + y * stride)
+        for x = 0, w - 1 do
+            local v = r32[x]
+            local a, b, c = band(v, 255), band(rshift(v, 8), 255), band(rshift(v, 16), 255)
+            local l = SL[rshift(L0[a] + L1[b] + L2[c], 8)]
+            r32[x] = bor(band(v, 0xFF000000), F[S0[a] + l], lshift(F[S1[b] + l], 8), lshift(F[S2[c] + l], 16))
         end
     end
 end
@@ -551,48 +570,61 @@ function E.makeSharpen(amount, threshold)
     return sh
 end
 
+-- one row of Rec.709 luma (like applyFX) from a 32-bit row (one 32-bit load per pixel; rs/bs = bit
+-- offsets of red/blue), or a copy of an 8-bit row
+local function lumaRow(row, dst, w, color, rs, bs)
+    if not color then ffi.copy(dst, row, w); return end
+    local r32 = ffi.cast("uint32_t *", row)
+    local band, rshift = bit.band, bit.rshift
+    for x = 0, w - 1 do
+        local v = r32[x]
+        dst[x] = rshift(54 * band(rshift(v, rs), 255) + 183 * band(rshift(v, 8), 255) + 19 * band(rshift(v, bs), 255), 8)
+    end
+end
+
 -- in place; bgr = byte order of 32-bit frames
+-- The blur is separable ((1 2 1) down each column, then (1 2 1) along the row: the same integer sum as the
+-- 3x3 kernel), with the column sums rolled along the row: 3 luma loads per pixel instead of 9. Luma is kept
+-- for three rows only (computed from the original pixels just before a row is changed), so it stays in
+-- the CPU cache instead of a whole-frame plane.
 function E.sharpen(bb, sh, bgr)
     local w, h = bb:getWidth(), bb:getHeight()
     if w < 3 or h < 3 then return end
     local stride = tonumber(bb.stride)
     local p = ffi.cast("uint8_t*", bb.data)
-    local n = w * h
-    if not sh.L or sh.n < n then sh.L = ffi.new("uint8_t[?]", n); sh.n = n end
-    local L, DT, CL = sh.L, sh.DT, sh.CL
+    if not sh.ring or sh.ring_w < w then sh.ring = ffi.new("uint8_t[?]", 3 * w); sh.ring_w = w end
+    local DT, CL = sh.DT, sh.CL
     local color = bb:getType() == BB.TYPE_BBRGB32
-    local ri, bi = bgr and 2 or 0, bgr and 0 or 2
-    -- luma plane (Rec.709 weights, like applyFX), or a copy of the grey frame
-    for y = 0, h - 1 do
-        local row, lrow = p + y * stride, L + y * w
-        if color then
-            for x = 0, w - 1 do
-                local o = x * 4
-                lrow[x] = bit.rshift(54 * row[o + ri] + 183 * row[o + 1] + 19 * row[o + bi], 8)
-            end
-        else
-            ffi.copy(lrow, row, w)
-        end
-    end
+    local rs, bs = bgr and 16 or 0, bgr and 0 or 16
+    local rshift, tobit = bit.rshift, bit.tobit
+    local up, mid, dn = sh.ring, sh.ring + w, sh.ring + 2 * w
+    lumaRow(p, up, w, color, rs, bs)
+    lumaRow(p + stride, mid, w, color, rs, bs)
     for y = 1, h - 2 do
         local row = p + y * stride
-        local up, mid, dn = L + (y - 1) * w, L + y * w, L + (y + 1) * w
-        for x = 1, w - 2 do
-            local c = mid[x]
-            -- 3x3 Gaussian (1 2 1 / 2 4 2 / 1 2 1) / 16
-            local blur = bit.rshift(4 * c + 2 * (mid[x - 1] + mid[x + 1] + up[x] + dn[x])
-                + up[x - 1] + up[x + 1] + dn[x - 1] + dn[x + 1] + 8, 4)
-            local d = DT[c - blur + 255]
-            if d ~= 0 then
-                d = d + 96
-                if color then
-                    local o = x * 4
-                    row[o] = CL[row[o] + d]; row[o + 1] = CL[row[o + 1] + d]; row[o + 2] = CL[row[o + 2] + d]
-                else
-                    row[x] = CL[row[x] + d]
-                end
+        lumaRow(row + stride, dn, w, color, rs, bs)
+        -- tobit keeps the rolled sums in integer registers; every pixel is written, unchanged ones
+        -- through CL[v + 96] = v: a branch per pixel cost ~3x more in LuaJIT (side exits) than the store
+        local c1 = mid[1]
+        local v0, v1 = tobit(up[0] + 2 * mid[0] + dn[0]), tobit(up[1] + 2 * c1 + dn[1])
+        if color then
+            for x = 1, w - 2 do
+                local c2 = mid[x + 1]
+                local v2 = tobit(up[x + 1] + 2 * c2 + dn[x + 1])
+                local d = DT[c1 - rshift(v0 + 2 * v1 + v2 + 8, 4) + 255] + 96
+                local o = x * 4
+                row[o] = CL[row[o] + d]; row[o + 1] = CL[row[o + 1] + d]; row[o + 2] = CL[row[o + 2] + d]
+                v0, v1, c1 = v1, v2, c2
+            end
+        else
+            for x = 1, w - 2 do
+                local c2 = mid[x + 1]
+                local v2 = tobit(up[x + 1] + 2 * c2 + dn[x + 1])
+                row[x] = CL[row[x] + DT[c1 - rshift(v0 + 2 * v1 + v2 + 8, 4) + 255] + 96]
+                v0, v1, c1 = v1, v2, c2
             end
         end
+        up, mid, dn = mid, dn, up
     end
 end
 
@@ -614,6 +646,7 @@ local function edges(a, len, n)
     for i = 1, n - 1 do
         local v = a + math.floor(len * i / n / 16 + 0.5) * 16
         if v <= e[#e] then v = e[#e] + 16 end
+        if v >= a + len then break end -- a rectangle too small for n 16-px regions gets fewer
         e[#e + 1] = v
     end
     e[#e + 1] = a + len
@@ -657,10 +690,6 @@ end
 ---------------------------------------------------------------------------------------------------
 -- frame difference (sampled mean absolute luma difference, 0..255) between two decoded frames
 ---------------------------------------------------------------------------------------------------
-local function lumaAt(p, off, bpp)
-    if bpp == 1 then return p[off] end
-    return (p[off] * 3 + p[off + 1] * 6 + p[off + 2]) / 10
-end
 local function bppOf(bb)
     local t = bb:getType()
     if t == 4 then return 3 end   -- TYPE_BBRGB24
@@ -668,6 +697,8 @@ local function bppOf(bb)
     if t == 1 then return 1 end   -- TYPE_BB8
     return nil
 end
+local Q10 = ffi.new("double[2551]") -- v / 10 for every luma numerator 0..2550
+for v = 0, 2550 do Q10[v] = v / 10 end
 local function tileDiff(a, b, ox, oy, rx, ry, rw, rh)
     -- (rx, ry) in screen coords; images start at (ox, oy). Returns the mean difference and the share of
     -- samples that changed a lot (a small moving object, a subtitle line: the mean alone washes it out).
@@ -676,19 +707,32 @@ local function tileDiff(a, b, ox, oy, rx, ry, rw, rh)
     if not bpp or bppOf(b) ~= bpp or a:getWidth() ~= b:getWidth() or a:getHeight() ~= b:getHeight() then return 255, 1 end
     local pa = ffi.cast("uint8_t *", a.data)
     local pb = ffi.cast("uint8_t *", b.data)
-    local sa, sb = a.stride, b.stride
+    local sa, sb = tonumber(a.stride), tonumber(b.stride)
     local x0, y0 = math.max(0, rx - ox), math.max(0, ry - oy)
     local x1, y1 = math.min(a:getWidth(), rx - ox + rw) - 1, math.min(a:getHeight(), ry - oy + rh) - 1
     if x1 < x0 or y1 < y0 then return 0, 0 end
     local sum, n, big = 0, 0, 0
+    -- luma (3r + 6g + b) / 10 as before: the integer numerator, then Q10[] = numerator / 10 (the same double, without a
+    -- division per sample); math.abs instead of a sign branch (a branch that flips at random costs a
+    -- LuaJIT side exit); same samples, same summation order = the same result to the last bit
+    local abs = math.abs
     for yy = y0 + 3, y1, 8 do
-        local ra, rb = yy * sa, yy * sb
-        for xx = x0 + 3, x1, 8 do
-            local d = lumaAt(pa, ra + xx * bpp, bpp) - lumaAt(pb, rb + xx * bpp, bpp)
-            if d < 0 then d = -d end
-            sum = sum + d
-            if d > 64 then big = big + 1 end
-            n = n + 1
+        local qa, qb = pa + yy * sa, pb + yy * sb
+        if bpp == 1 then
+            for xx = x0 + 3, x1, 8 do
+                local d = abs(qa[xx] - qb[xx])
+                sum = sum + d
+                if d > 64 then big = big + 1 end
+                n = n + 1
+            end
+        else
+            for xx = x0 + 3, x1, 8 do
+                local o = xx * bpp
+                local d = abs(Q10[qa[o] * 3 + qa[o + 1] * 6 + qa[o + 2]] - Q10[qb[o] * 3 + qb[o + 1] * 6 + qb[o + 2]])
+                sum = sum + d
+                if d > 64 then big = big + 1 end
+                n = n + 1
+            end
         end
     end
     if n == 0 then return 0, 0 end
@@ -725,6 +769,100 @@ local function blockDiff(a, b, bpp, x0, y0, x1, y1)
     return mx, n > 0 and sum / n or 0
 end
 
+-- blockDiff for every block of a flow grid in one sweep: the same samples (each block's sparse 4x4 grid),
+-- but walked as whole sampled image rows instead of 646 calls of 4-sample loops (LuaJIT leaves and
+-- re-enters a trace at every short inner loop, which was 80% of a Flow frame's Lua time). Integer abs/max
+-- without branches. Results: g.dmx[i], g.dmean[i] for every block i with samples (g.dhas[i]).
+local function samplePlan(g, ox, oy, iw, ih, bpp)
+    local key = ox .. "," .. oy .. "," .. iw .. "," .. ih .. "," .. bpp
+    local pl = g.plan
+    if pl and pl.key == key then return pl end
+    local floor, max, min = math.floor, math.max, math.min
+    local xs, xc, ncx = {}, {}, {}
+    for c = 0, g.nc - 1 do
+        local bx = g.x + c * g.B - ox
+        local x0, x1 = max(0, bx), min(iw, bx + g.B) - 1
+        ncx[c] = 0
+        if x1 >= x0 then
+            local step = max(1, floor((x1 - x0 + 1) / 4))
+            for xx = x0 + floor(step / 2), x1, step do xs[#xs + 1] = xx * bpp; xc[#xc + 1] = c; ncx[c] = ncx[c] + 1 end
+        end
+    end
+    local rows = {} -- rows[r] = list of sampled image rows of block row r
+    for r = 0, g.nr - 1 do
+        local by = g.y + r * g.B - oy
+        local y0, y1 = max(0, by), min(ih, by + g.B) - 1
+        local l = {}
+        if y1 >= y0 then
+            local step = max(1, floor((y1 - y0 + 1) / 4))
+            for yy = y0 + floor(step / 2), y1, step do l[#l + 1] = yy end
+        end
+        rows[r] = l
+    end
+    pl = { key = key, n = #xs, rows = rows, ncx = ncx,
+        xs = ffi.new("int32_t[?]", #xs + 1), xc = ffi.new("int32_t[?]", #xs + 1),
+        mx = ffi.new("int32_t[?]", g.nc), sum = ffi.new("int32_t[?]", g.nc) }
+    for j = 1, #xs do pl.xs[j - 1], pl.xc[j - 1] = xs[j], xc[j] end
+    g.plan = pl
+    local nb = g.nc * g.nr
+    g.dmx, g.dmean, g.dhas = ffi.new("int32_t[?]", nb + 1), ffi.new("double[?]", nb + 1), {}
+    for r = 0, g.nr - 1 do
+        for c = 0, g.nc - 1 do g.dhas[r * g.nc + c + 1] = #rows[r] > 0 and ncx[c] > 0 end
+    end
+    return pl
+end
+
+local function blockDiffAll(a, b, bpp, g, ox, oy)
+    local pl = samplePlan(g, ox, oy, a:getWidth(), a:getHeight(), bpp)
+    local pa = ffi.cast("uint8_t *", a.data)
+    local pb = ffi.cast("uint8_t *", b.data)
+    local sa, sb = tonumber(a.stride), tonumber(b.stride)
+    local XS, XC, MX, SUM, ncx = pl.xs, pl.xc, pl.mx, pl.sum, pl.ncx
+    local n, nc = pl.n, g.nc
+    local band, bxor, arshift = bit.band, bit.bxor, bit.arshift
+    local dmx, dmean = g.dmx, g.dmean
+    for r = 0, g.nr - 1 do
+        local rows = pl.rows[r]
+        if #rows > 0 then
+            ffi.fill(MX, nc * 4); ffi.fill(SUM, nc * 4)
+            for k = 1, #rows do
+                local yy = rows[k]
+                local qa, qb = pa + yy * sa, pb + yy * sb
+                if bpp == 1 then
+                    for j = 0, n - 1 do
+                        local o = XS[j]
+                        local d = qa[o] - qb[o]
+                        local m = arshift(d, 31); d = bxor(d, m) - m
+                        local c = XC[j]
+                        local t = MX[c] - d
+                        MX[c] = MX[c] - band(t, arshift(t, 31)); SUM[c] = SUM[c] + d
+                    end
+                else
+                    for j = 0, n - 1 do
+                        local o = XS[j]
+                        local d = qa[o] - qb[o]
+                        local m = arshift(d, 31); d = bxor(d, m) - m
+                        local d2 = qa[o + 1] - qb[o + 1]
+                        m = arshift(d2, 31); d2 = bxor(d2, m) - m
+                        local d3 = qa[o + 2] - qb[o + 2]
+                        m = arshift(d3, 31); d3 = bxor(d3, m) - m
+                        local t = d - d2; d = d - band(t, arshift(t, 31))
+                        t = d - d3; d = d - band(t, arshift(t, 31))
+                        local c = XC[j]
+                        t = MX[c] - d
+                        MX[c] = MX[c] - band(t, arshift(t, 31)); SUM[c] = SUM[c] + d
+                    end
+                end
+            end
+            local base = r * nc + 1
+            for c = 0, nc - 1 do
+                local cnt = ncx[c] * #rows
+                if cnt > 0 then dmx[base + c] = MX[c]; dmean[base + c] = SUM[c] / cnt end
+            end
+        end
+    end
+end
+
 -- want[i] = true for blocks to send. Busy blocks are never in `want`, so a rectangle never overlaps an
 -- update still in flight (the MTK driver would queue it behind the old one = the global wait we avoid).
 -- Horizontal runs (bridging one idle, non-busy gap block: re-sending unchanged pixels is a no-op on
@@ -748,7 +886,7 @@ local function mergeRects(g, want, canBridge)
         end
         local nopen = {}
         for _, run in ipairs(runs) do
-            local k = run[1] .. ":" .. run[2]
+            local k = run[1] * 65536 + run[2]
             local rect = open[k]
             if rect then rect.r1 = r; open[k] = nil
             else rect = { c0 = run[1], c1 = run[2], r0 = r, r1 = r }; out[#out + 1] = rect end
@@ -940,19 +1078,20 @@ function Engine:presentFlow(img, ox, oy, mode)
     local thresh = mode.thresh or 12
     local settle = mode.settle or 0.5 -- seconds without change before the full-colour redraw
     local tnow = now()
-    local want, hqwant = {}, {}
+    -- per-frame sets, reused (cleared) instead of two new tables every frame
+    local nb = g.nc * g.nr
+    local want, hqwant = g.want, g.hqwant
+    if not want then want, hqwant = {}, {}; g.want, g.hqwant = want, hqwant end
+    for i = 1, nb do want[i], hqwant[i] = false, false end
     local nwant, nhq = 0, 0
+    if bpp then blockDiffAll(img, self.shown, bpp, g, ox, oy) end
+    local dmx, dmean, dhas = g.dmx, g.dmean, g.dhas
     for r = 0, g.nr - 1 do
-        local by = g.y + r * g.B - oy
-        local y0, y1 = math.max(0, by), math.min(ih, by + g.B) - 1
         for c = 0, g.nc - 1 do
             local i = r * g.nc + c + 1
-            local bx = g.x + c * g.B - ox
-            local x0, x1 = math.max(0, bx), math.min(iw, bx + g.B) - 1
             local changed = g.dirty[i]
-            if not changed and bpp and x1 >= x0 and y1 >= y0 then
-                local mx, mean = blockDiff(img, self.shown, bpp, x0, y0, x1, y1)
-                changed = mx > thresh * 3 or mean > thresh
+            if not changed and bpp and dhas[i] then
+                changed = dmx[i] > thresh * 3 or dmean[i] > thresh
             end
             if changed then
                 g.still[i] = tnow -- g.still = when the block last changed (settling is time-based)
@@ -1025,5 +1164,9 @@ function Engine:submit(x, y, w, h, mode, opts)
     else self.markers.all = self:rawSubmit(x, y, w, h, mode.wfm, mode.full, mode.cfa, mode.dither) end
     self.last_present = now()
 end
+
+-- pure helpers, for apps/kt_youtube.koplugin/test.lua
+E._t = { tileDiff = tileDiff, blockDiff = blockDiff, blockDiffAll = blockDiffAll, mergeRects = mergeRects,
+    rectPx = rectPx, edges = edges }
 
 return E
