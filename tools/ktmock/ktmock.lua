@@ -920,6 +920,7 @@ local mods = {
         lastIndexOf = function(s, c) local i = s:match(".*()" .. c:gsub("%p", "%%%0")) return i or -1 end, splitFilePathName = function(p) return p:match("^(.-)([^/]*)$") end },
         { __index = function(_, k) addUnknown("util." .. k) return function(...) return ... end end }),
     ["ffi/util"] = setmetatable({ template = function(s, ...) local a = { ... } return (tostring(s):gsub("%%(%d)", function(i) return tostring(a[tonumber(i)]) end)) end,
+        getTimestamp = function() if clock_now then return clock_now end local s, us = os.time(), 0; local ok, socket = pcall(require, "socket"); if ok and socket and socket.gettime then return socket.gettime() end return s + us end,
         gettime = function() return os.time(), 0 end, sleep = function() end, usleep = function() end, realpath = function(p) return p end, joinPath = function(a, b) return a .. "/" .. b end },
         { __index = function(_, k) addUnknown("ffiUtil." .. k) return function() end end }),
     ["version"] = { getCurrentRevision = function() return "v2026.07-ktmock" end, getNormalizedCurrentVersion = function() return 202607 end },

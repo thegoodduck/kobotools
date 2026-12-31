@@ -4,12 +4,24 @@
 // It plays one video stream (file or http(s) URL: MP4/WebM/HLS with H.264 or VP9) and optionally a
 // separate audio stream (AAC/Opus) and hands the picture to KOReader through a shared-memory file:
 //
-//   ktvdec --shm PATH [-w W -h H] [-f bgrx|rgbx|y8] [--rot 0|90|270] [--start SEC]
+//   ktvdec --shm PATH [-w W -h H] [-f bgrx|rgbx|y8|y8d|y8d16|y1] [--hyst H] [--curve A,D] [--rot 0|90|270] [--conv ktv|sws] [--start SEC]
 //          [--audio URL --pcm FIFO [--alat SEC]] [--ua UA] [--ca FILE] [--timeout SEC] URL
-//   ktvdec --bench [-w W -h H] [-f ...] [--every N] [-t THREADS] FILE     (decode speed test)
+//   ktvdec --bench [-w W -h H] [-f ...] [--every N | --fps N] [-t THREADS] [--dump F] FILE   (speed test)
+// A prerendered KTVR file (tools/ktv-prerender.py) plays the same way (see "KTVR playback"); --raw forces it.
+// Decoder: [-t THREADS (2)] [--tt frame|slice] [--fast 1|2 (deblock less, changes the picture)] [--noskip]
 //
 // Picture: scaled to fit W x H (aspect kept, black bars), rotated if asked, written at the pace of the
 // clock; frames that are late are decoded but not converted. The newest frame is always in the file.
+// Conversion: ktv_conv.c (bilinear, NEON, scaling and rotation in one pass) for 8-bit 4:2:0 video; swscale
+// for anything else, or always with --conv sws (FFmpeg's 32-bit ARM swscale has no fast path to BGRX/RGBX).
+// Dithered grey (for the mono modes, so the panel's own dither can be off): -f y8d (2 levels, 0 / 255),
+// y8d16 (16 levels, multiples of 17), y1 (2 levels packed 8 pixels a byte, MSB = leftmost, 1 = white; the
+// picture's left edge is put on a byte, so it may sit up to 7 px left of centre). 8x8 Bayer anchored to
+// the shared picture, --hyst H (default 4, 0 = off): a pixel keeps its level while the picture stays within
+// H/255 of a level step of its threshold (fewer flips, less ghosting, a small brightness lag); the same
+// levels as tools/ktv-prerender.py --dither bayer --hyst H. --curve A,D: grey v' = A v + D (v on 0..1) first,
+// a mode's CSS brightness / contrast folded as kt_youtube does (E.parseCSS), since the Lua side can't
+// change a picture that is already dithered.
 // Clock: the audio written to the PCM FIFO (S16LE 48 kHz stereo, kt_youtube's Bluetooth pipe) minus
 // --alat, or the wall clock when there is no audio.
 // Commands, one per line on stdin: "p" pause, "r" resume, "s SEC" seek to SEC, "v N" volume %, "q" quit. stdin closing
@@ -19,7 +31,7 @@
 // A seqlock guards the picture: seq odd = being written. Reader: s1 = seq; if odd retry; copy; if seq
 // != s1 retry.
 //    0 u32 magic 'KTVF'   4 u32 version 2   8 u32 width   12 u32 height   16 u32 stride
-//   20 u32 format (0 bgrx, 1 rgbx, 2 y8)     24 u32 seq    28 u32 frames dropped
+//   20 u32 format (0 bgrx, 1 rgbx, 2 y8, 3 y8d, 4 y8d16, 5 y1)   24 u32 seq    28 u32 frames dropped
 //   32 i64 pts of the picture (us)           40 u32 eof (video ended)
 //   44 u32 state: 0 opening, 1 playing, 2 paused, 3 seeking/buffering, 4 ended, 5 error
 //   48 i64 duration (us, 0 = unknown)        56 i64 clock / position (us)
@@ -45,6 +57,9 @@
 #include <libswresample/swresample.h>
 #include <libswscale/swscale.h>
 
+#include "ktv_conv.h"
+#include "ktv_raw.h"
+
 #define HDR 128
 enum { ST_OPEN, ST_PLAY, ST_PAUSE, ST_SEEK, ST_END, ST_ERR };
 
@@ -59,7 +74,11 @@ static const char *o_ua, *o_ca, *o_pcm;
 static double o_timeout = 20, o_alat = 0.45;
 static volatile int o_vol = 100;
 static double o_fps = 0; // --fps: most pictures a second to convert (0: all)
-static int o_maxh = 0; // --maxh: tallest video rendition to pick (HLS) // sound volume, percent (--vol, command "v N")
+static int o_maxh = 0; // --maxh: tallest video rendition to pick (HLS)
+// decoder tuning (see "decode less" below): -t threads, --tt thread type, --fast picture-changing speedups,
+// --noskip turns off skipping frames that won't be shown, --copt KEY=VAL any FFmpeg decoder option (tests)
+static int o_threads = 2, o_tt = 0, o_fast = 0, o_skip = 1;
+static AVDictionary *o_copt;
 
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static volatile int quit, paused, seek_gen;
@@ -119,7 +138,24 @@ typedef struct {
     AVCodecContext *cc;
     int si;
     double tb;
+    double dur; // video: frame period in s (0 = unknown)
 } Input;
+
+// Decoder options. Threads: frame threading (FFmpeg's default when the codec has it, as H.264 and VP9
+// do) decodes the next frame while this one finishes, which is the only kind that helps the usual
+// one-slice H.264; slice threading (--tt slice) only helps VP9 streams with tile columns. Two threads
+// for the Kobo's two cores. FLAG2_FAST is on as before. --fast 1 skips H.264's deblocking filter on
+// non-reference frames (changes only those frames, no drift); --fast 2 skips it on every frame (blockier,
+// errors carry on until the next keyframe). FFmpeg's VP9 decoder ignores skip_loop_filter (same picture).
+static void tune_decoder(AVCodecContext *cc, enum AVMediaType type, int threads) {
+    cc->thread_count = threads;
+    if (type != AVMEDIA_TYPE_VIDEO) return;
+    if (o_tt == 1) cc->thread_type = FF_THREAD_FRAME;
+    else if (o_tt == 2) cc->thread_type = FF_THREAD_SLICE;
+    cc->flags2 |= AV_CODEC_FLAG2_FAST;
+    if (o_fast >= 2) cc->skip_loop_filter = AVDISCARD_ALL;
+    else if (o_fast == 1) cc->skip_loop_filter = AVDISCARD_NONREF;
+}
 
 static int open_input(Input *in, const char *url, enum AVMediaType type, int threads) {
     AVDictionary *opt = NULL;
@@ -151,10 +187,17 @@ static int open_input(Input *in, const char *url, enum AVMediaType type, int thr
         if ((int)i != in->si) in->fc->streams[i]->discard = AVDISCARD_ALL; // HLS: don't fetch other renditions
     in->cc = avcodec_alloc_context3(dec);
     avcodec_parameters_to_context(in->cc, in->fc->streams[in->si]->codecpar);
-    in->cc->thread_count = threads;
-    in->cc->flags2 |= AV_CODEC_FLAG2_FAST;
-    if ((r = avcodec_open2(in->cc, dec, NULL)) < 0) return r;
-    in->tb = av_q2d(in->fc->streams[in->si]->time_base);
+    tune_decoder(in->cc, type, threads);
+    AVDictionary *copt = NULL;
+    if (type == AVMEDIA_TYPE_VIDEO) av_dict_copy(&copt, o_copt, 0);
+    r = avcodec_open2(in->cc, dec, &copt);
+    av_dict_free(&copt);
+    if (r < 0) return r;
+    AVStream *st = in->fc->streams[in->si];
+    in->tb = av_q2d(st->time_base);
+    AVRational fr = st->avg_frame_rate.num > 0 ? st->avg_frame_rate : st->r_frame_rate;
+    in->dur = fr.num > 0 && fr.den > 0 ? av_q2d(av_inv_q(fr)) : 0;
+    if (in->dur > 0.5 || in->dur < 0.002) in->dur = 0;
     return 0;
 }
 static void seek_input(Input *in, double t) {
@@ -170,6 +213,56 @@ static double frame_pts(Input *in, AVFrame *f) {
     return t;
 }
 
+// ------------------------------------------------------------------ decode less
+// The panel shows ~8 pictures a second and --fps converts at most N a second, so most decoded frames are
+// never shown. A frame that no other frame refers to (H.264's non-reference B frames, about half of a
+// usual stream; VP9 streams rarely have any) needn't be decoded at all when it won't be shown: for that
+// packet the decoder is told to skip non-reference frames (skip_frame = AVDISCARD_NONREF), so a reference
+// frame in it is still decoded. No picture that is shown changes. A packet is left undecoded when:
+//  - its time is before the seek target (frames decoded from the keyframe up to it are never shown);
+//  - --fps would not convert it: the convert rule keeps one frame in every `stride` (frames of the stream's
+//    own period, counted from the last converted one), and the packet's time is not on that grid;
+//  - the picture is behind the clock (the last frame came too late to show): catch up. When it is more
+//    than BEHIND_FAR behind and not catching up by half a second a second (the decoder can't keep up),
+//    packets up to the next keyframe are not sent to the decoder at all (FFmpeg's VP9 decoder has no
+//    skip_frame): the picture waits there and goes on in time, with the sound. A decoder that is only
+//    behind after a stall catches up by decoding, so the picture doesn't wait for a keyframe seconds away.
+static int pace_stride; // convert one frame in this many (1: all), from --fps and the frame period
+static long pace_sent, pace_got; // video packets sent to the decoder, frames it gave back (difference: left undecoded)
+static int stride_for(double dur) {
+    if (o_fps <= 0 || dur <= 0) return 1;
+    int n = 1; // same test as the convert rule: pts - last < 1/fps - 4 ms is not converted
+    while (n < 64 && n * dur < 1.0 / o_fps - 0.004) n++;
+    return n;
+}
+static double pkt_time(Input *in, AVPacket *pkt) {
+    if (pkt->pts == AV_NOPTS_VALUE) return -1e9;
+    double t = pkt->pts * in->tb;
+    int64_t st = in->fc->streams[in->si]->start_time;
+    if (st != AV_NOPTS_VALUE) t -= st * in->tb;
+    return t;
+}
+// will a frame at time t (s) be converted, going by the convert rule? last: time of the last converted frame
+static int pace_want(Input *in, double t, double last) {
+    if (pace_stride <= 1 || last < 0 || in->dur <= 0) return 1;
+    long i = lround((t - last) / in->dur);
+    return i <= 0 ? 0 : i % pace_stride == 0;
+}
+#define BEHIND_FAR 2.0 // s
+// returns 0 when the packet is not to be sent to the decoder at all (far behind)
+static int pace_packet(Input *in, AVPacket *pkt, double skip_until, double last, int behind) {
+    pace_sent++;
+    if (!o_skip) return 1;
+    int skip = 0, key = pkt->flags & AV_PKT_FLAG_KEY;
+    if (behind >= 2 && !key) return 0;
+    if (pkt->pts != AV_NOPTS_VALUE && !key) {
+        double t = pkt_time(in, pkt);
+        skip = behind || (skip_until >= 0 && t < skip_until - 0.001) || (skip_until < 0 && !pace_want(in, t, last));
+    }
+    in->cc->skip_frame = skip ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
+    return 1;
+}
+
 // ------------------------------------------------------------------ picture output
 static int ow, oh, ostride, obpp, orot, fmt_id;
 static enum AVPixelFormat opix;
@@ -178,6 +271,14 @@ static struct SwsContext *sws;
 static long shown, dropped;
 static volatile int video_done;
 static void on_term(int sig) { (void)sig; quit = 1; }
+static KtvConv *kconv;
+static int o_sws;      // --conv sws: always swscale (the old path, for comparison)
+static int last_geo[5] = { -1 };
+static int o_hyst = 4;   // --hyst (dithered formats)
+static int prev_ok;      // the shared picture holds the last dithered picture (hysteresis may use it)
+static uint8_t *tmp2;    // dithered formats after swscale + rotation: the turned grey picture
+// bytes a row of w pixels takes in format f
+static int row_bytes(int w, int f) { return f == KTV_Y1 ? (w + 7) / 8 : w * (f >= KTV_Y8 ? 1 : 4); }
 
 static void publish(AVFrame *fr, double pts) {
     // fit (aspect kept) into the output, before rotation
@@ -189,26 +290,61 @@ static void publish(AVFrame *fr, double pts) {
     if (fh > bh) { fh = bh; fw = (int)(bh * sa + 0.5); }
     fw &= ~1; fh &= ~1;
     if (fw < 2 || fh < 2) return;
-    sws = sws_getCachedContext(sws, sw, sh, fr->format, fw, fh, opix,
-                               (fw == sw && fh == sh) ? SWS_POINT : SWS_FAST_BILINEAR, NULL, NULL, NULL);
-    if (!sws) return;
+    // ktv_conv (NEON, scales and rotates in one pass) for 8-bit 4:2:0 at up to 2x smaller; else swscale
+    int fast = !o_sws && fr->format == AV_PIX_FMT_YUV420P &&
+               (orot ? ktv_conv_supported(sh, sw, fh, fw) : ktv_conv_supported(sw, sh, fw, fh));
+    if (!fast) {
+        sws = sws_getCachedContext(sws, sw, sh, fr->format, fw, fh, opix,
+                                   (fw == sw && fh == sh) ? SWS_POINT : SWS_FAST_BILINEAR, NULL, NULL, NULL);
+        if (!sws) return;
+    }
+    // where the picture goes (centred: black bars around it)
+    int x0 = orot ? (ow - fh) / 2 : (ow - fw) / 2, y0 = orot ? (oh - fw) / 2 : (oh - fh) / 2;
+    if (fmt_id == KTV_Y1) x0 &= ~7; // packed bits: the picture starts on a byte
+    int dith = fmt_id > KTV_Y8;
     volatile uint32_t *seq = (volatile uint32_t *)(map + 24);
     *seq = *seq + 1;
     __sync_synchronize();
-    if (!orot) {
-        int x0 = (ow - fw) / 2, y0 = (oh - fh) / 2;
-        uint8_t *dst[4] = { pix + (size_t)y0 * ostride + x0 * obpp };
+    // a new size or place (HLS switched rendition, other aspect): clear the old picture out of the bars
+    int geo[5] = { x0, y0, fw, fh, orot };
+    if (memcmp(geo, last_geo, sizeof geo)) {
+        if (last_geo[0] != -1) memset(pix, 0, (size_t)ostride * oh);
+        memcpy(last_geo, geo, sizeof geo);
+        prev_ok = 0;
+    }
+    uint8_t *at = pix + (size_t)y0 * ostride + (fmt_id == KTV_Y1 ? (size_t)x0 / 8 : (size_t)x0 * obpp);
+    int hyst = prev_ok ? o_hyst : 0;
+    if (fast && ktv_convert_dither(&kconv, (const uint8_t *const *)fr->data, fr->linesize, sw, sh, at, ostride,
+                                   fw, fh, orot, fmt_id, x0, y0, hyst) == 0) {
+        // done
+    } else if (!fast && dith) {
+        // swscale to grey (fw x fh), turned if asked, then dithered into place
+        uint8_t *dst[4] = { tmp };
+        int dsts[4] = { fw };
+        sws_scale(sws, (const uint8_t *const *)fr->data, fr->linesize, 0, sh, dst, dsts);
+        const uint8_t *g = tmp;
+        int gw = fw, gh = fh;
+        if (orot) {
+            for (int y = 0; y < fw; y++)
+                for (int x = 0; x < fh; x++)
+                    tmp2[(size_t)y * fh + x] = tmp[(size_t)(orot == 90 ? fh - 1 - x : x) * fw + (orot == 90 ? y : fw - 1 - y)];
+            g = tmp2; gw = fh; gh = fw;
+        }
+        if (g == tmp) for (int y = 0; y < gh; y++) ktv_apply_curve(tmp + (size_t)y * gw, gw);
+        else ktv_apply_curve(tmp2, gw * gh);
+        ktv_dither(g, gw, gw, gh, at, ostride, fmt_id, x0, y0, hyst);
+    } else if (!fast && !orot) {
+        uint8_t *dst[4] = { at };
         int dsts[4] = { ostride };
         sws_scale(sws, (const uint8_t *const *)fr->data, fr->linesize, 0, sh, dst, dsts);
-    } else {
+    } else if (!fast) {
         int ts = fw * obpp;
         uint8_t *dst[4] = { tmp };
         int dsts[4] = { ts };
         sws_scale(sws, (const uint8_t *const *)fr->data, fr->linesize, 0, sh, dst, dsts);
         // rotated size fh x fw, centred in ow x oh
-        int x0 = (ow - fh) / 2, y0 = (oh - fw) / 2;
         for (int y = 0; y < fw; y++) {          // output row
-            uint8_t *orow = pix + (size_t)(y0 + y) * ostride + (size_t)x0 * obpp;
+            uint8_t *orow = at + (size_t)y * ostride;
             for (int x = 0; x < fh; x++) {      // output column
                 // 90 (clockwise): out(x, y) = in(col y, row fh-1-x); 270: in(col fw-1-y, row x)
                 int sx = orot == 90 ? y : fw - 1 - y;
@@ -218,6 +354,7 @@ static void publish(AVFrame *fr, double pts) {
             }
         }
     }
+    prev_ok = dith;
     hdr64(32, (int64_t)(pts * 1e6));
     hdr32(28, (uint32_t)dropped);
     hdr32(64, sw); hdr32(68, sh);
@@ -233,7 +370,10 @@ static void *video_thread(void *arg) {
     AVPacket *pkt = av_packet_alloc();
     AVFrame *fr = av_frame_alloc();
     int my_seek = seek_gen, eof = 0, preview = 1; // preview: show the first frame even when paused
+    int behind = 0; // the last frame came too late to show: 1 leave non-reference frames undecoded, 2 skip to a keyframe
     double skip_until = -1, bad_since = 0, last_pub = -1;
+    double far_t = 0, far_late = 0; // when the picture went more than BEHIND_FAR behind, and how far
+    pace_stride = stride_for(vin.dur);
     while (!quit) {
         if (my_seek != seek_gen) {
             pthread_mutex_lock(&mu);
@@ -243,7 +383,8 @@ static void *video_thread(void *arg) {
             set_state(ST_SEEK);
             seek_input(&vin, t);
             skip_until = t - 0.02;
-            eof = 0; preview = 1; last_pub = -1;
+            eof = 0; preview = 1; last_pub = -1; behind = 0; far_t = 0;
+            prev_ok = 0; // a new scene: no hysteresis on the first picture
             hdr32(40, 0);
         }
         if (eof || (paused && !preview)) {
@@ -262,11 +403,12 @@ static void *video_thread(void *arg) {
             continue;
         }
         else if ((bad_since = 0), pkt->stream_index != vin.si) { av_packet_unref(pkt); continue; }
-        else { avcodec_send_packet(vin.cc, pkt); av_packet_unref(pkt); }
+        else { if (pace_packet(&vin, pkt, skip_until, last_pub, behind)) avcodec_send_packet(vin.cc, pkt); av_packet_unref(pkt); }
         for (;;) {
             int d = avcodec_receive_frame(vin.cc, fr);
             if (d == AVERROR_EOF) { eof = 1; hdr32(40, 1); set_state(ST_END); break; }
             if (d < 0) break;
+            pace_got++;
             double pts = frame_pts(&vin, fr);
             if (pts < skip_until) { av_frame_unref(fr); continue; }
             if (skip_until >= 0) { skip_until = -1; clock_set(pts); }
@@ -285,7 +427,22 @@ static void *video_thread(void *arg) {
                 if (paused) { set_state(ST_PAUSE); usleep(20000); continue; }
                 double c = clock_now();
                 hdr64(56, (int64_t)(c * 1e6));
-                if (pts <= c + 0.004) { if (pts < c - 0.1) { convert = 0; dropped++; } break; }
+                if (pts <= c + 0.004) {
+                    double late = c - pts, n = now_s();
+                    int far = behind == 2 && !(fr->flags & AV_FRAME_FLAG_KEY); // still on the way to a keyframe
+                    behind = far ? 2 : late > 0.1;
+                    if (far) ;
+                    else if (late <= BEHIND_FAR) far_t = 0;
+                    else if (!far_t) { far_t = n; far_late = late; }
+                    else if (n - far_t > 1.0) { // a second later: not catching up? go to the next keyframe
+                        if (late > far_late - 0.5) behind = 2;
+                        far_t = n; far_late = late;
+                    }
+                    // late: not shown, unless nothing was for half a second (a decoder that can't keep up
+                    // would otherwise never show a picture again)
+                    if (behind && pts >= last_pub && pts - last_pub < 0.5) { convert = 0; dropped++; }
+                    break;
+                }
                 double w = pts - c;
                 usleep((useconds_t)((w > 0.02 ? 0.02 : w) * 1e6));
             }
@@ -300,6 +457,232 @@ static void *video_thread(void *arg) {
     av_frame_free(&fr);
     video_done = 1;
     return NULL;
+}
+
+// ------------------------------------------------------------------ KTVR (prerendered, panel-ready) playback
+// A KTVR file (tools/ktv-prerender.py; format in research_notes/.../prerender_panel_ready.md) is already
+// scaled, dithered and diffed on the PC: each frame is the changed rectangles' pixels. ktvdec plays it into
+// the same shared picture with the same clock, commands and seqlock as a video, so the player needs no
+// change: the picture is drawn centred in W x H (the file must fit), in the format asked for (1-bit / 4-bit
+// files give 0/255 / 17*v grey bytes for y8, y8d and y8d16; y1 is shown as y8, which the header says).
+// Frames are deltas, so none is skipped: frames that are late are drawn back to back and published once.
+// The file is read front to back through FFmpeg's I/O (file or http(s), so a file still being downloaded
+// plays as far as it is there), keeping only what is not drawn yet; frame offsets are remembered, so a
+// seek goes back to the key frame at or before the target and draws forward from it.
+// Used when the input is a local file that starts with "KTVR", a URL whose path ends in .ktvr, or --raw.
+static double cpu_s(clockid_t id);
+typedef struct {
+    AVIOContext *io;
+    uint8_t *buf; size_t cap, len; int64_t base;    // bytes [base, base + len) of the file
+    int eof;
+    ktvr v;
+    uint8_t hdr[64];
+    uint8_t *scratch; size_t scap;
+    int64_t *off; uint32_t *pts; uint8_t *key; long n, ncap;   // frames walked so far
+    int64_t next_at;                                            // where the record after them starts
+    int x0, y0, dfmt;
+} Raw;
+static Raw rw;
+static int o_raw;
+
+// have bytes [abs, abs + need) in the buffer (reads more, dropping what lies before abs); 1 ok, 0 not (end)
+static int raw_have(int64_t abs, size_t need) {
+    if (abs < rw.base || abs > rw.base + (int64_t)rw.len) { // outside the window: start a new one there
+        if (avio_seek(rw.io, abs, SEEK_SET) < 0) return 0;
+        rw.base = abs; rw.len = 0; rw.eof = 0;
+    } else if (abs - rw.base > (1 << 22)) { // drop what is behind us (keeps memory small on long files)
+        size_t d = (size_t)(abs - rw.base);
+        memmove(rw.buf, rw.buf + d, rw.len - d);
+        rw.len -= d; rw.base = abs;
+    }
+    size_t want = (size_t)(abs - rw.base) + need;
+    while (rw.len < want) {
+        if (rw.eof) return 0;
+        if (rw.cap < want) {
+            size_t nc = rw.cap ? rw.cap : 1 << 20;
+            while (nc < want) nc *= 2;
+            uint8_t *nb = realloc(rw.buf, nc);
+            if (!nb) return 0;
+            rw.buf = nb; rw.cap = nc;
+        }
+        int r = avio_read_partial(rw.io, rw.buf + rw.len, (int)(rw.cap - rw.len > (1 << 20) ? 1 << 20 : rw.cap - rw.len));
+        if (r == AVERROR_EOF || (r <= 0 && avio_feof(rw.io))) { rw.eof = 1; return 0; }
+        if (r <= 0) { if (quit) return 0; usleep(20000); continue; } // network hiccup: FFmpeg reconnects
+        rw.len += r;
+    }
+    return 1;
+}
+static uint32_t le32(const uint8_t *q) { return (uint32_t)q[0] | (uint32_t)q[1] << 8 | (uint32_t)q[2] << 16 | (uint32_t)q[3] << 24; }
+// frame i's record (walking the file up to it if needed): 1 ok, 0 not there (end), -1 corrupt
+static int raw_frame(long i, ktvr_frame_t *f) {
+    while (rw.n <= i) {
+        int64_t at = rw.n ? rw.next_at : (rw.hdr[6] | rw.hdr[7] << 8);
+        if (rw.v.nframes && rw.n >= (long)rw.v.nframes) return 0; // (the frame index follows the last record)
+        if (!raw_have(at, 16)) return 0;
+        const uint8_t *q = rw.buf + (at - rw.base);
+        uint32_t sz = le32(q);
+        if (sz < 16 || sz > (64u << 20)) return -1;
+        if (rw.n == rw.ncap) {
+            long nc = rw.ncap ? rw.ncap * 2 : 1024;
+            int64_t *o = realloc(rw.off, nc * sizeof *o);
+            if (o) rw.off = o;
+            uint32_t *p = realloc(rw.pts, nc * sizeof *p);
+            if (p) rw.pts = p;
+            uint8_t *k = realloc(rw.key, nc);
+            if (k) rw.key = k;
+            if (!o || !p || !k) return -1;
+            rw.ncap = nc;
+        }
+        rw.off[rw.n] = at;
+        rw.pts[rw.n] = le32(q + 4);
+        rw.key[rw.n] = q[10] & 1;
+        rw.n++;
+        rw.next_at = at + sz;
+    }
+    int64_t at = rw.off[i];
+    if (!raw_have(at, 16)) return 0;
+    uint32_t sz = le32(rw.buf + (at - rw.base));
+    if (!raw_have(at, sz)) return 0;
+    return ktvr_record(rw.buf + (at - rw.base), rw.len - (size_t)(at - rw.base), f) > 0 ? 1 : -1;
+}
+// draw frame i into the shared picture (inside the caller's seqlock write)
+static int raw_draw(long i, uint32_t *pts_ms) {
+    ktvr_frame_t f;
+    int r = raw_frame(i, &f);
+    if (r <= 0) return r;
+    if (rw.scap < f.raw_size + 16) {
+        uint8_t *s2 = realloc(rw.scratch, f.raw_size + 16);
+        if (!s2) return -1;
+        rw.scratch = s2; rw.scap = f.raw_size + 16;
+    }
+    if (ktvr_draw(&rw.v, &f, rw.scratch, pix, ostride, rw.dfmt, rw.x0, rw.y0)) return -1;
+    *pts_ms = f.pts_ms;
+    return 1;
+}
+static int raw_open(const char *url) {
+    AVDictionary *opt = NULL;
+    if (o_ua) av_dict_set(&opt, "user_agent", o_ua, 0);
+    av_dict_set_int(&opt, "rw_timeout", (int64_t)(o_timeout * 1e6), 0);
+    av_dict_set(&opt, "reconnect", "1", 0);
+    if (o_ca) { av_dict_set(&opt, "ca_file", o_ca, 0); av_dict_set(&opt, "tls_verify", "1", 0); }
+    int r = avio_open2(&rw.io, url, AVIO_FLAG_READ, NULL, &opt);
+    av_dict_free(&opt);
+    if (r < 0) return r;
+    if (!raw_have(0, 64)) return AVERROR_INVALIDDATA;
+    memcpy(rw.hdr, rw.buf, 64);
+    if (ktvr_open_head(&rw.v, rw.hdr, 64)) return AVERROR_INVALIDDATA;
+    return 0;
+}
+// is this input a KTVR file? (a local file is peeked at; a URL only by its name, so no extra request)
+static int is_raw(const char *url) {
+    if (o_raw) return 1;
+    if (strstr(url, "://")) {
+        const char *q = strchr(url, '?'), *e = q ? q : url + strlen(url);
+        return e - url > 5 && !strncasecmp(e - 5, ".ktvr", 5);
+    }
+    FILE *f = fopen(url, "rb");
+    char m[4] = { 0 };
+    int ok = f && fread(m, 1, 4, f) == 4 && !memcmp(m, "KTVR", 4);
+    if (f) fclose(f);
+    return ok;
+}
+// where the picture goes, and in which format ktvr_draw writes it
+static int raw_place(void) {
+    if (rw.v.w > ow || rw.v.h > oh) return -1;
+    rw.x0 = (ow - rw.v.w) / 2; rw.y0 = (oh - rw.v.h) / 2;
+    rw.dfmt = fmt_id >= KTV_Y8 ? KTVR_Y8 : (fmt_id == KTV_RGBX ? KTVR_RGBX : KTVR_BGRX);
+    return 0;
+}
+static void raw_publish_begin(void) { volatile uint32_t *seq = (volatile uint32_t *)(map + 24); *seq = *seq + 1; __sync_synchronize(); }
+static void raw_publish_end(double pts) {
+    volatile uint32_t *seq = (volatile uint32_t *)(map + 24);
+    hdr64(32, (int64_t)(pts * 1e6));
+    hdr32(28, (uint32_t)dropped);
+    hdr32(64, rw.v.w); hdr32(68, rw.v.h);
+    hdr32(72, (uint32_t)++shown);
+    __sync_synchronize();
+    *seq = *seq + 1;
+}
+// key frame at or before frame i (frames walked so far)
+static long raw_key_before(long i) { while (i > 0 && !rw.key[i]) i--; return i; }
+
+static void *raw_thread(void *arg) {
+    (void)arg;
+    int my_seek = seek_gen - 1, eof = 0; // a "seek" to the start (or --start) shows the first picture
+    long next = 0;
+    while (!quit) {
+        if (my_seek != seek_gen) {
+            pthread_mutex_lock(&mu);
+            my_seek = seek_gen;
+            double t = seek_to;
+            pthread_mutex_unlock(&mu);
+            set_state(ST_SEEK);
+            // the last frame at or before t (walk on if t is past the frames seen so far)
+            long i = 0;
+            ktvr_frame_t f;
+            while (raw_frame(i + 1, &f) == 1 && rw.pts[i + 1] <= t * 1000 + 0.5) i++;
+            if (raw_frame(i, &f) != 1) { set_error("KTVR: no frames", 0); break; }
+            long k = raw_key_before(i);
+            uint32_t pm = 0;
+            raw_publish_begin();
+            memset(pix, 0, (size_t)ostride * oh); // the key frame redraws the picture; bars stay black
+            for (long j = k; j <= i; j++) if (raw_draw(j, &pm) < 0) { fprintf(stderr, "ktvdec: KTVR frame %ld corrupt\n", j); break; }
+            raw_publish_end(pm / 1000.0);
+            clock_set(pm / 1000.0);
+            next = i + 1; eof = 0;
+            hdr32(40, 0);
+            set_state(paused ? ST_PAUSE : ST_PLAY);
+        }
+        if (eof || paused) {
+            if (!eof && paused) set_state(ST_PAUSE);
+            hdr64(56, (int64_t)(clock_now() * 1e6));
+            usleep(20000);
+            continue;
+        }
+        ktvr_frame_t f;
+        int r = raw_frame(next, &f);
+        if (r < 0) { set_error("KTVR: corrupt file", 0); break; }
+        if (r == 0) { eof = 1; hdr32(40, 1); set_state(ST_END); continue; }
+        double pts = rw.pts[next] / 1000.0, c = clock_now();
+        hdr64(56, (int64_t)(c * 1e6));
+        if (pts > c + 0.004) { double w = pts - c; usleep((useconds_t)((w > 0.02 ? 0.02 : w) * 1e6)); continue; }
+        // due: draw it and every later frame that is due too, publish once
+        uint32_t pm = 0;
+        raw_publish_begin();
+        int bad = 0;
+        do {
+            if (raw_draw(next, &pm) < 0) { bad = 1; break; }
+            next++;
+            if (next - 1 > 0 && pm / 1000.0 < c - 0.004) dropped++; // late (drawn, but not shown on its own)
+        } while (!quit && my_seek == seek_gen && raw_frame(next, &f) == 1 && rw.pts[next] / 1000.0 <= c + 0.004);
+        raw_publish_end(pm / 1000.0);
+        if (bad) { set_error("KTVR: corrupt frame", 0); break; }
+        set_state(ST_PLAY);
+    }
+    video_done = 1;
+    return NULL;
+}
+
+// --bench FILE.ktvr: draw every frame as fast as possible (no clock), times per frame
+static int raw_bench(const char *in) {
+    int r = raw_open(in);
+    if (r < 0) { fprintf(stderr, "ktvdec: not a KTVR file\n"); return 1; }
+    if (!ow) ow = rw.v.w;
+    if (!oh) oh = rw.v.h;
+    ostride = (row_bytes(ow, fmt_id) + 15) & ~15;
+    map = av_mallocz(HDR + (size_t)ostride * oh);
+    pix = map + HDR;
+    if (raw_place()) { fprintf(stderr, "ktvdec: KTVR picture %dx%d is larger than %dx%d\n", rw.v.w, rw.v.h, ow, oh); return 1; }
+    double t0 = now_s(), c0 = cpu_s(CLOCK_PROCESS_CPUTIME_ID);
+    long n = 0;
+    uint32_t pm;
+    while ((r = raw_draw(n, &pm)) == 1) n++;
+    double wall = now_s() - t0, cpu = cpu_s(CLOCK_PROCESS_CPUTIME_ID) - c0;
+    if (r < 0) { fprintf(stderr, "ktvdec: KTVR frame %ld corrupt\n", n); return 1; }
+    fprintf(stderr, "ktvdec: KTVR %dx%d pixfmt %d, %ld frames -> %dx%d\n", rw.v.w, rw.v.h, rw.v.pixfmt, n, ow, oh);
+    printf("frames %ld, draw %.3f ms/frame (read + LZ4 + write), wall %.2f s\n", n, n ? wall / n * 1000 : 0, wall);
+    printf("cpu %.2f s: %.3f ms per frame\n", cpu, n ? cpu / n * 1000 : 0);
+    return 0;
 }
 
 // ------------------------------------------------------------------ audio thread
@@ -428,45 +811,94 @@ static void *cmd_thread(void *arg) {
 }
 
 // ------------------------------------------------------------------ bench (decode speed test)
-static int bench(const char *in, int every, int threads) {
+// Decodes the whole file as fast as it can and converts the frames the player would convert: one in
+// --every N, or what --fps N lets through (the player's own rule), leaving the others undecoded when they
+// are non-reference frames, as the player does (--noskip: decode every frame). Times are per stage:
+// read (demux), decode (send + receive; with threads this includes waiting for the other threads), convert.
+// CPU time counts every thread of the process, so it shows the cost of threading too.
+// --dump FILE writes each converted frame as decoded (raw YUV, before conversion) to compare pictures.
+static double cpu_s(clockid_t id) {
+    struct timespec ts;
+    clock_gettime(id, &ts);
+    return ts.tv_sec + ts.tv_nsec / 1e9;
+}
+static void dump_frame(FILE *f, AVFrame *fr) {
+    const AVPixFmtDescriptor *d = av_pix_fmt_desc_get(fr->format);
+    if (!f || !d) return;
+    for (int p = 0; p < 4 && fr->data[p]; p++) {
+        int w = p ? AV_CEIL_RSHIFT(fr->width, d->log2_chroma_w) : fr->width;
+        int h = p ? AV_CEIL_RSHIFT(fr->height, d->log2_chroma_h) : fr->height;
+        if (d->comp[0].depth > 8) w *= 2;
+        for (int y = 0; y < h; y++) fwrite(fr->data[p] + (size_t)y * fr->linesize[p], 1, w, f);
+    }
+}
+static int bench(const char *in, int every, int threads, const char *dump) {
     Input b = { 0 };
     int r = open_input(&b, in, AVMEDIA_TYPE_VIDEO, threads);
     if (r < 0) { char e[64]; av_strerror(r, e, sizeof e); fprintf(stderr, "ktvdec: open %s\n", e); return 1; }
     if (!ow) ow = b.cc->width;
     if (!oh) oh = b.cc->height;
-    ostride = (ow * obpp + 15) & ~15;
+    ostride = (row_bytes(ow, fmt_id) + 15) & ~15;
     map = av_mallocz(HDR + (size_t)ostride * oh);
     pix = map + HDR;
     tmp = av_malloc((size_t)ow * oh * obpp + 64);
-    fprintf(stderr, "ktvdec: %s %dx%d -> %dx%d, %d thread(s)\n", b.cc->codec->name, b.cc->width, b.cc->height, ow, oh, threads);
+    tmp2 = av_malloc((size_t)ow * oh + 64);
+    FILE *df = dump ? fopen(dump, "wb") : NULL;
+    // the player's convert rule: a frame less than thr after the last converted one is not converted
+    double thr = o_fps > 0 ? 1.0 / o_fps - 0.004 : (b.dur > 0 ? every * b.dur - 0.004 : 0);
+    pace_stride = o_fps > 0 ? stride_for(b.dur) : (b.dur > 0 ? every : 1);
+    fprintf(stderr, "ktvdec: %s %dx%d -> %dx%d, %d thread(s) (%s), %.2f fps, converting 1 in %d%s%s\n",
+            b.cc->codec->name, b.cc->width, b.cc->height, ow, oh, threads,
+            b.cc->active_thread_type == FF_THREAD_FRAME ? "frame" : b.cc->active_thread_type == FF_THREAD_SLICE ? "slice" : "none",
+            b.dur > 0 ? 1 / b.dur : 0, pace_stride, o_skip ? "" : ", skipping nothing", o_fast ? ", fast" : "");
     AVPacket *pkt = av_packet_alloc();
     AVFrame *fr = av_frame_alloc();
-    double t_dec = 0, t_cvt = 0, t0 = now_s();
-    long n = 0, nc = 0;
+    double t_rd = 0, t_dec = 0, t_cvt = 0, c_cvt = 0, t0 = now_s(), c0 = cpu_s(CLOCK_PROCESS_CPUTIME_ID), last = -1;
+    long n = 0, nf = 0, nc = 0;
     int eof = 0;
     while (!eof) {
         double a = now_s();
         r = av_read_frame(b.fc, pkt);
+        double a2 = now_s();
+        t_rd += a2 - a;
         if (r < 0) { avcodec_send_packet(b.cc, NULL); eof = 1; }
         else if (pkt->stream_index != b.si) { av_packet_unref(pkt); continue; }
-        else { avcodec_send_packet(b.cc, pkt); av_packet_unref(pkt); }
+        else { n++; if (pace_packet(&b, pkt, -1, last, 0)) avcodec_send_packet(b.cc, pkt); av_packet_unref(pkt); }
+        a = a2;
         while (avcodec_receive_frame(b.cc, fr) == 0) {
             double c = now_s();
             t_dec += c - a;
-            n++;
-            if (n % every == 0) { publish(fr, 0); t_cvt += now_s() - c; nc++; }
+            nf++;
+            double pts = frame_pts(&b, fr);
+            int conv = thr > 0 ? (last < 0 || pts < last || pts - last >= thr) : nf % every == 0;
+            if (conv) {
+                double cc0 = cpu_s(CLOCK_THREAD_CPUTIME_ID);
+                publish(fr, pts);
+                c_cvt += cpu_s(CLOCK_THREAD_CPUTIME_ID) - cc0;
+                t_cvt += now_s() - c;
+                nc++;
+                last = pts;
+                dump_frame(df, fr);
+            }
             av_frame_unref(fr);
             a = now_s();
         }
+        t_dec += now_s() - a;
     }
+    double wall = now_s() - t0, cpu = cpu_s(CLOCK_PROCESS_CPUTIME_ID) - c0;
+    if (df) fclose(df);
     printf("frames %ld, decode %.2f ms/frame, convert %.2f ms/frame (%ld converted), dropped 0, wall %.1f s\n",
-           n, n ? t_dec / n * 1000 : 0, nc ? t_cvt / nc * 1000 : 0, nc, now_s() - t0);
+           n, n ? t_dec / n * 1000 : 0, nc ? t_cvt / nc * 1000 : 0, nc, wall);
+    printf("decoded %ld, left undecoded %ld, read %.2f ms/frame\n", nf, n - nf, n ? t_rd / n * 1000 : 0);
+    printf("cpu %.2f s: read+decode %.2f ms per source frame, %.2f ms per converted frame; convert %.2f ms per converted frame\n",
+           cpu, n ? (cpu - c_cvt) / n * 1000 : 0, nc ? (cpu - c_cvt) / nc * 1000 : 0, nc ? c_cvt / nc * 1000 : 0);
     return 0;
 }
 
 int main(int argc, char **argv) {
     const char *in = NULL, *shm = NULL, *fmt_s = "bgrx", *aurl = NULL;
-    int bench_mode = 0, every = 1, threads = 2;
+    const char *dump = NULL;
+    int bench_mode = 0, every = 1;
     double start = 0;
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -477,13 +909,27 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "-h") && more) oh = atoi(argv[++i]);
         else if (!strcmp(a, "-f") && more) fmt_s = argv[++i];
         else if (!strcmp(a, "--rot") && more) orot = atoi(argv[++i]);
+        else if (!strcmp(a, "--conv") && more) o_sws = !strcmp(argv[++i], "sws");
         else if (!strcmp(a, "--every") && more) every = atoi(argv[++i]);
-        else if (!strcmp(a, "-t") && more) threads = atoi(argv[++i]);
+        else if (!strcmp(a, "-t") && more) { o_threads = atoi(argv[++i]); if (o_threads < 1) o_threads = 1; }
+        else if (!strcmp(a, "--tt") && more) { a = argv[++i]; o_tt = !strcmp(a, "frame") ? 1 : !strcmp(a, "slice") ? 2 : 0; }
+        else if (!strcmp(a, "--fast") && more) o_fast = atoi(argv[++i]);
+        else if (!strcmp(a, "--noskip")) o_skip = 0;
+        else if (!strcmp(a, "--raw")) o_raw = 1;
+        else if (!strcmp(a, "--copt") && more) {
+            char kv[128];
+            snprintf(kv, sizeof kv, "%s", argv[++i]);
+            char *eq = strchr(kv, '=');
+            if (eq) { *eq = 0; av_dict_set(&o_copt, kv, eq + 1, 0); }
+        }
+        else if (!strcmp(a, "--dump") && more) dump = argv[++i];
         else if (!strcmp(a, "--start") && more) start = atof(argv[++i]);
         else if (!strcmp(a, "--audio") && more) aurl = argv[++i];
         else if (!strcmp(a, "--pcm") && more) o_pcm = argv[++i];
         else if (!strcmp(a, "--alat") && more) o_alat = atof(argv[++i]);
         else if (!strcmp(a, "--fps") && more) o_fps = atof(argv[++i]);
+        else if (!strcmp(a, "--hyst") && more) o_hyst = atoi(argv[++i]);
+        else if (!strcmp(a, "--curve") && more) { double ca = 1, cd = 0; sscanf(argv[++i], "%lf,%lf", &ca, &cd); ktv_grey_curve(ca, cd); }
         else if (!strcmp(a, "--maxh") && more) o_maxh = atoi(argv[++i]);
         else if (!strcmp(a, "--vol") && more) { int v = atoi(argv[++i]); o_vol = v < 0 ? 0 : (v > 100 ? 100 : v); }
         else if (!strcmp(a, "--ua") && more) o_ua = argv[++i];
@@ -492,21 +938,25 @@ int main(int argc, char **argv) {
         else in = a;
     }
     if (!in || (!bench_mode && !shm)) {
-        fprintf(stderr, "usage: ktvdec --shm PATH|--bench [-w W -h H] [-f bgrx|rgbx|y8] [--rot 0|90|270] [--start S]\n"
-                        "              [--audio URL --pcm FIFO [--alat S] [--vol 0-100]] [--maxh H] [--fps N] [--ua UA] [--ca FILE] [--timeout S] URL\n");
+        fprintf(stderr, "usage: ktvdec --shm PATH|--bench [-w W -h H] [-f bgrx|rgbx|y8|y8d|y8d16|y1] [--hyst H] [--curve A,D] [--rot 0|90|270] [--conv ktv|sws] [--start S]\n"
+                        "              [--audio URL --pcm FIFO [--alat S] [--vol 0-100]] [--maxh H] [--fps N] [--ua UA] [--ca FILE] [--timeout S]\n"
+                        "              [-t THREADS] [--tt frame|slice] [--fast 0|1|2] [--noskip] [--copt KEY=VAL] [--every N] [--dump F] [--raw] URL\n");
         return 2;
     }
     if (orot != 90 && orot != 270) orot = 0;
     if (every < 1) every = 1;
-    fmt_id = !strcmp(fmt_s, "y8") ? 2 : (!strcmp(fmt_s, "rgbx") ? 1 : 0);
-    opix = fmt_id == 2 ? AV_PIX_FMT_GRAY8 : (fmt_id == 1 ? AV_PIX_FMT_RGB0 : AV_PIX_FMT_BGR0);
-    obpp = fmt_id == 2 ? 1 : 4;
+    static const char *fmts[] = { "bgrx", "rgbx", "y8", "y8d", "y8d16", "y1" };
+    fmt_id = -1;
+    for (int k = 0; k < 6; k++) if (!strcmp(fmt_s, fmts[k])) fmt_id = k;
+    if (fmt_id < 0) { fprintf(stderr, "ktvdec: unknown format %s\n", fmt_s); return 2; }
+    opix = fmt_id >= KTV_Y8 ? AV_PIX_FMT_GRAY8 : (fmt_id == KTV_RGBX ? AV_PIX_FMT_RGB0 : AV_PIX_FMT_BGR0);
+    obpp = fmt_id >= KTV_Y8 ? 1 : 4;
     avformat_network_init();
-    if (bench_mode) return bench(in, every, threads);
+    if (bench_mode) return is_raw(in) ? raw_bench(in) : bench(in, every, o_threads, dump);
 
     signal(SIGPIPE, SIG_IGN);
     if (ow <= 0 || oh <= 0) { ow = 640; oh = 360; }
-    ostride = (ow * obpp + 15) & ~15;
+    ostride = (row_bytes(ow, fmt_id) + 15) & ~15;
     size_t mapsz = HDR + (size_t)ostride * oh;
     int fd = open(shm, O_RDWR | O_CREAT | O_TRUNC, 0600);
     if (fd < 0 || ftruncate(fd, mapsz) < 0) { perror("ktvdec: shm"); return 1; }
@@ -518,23 +968,32 @@ int main(int argc, char **argv) {
     memcpy(map, h, sizeof h);
     pix = map + HDR;
     tmp = av_malloc((size_t)ow * oh * obpp + 64);
+    tmp2 = av_malloc((size_t)ow * oh + 64);
     set_state(ST_OPEN);
 
     pthread_t tc, tv, ta;
     pthread_create(&tc, NULL, cmd_thread, NULL);
-    int r = open_input(&vin, in, AVMEDIA_TYPE_VIDEO, 2);
-    if (r < 0) { set_error("video", r); return 1; }
-    if (vin.fc->duration > 0) hdr64(48, vin.fc->duration);
-    fprintf(stderr, "ktvdec: video %s %dx%d\n", vin.cc->codec->name, vin.cc->width, vin.cc->height);
+    int raw = is_raw(in), r;
+    if (raw) {
+        if ((r = raw_open(in)) < 0) { set_error("KTVR", r); return 1; }
+        if (raw_place()) { set_error("KTVR picture larger than the output", 0); return 1; }
+        if (rw.v.nframes && rw.v.fps_num) hdr64(48, (int64_t)((double)rw.v.nframes * rw.v.fps_den / rw.v.fps_num * 1e6));
+        fprintf(stderr, "ktvdec: KTVR %dx%d pixfmt %d, %u frames\n", rw.v.w, rw.v.h, rw.v.pixfmt, rw.v.nframes);
+    } else {
+        r = open_input(&vin, in, AVMEDIA_TYPE_VIDEO, o_threads);
+        if (r < 0) { set_error("video", r); return 1; }
+        if (vin.fc->duration > 0) hdr64(48, vin.fc->duration);
+        fprintf(stderr, "ktvdec: video %s %dx%d\n", vin.cc->codec->name, vin.cc->width, vin.cc->height);
+    }
     if (aurl && o_pcm) {
         if ((r = open_input(&ain, aurl, AVMEDIA_TYPE_AUDIO, 1)) < 0) { char e[64]; av_strerror(r, e, sizeof e); fprintf(stderr, "ktvdec: no audio (%s)\n", e); }
         else if ((pcm_fd = open_pcm(o_pcm)) < 0) fprintf(stderr, "ktvdec: no audio (nobody reads %s)\n", o_pcm);
         else { use_audio = 1; hdr32(76, 1); fprintf(stderr, "ktvdec: audio %s\n", ain.cc->codec->name); }
     }
-    if (start > 0) { seek_to = start; seek_gen++; }
+    if (start > 0) { seek_to = start; if (!raw) seek_gen++; } // (raw_thread starts with a seek to seek_to)
     clock_set(start);
     signal(SIGTERM, on_term);
-    pthread_create(&tv, NULL, video_thread, NULL);
+    pthread_create(&tv, NULL, raw ? raw_thread : video_thread, NULL);
     if (use_audio) pthread_create(&ta, NULL, audio_thread, NULL);
     // a line every 10 s for the log (kobo-link log reads it off the device)
     double t0 = now_s(), next = t0 + 10;
@@ -544,13 +1003,14 @@ int main(int argc, char **argv) {
         double n = now_s();
         if (n >= next) {
             next = n + 10;
-            fprintf(stderr, "ktvdec: %.0f s: pos %.1f, %.1f fps shown, %ld dropped%s\n", n - t0, clock_now(),
-                    (shown - last_shown) / 10.0, dropped, paused ? " (paused)" : "");
+            fprintf(stderr, "ktvdec: %.0f s: pos %.1f, %.1f fps shown, %ld dropped, %ld left undecoded%s\n", n - t0,
+                    clock_now(), (shown - last_shown) / 10.0, dropped, pace_sent - pace_got, paused ? " (paused)" : "");
             last_shown = shown;
         }
     }
     pthread_join(tv, NULL);
-    fprintf(stderr, "ktvdec: done after %.0f s, %ld shown, %ld dropped\n", now_s() - t0, shown, dropped);
+    fprintf(stderr, "ktvdec: done after %.0f s, %ld shown, %ld dropped, %ld left undecoded\n", now_s() - t0, shown, dropped,
+            pace_sent - pace_got);
     if (pcm_fd >= 0) close(pcm_fd);
     return 0;
 }

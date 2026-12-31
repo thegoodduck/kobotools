@@ -3,9 +3,16 @@
 --   local V = require("ktvideo")
 --   if V.available() then
 --       local h = V.start{ url = ..., audio = ..., pcm = fifo, start = 0, w = 536, h = 304, fmt = "bgrx", rot = 0 }
+--       -- fmt: "bgrx" | "rgbx" (32-bit buffer), "y8" (grey), or grey already dithered by ktvdec for the
+--       -- mono modes (8-bit buffer; send these with the panel's own dither off): "y8d" (2 levels, 0/255),
+--       -- "y8d16" (16 levels), "y1" (2 levels packed in the shared memory, unpacked by take()); hyst = 0..255
+--       -- (dither hysteresis, ktvdec's default 4). Also a prerendered KTVR file as url (see ktvdec --help).
 --       -- in the app's poll loop:
 --       local st = h:status()        -- { state = "opening|playing|paused|seeking|ended|error", pos, dur, err, ... }
---       local pts = h:take(bb)       -- copies the newest picture into bb (a w x h BlitBuffer), nil if none new
+--       local ok, why = h:fresh(now) -- a new picture? (a few memory reads: look before getting a buffer)
+--       local pts
+--       if ok then pts, why = h:take(bb, now) end -- copies it into bb (a w x h BlitBuffer); its pts or nil, why
+--       if not pts then delay = h:waitDelay(now, why) end -- when to look again
 --       h:pause() h:resume() h:seek(sec) h:volume(0..100)
 --       h:stop()
 --   end
@@ -14,6 +21,7 @@
 -- shared-memory file in /tmp (a seqlock'd header + one picture, always the newest). Nothing blocks
 -- KOReader: status() and take() are a few memory reads, the process does the network and decoding.
 local ffi = require("ffi")
+local bit = require("bit")
 local lfs = require("libs/libkoreader-lfs")
 local logger = require("logger")
 local C = ffi.C
@@ -24,6 +32,9 @@ local V = {}
 local HDR = 128
 local MAGIC = 0x4656544b
 local STATES = { [0] = "opening", "playing", "paused", "seeking", "ended", "error" }
+local FMT_Y1 = 5 -- shared-memory format number of "y1" (0 bgrx, 1 rgbx, 2 y8, 3 y8d, 4 y8d16, 5 y1)
+-- bytes per pixel of the buffer take() fills, per fmt (y1 is unpacked into an 8-bit buffer)
+V.BPP = { bgrx = 4, rgbx = 4, y8 = 1, y8d = 1, y8d16 = 1, y1 = 1 }
 
 local plugin_dir = (debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or ".")
 if plugin_dir:sub(1, 1) ~= "/" then plugin_dir = lfs.currentdir() .. "/" .. plugin_dir end
@@ -58,9 +69,11 @@ end
 
 local H = {}
 H.__index = H
+V.H = H -- (test.lua builds handles on a fake shared-memory file)
 local n_started = 0
 
--- o: url (required), audio, pcm, start, w, h, fmt ("bgrx" | "rgbx" | "y8"), rot (0/90/270), ua, alat (s),
+-- o: url (required), audio, pcm, start, w, h, fmt ("bgrx" | "rgbx" | "y8" | "y8d" | "y8d16" | "y1"), hyst, curve,
+-- rot (0/90/270), ua, alat (s),
 -- vol (0-100), maxh (tallest HLS rendition to pick), timeout (s)
 function V.start(o)
     local bin = V.binary()
@@ -71,6 +84,9 @@ function V.start(o)
     os.remove(shm)
     local args = { q(bin), "--shm", q(shm), "-w", tostring(math.floor(o.w)), "-h", tostring(math.floor(o.h)),
         "-f", o.fmt or "bgrx" }
+    if o.hyst then args[#args + 1] = "--hyst " .. math.floor(o.hyst) end
+    -- curve = { A, D }: grey v' = A v + D (v 0..1) before ktvdec dithers (a mode's CSS brightness / contrast)
+    if o.curve then args[#args + 1] = string.format("--curve %.4f,%.4f", o.curve[1], o.curve[2]) end
     if o.rot and o.rot ~= 0 then args[#args + 1] = "--rot " .. math.floor(o.rot) end
     if o.start and o.start > 0 then args[#args + 1] = string.format("--start %.2f", o.start) end
     if o.audio and o.pcm then args[#args + 1] = "--audio " .. q(o.audio) .. " --pcm " .. q(o.pcm) end
@@ -89,7 +105,7 @@ function V.start(o)
     if not pipe then return nil, "can't start the video engine" end
     logger.info("ktvideo: start", (o.url or ""):sub(1, 60), o.w .. "x" .. o.h, o.fmt or "bgrx", "rot", o.rot or 0)
     return setmetatable({ pipe = pipe, shm = shm, pidf = pidf, w = math.floor(o.w), h = math.floor(o.h),
-        bpp = (o.fmt == "y8") and 1 or 4, last = 0, t0 = os.time() }, H)
+        bpp = V.BPP[o.fmt or "bgrx"] or 4, last = 0, t0 = os.time() }, H)
 end
 
 function H:pid()
@@ -120,7 +136,7 @@ function H:map()
     if ffi.cast("intptr_t", m) == -1 then C.close(fd) return false end
     local u = ffi.cast("const uint32_t*", m)
     local ok = u[0] == MAGIC and u[1] == 2
-    local stride, h = u[4], u[3]
+    local stride, h, fmt = u[4], u[3], u[5]
     C.munmap(m, size)
     if not ok then C.close(fd) return false end
     self.size = HDR + stride * h
@@ -128,9 +144,44 @@ function H:map()
     C.close(fd)
     if ffi.cast("intptr_t", m) == -1 then return false end
     self.m = ffi.cast("uint8_t*", m)
-    self.u = ffi.cast("const volatile uint32_t*", self.m)
-    self.stride = stride
+    self:attach(self.m, stride, fmt)
     return true
+end
+
+-- y1 -> 8-bit: each packed byte (MSB = leftmost pixel, 1 = white) becomes 8 bytes of 0 / 255, written as
+-- two 32-bit words (unaligned 64-bit stores fault on 32-bit ARM)
+local lut1
+local function unpack1(dst, src, w)
+    if not lut1 then
+        lut1 = ffi.new("uint32_t[512]")
+        local b8 = ffi.new("uint8_t[8]")
+        for b = 0, 255 do
+            for i = 0, 7 do b8[i] = bit.band(b, bit.rshift(128, i)) ~= 0 and 255 or 0 end
+            local w32 = ffi.cast("uint32_t*", b8)
+            lut1[2 * b], lut1[2 * b + 1] = w32[0], w32[1]
+        end
+    end
+    local full = math.floor(w / 8)
+    local d32 = ffi.cast("uint32_t*", dst)
+    for i = 0, full - 1 do
+        local b = src[i]
+        d32[2 * i], d32[2 * i + 1] = lut1[2 * b], lut1[2 * b + 1]
+    end
+    for x = full * 8, w - 1 do
+        dst[x] = bit.band(src[bit.rshift(x, 3)], bit.rshift(128, bit.band(x, 7))) ~= 0 and 255 or 0
+    end
+end
+
+-- the pointers take() / fresh() read, made once per mapping (no cdata garbage per frame)
+function H:attach(m, stride, fmt)
+    self.m = m
+    self.fmt = fmt or 0
+    self.u = ffi.cast("const volatile uint32_t*", m)
+    self.seqp = self.u + 6 -- offset 24
+    self.ptsp = ffi.cast("const volatile int64_t*", m + 32)
+    self.clockp = self.ptsp + 3 -- offset 56
+    self.pix = m + HDR
+    self.stride = stride
 end
 
 local function i64(p) return tonumber(ffi.cast("const int64_t*", p)[0]) end
@@ -153,32 +204,83 @@ function H:status()
     return st
 end
 
+-- Is there a picture take() hasn't returned yet? true, or false and why not: "same" (none since the
+-- last take) or "busy" (ktvdec is writing one right now). A few memory reads: callers look before they
+-- get a buffer, so polling for the next picture costs nothing per look. now (seconds, any clock the
+-- caller also gives waitDelay) notes when a new picture was first seen.
+function H:fresh(now)
+    if not self:map() then return false, "busy" end
+    local s = self.seqp[0]
+    if s == self.last then return false, "same" end
+    if s % 2 == 1 then return false, "busy" end
+    if s ~= self.seen_seq then self.seen_seq, self.t_seen = s, now end
+    return true
+end
+
 -- copy the newest picture into bb (same size; 32-bit for bgrx/rgbx, 8-bit for y8). Returns its pts
--- (seconds) when there was a new one, else nil.
-function H:take(bb)
-    if not self:map() then return nil end
-    local seq = ffi.cast("const volatile uint32_t*", self.m + 24)
+-- (seconds) when there was a new one, else nil and why not ("same" / "busy", as fresh()).
+-- Seqlock: seq is odd while ktvdec writes; a copy counts only if seq was even and unchanged across it.
+function H:take(bb, now)
+    if not self:map() then return nil, "busy" end
+    local seq = self.seqp
     local dst = ffi.cast("uint8_t*", bb.data)
     local dstride = tonumber(bb.stride)
-    local rowb = math.min(self.w * self.bpp, dstride, self.stride)
+    local sstride = self.stride
     local rows = math.min(self.h, bb:getHeight())
-    for _ = 1, 20 do
+    for _ = 1, 3 do
         local s1 = seq[0]
-        if s1 == self.last then return nil end
-        if s1 % 2 == 0 then
-            local src = self.m + HDR
-            if dstride == self.stride then
-                ffi.copy(dst, src, self.stride * rows)
-            else
-                for y = 0, rows - 1 do ffi.copy(dst + y * dstride, src + y * self.stride, rowb) end
-            end
-            if seq[0] == s1 then
-                self.last = s1
-                return i64(self.m + 32) / 1e6
-            end
+        if s1 == self.last then return nil, "same" end
+        -- being written: the write takes milliseconds (a whole sws_scale), so spinning here can't win;
+        -- the caller looks again in a moment (waitDelay)
+        if s1 % 2 == 1 then return nil, "busy" end
+        local src = self.pix
+        if self.fmt == FMT_Y1 then
+            local w = math.min(self.w, dstride)
+            for y = 0, rows - 1 do unpack1(dst + y * dstride, src + y * sstride, w) end
+        elseif dstride == sstride then
+            ffi.copy(dst, src, sstride * rows)
+        else
+            local rowb = math.min(self.w * self.bpp, dstride, sstride)
+            for y = 0, rows - 1 do ffi.copy(dst + y * dstride, src + y * sstride, rowb) end
         end
+        if seq[0] == s1 then
+            self.last = s1
+            if s1 ~= self.seen_seq then self.seen_seq, self.t_seen = s1, now end
+            local pts = tonumber(self.ptsp[0])
+            -- media seconds between ktvdec's pictures (it converts at most --fps a second): how soon the
+            -- next one is due
+            local shown = self.u[18]
+            local ps, pp = self.p_shown, self.p_pts
+            if ps and shown > ps then
+                local d = (pts - pp) / 1e6 / (shown - ps)
+                if d > 0.004 and d < 1 then self.period = self.period and (self.period * 0.7 + d * 0.3) or d end
+            end
+            self.p_shown, self.p_pts = shown, pts
+            return pts / 1e6
+        end
+        -- torn: ktvdec started the next picture during the copy; try again (it may be done already)
     end
-    return nil
+    return nil, "busy"
+end
+
+-- The caller wants a picture now but fresh() / take() said not yet (why = "same" / "busy"): seconds to
+-- wait before looking again. "busy": the write ends in a few ms. "same": ktvdec's next picture is due
+-- one period after the current one, which is no later than either (when it was first seen + period)
+-- or (its pts + period - ktvdec's clock, a clock that only lags): wake ~2 ms before the earlier of the
+-- two, and never sleep more than 8 ms, so a wrong guess costs at most that. Not playing (opening,
+-- paused, seeking, ended): nothing is due, 20 ms (the player's normal poll). (The player used to look
+-- every millisecond: ~1000 wake-ups a second while paused, opening, or when ktvdec is slower than the
+-- panel, CPU the decoder needs.)
+function H:waitDelay(now, why)
+    local u = self.u
+    if not u then return 0.02 end
+    if u[11] ~= 1 then return 0.02 end -- opening / paused / seeking / ended / error
+    if why == "busy" then return 0.002 end
+    local p = self.period or (1 / 15)
+    local d = 0.01
+    if self.t_seen and now then d = math.min(d, self.t_seen + p - now) end
+    if self.p_pts then d = math.min(d, (self.p_pts + p * 1e6 - tonumber(self.clockp[0])) / 1e6) end
+    return math.max(0.002, math.min(0.008, d - 0.002))
 end
 
 function H:cmd(s)
