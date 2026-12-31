@@ -624,3 +624,11 @@ Four helpers plus two small fixes. PC and qemu only; nothing here was run on a K
 - **ktvdec**: a growing KTVR stream starts drawing at once instead of after 1 MB
   (`avio_read_partial`). ARM binary rebuilt.
 - **ktmock**: `ffi/util.getTimestamp` added; kt_youtube under random taps now has 0 errors (was 244).
+
+## Round 40 — no pauses for captions, guide (Dec 31)
+- **YouTube (PC transcode)**: the PC bridge's captions and the video length are now fetched with a
+  non-blocking socket checked on every poll, so a slow PC no longer freezes the picture (up to 3 × 2 s
+  before). Against a slow local stand-in for the PC, the longest poll is under 0.4 ms (2.5 s with the
+  old blocking fetch). Fallback unchanged: 3 tries, then Chromium. `faststart_test.lua` 115 checks.
+- **Guide**: docs/guide.md has a new section "YouTube: faster video": which engine to pick, every new
+  setting with its default, PC transcode setup in 4 steps, how to compare settings, known limits.
