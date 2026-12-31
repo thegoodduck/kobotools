@@ -154,8 +154,8 @@ E.now = now
 --              finish, which gives exact waveform durations but stalls that one frame.
 --   a2_prep    true: an A2 update of a region whose panel content is a settled 16-level picture (GLRC16,
 --              GLR16, GC16, a flash) goes out as DU instead (A2 is defined only from black/white;
---              PineNote's prepare_prev_before_a2). Settled Flow blocks are also never bridged into a
---              fast rectangle (that turned them back to 1-bit and re-settled them a moment later).
+--              PineNote's prepare_prev_before_a2). (Since round 39 settled Flow blocks are never bridged
+--              into a fast rectangle in any case; that turned them back to 1-bit and re-settled them.)
 --   sw_dither  "off" | "bluenoise" | "bayer": for the dithered 1-bit (Y8->Y1) updates, threshold the
 --              picture in software against a fixed mask (blue noise or 8x8 Bayer, fixed to the glass) and
 --              ask the hardware for quantise-only (0x300) instead of its own Floyd-Steinberg / Bayer.
@@ -1363,6 +1363,9 @@ end
 -- update still in flight (the MTK driver would queue it behind the old one = the global wait we avoid).
 -- Horizontal runs (bridging one idle, non-busy gap block: re-sending unchanged pixels is a no-op on
 -- A2/DU) are merged downwards when the next row has the identical run.
+-- (Round 38's merge, used only with E.flow_merge = "legacy"; mergeCost below is the default. Note that
+-- with the hardware's error-diffusion dither, re-sending unchanged pixels is not quite a no-op: the
+-- pattern depends on the rectangle, so bridged blocks can flip some pixels.)
 local function mergeRects(g, want, canBridge)
     local nc, nr = g.nc, g.nr
     local open, out = {}, {}
