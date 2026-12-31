@@ -394,6 +394,13 @@ do
     E.ditherRect(b, W_ * 4, 0, 0, 77, H_, "bluenoise", "threshold", 1, false)
     E.ditherRect(b, W_ * 4, 77, 0, W_ - 77, H_, "bluenoise", "threshold", 1, false)
     check(ffi.string(a, W_ * H_ * 4) == ffi.string(b, W_ * H_ * 4), "dither pattern is fixed to the screen, not to the rectangle")
+    -- a block copied out of the screen and dithered with its screen coordinates (mx, my) gets the same bits
+    local blk = ffi.new("uint8_t[?]", 40 * 30 * 4)
+    for j = 0, 29 do ffi.copy(blk + j * 160, src + ((20 + j) * W_ + 50) * 4, 160) end
+    E.ditherRect(blk, 160, 0, 0, 40, 30, "bluenoise", "threshold", 1, false, 16, 0, 50, 20)
+    local same = true
+    for j = 0, 29 do if ffi.string(blk + j * 160, 160) ~= ffi.string(a + ((20 + j) * W_ + 50) * 4, 160) then same = false end end
+    check(same, "ditherRect: mask coordinates of a copied-out block")
 end
 
 ---------------------------------------------------------------------------------------------------

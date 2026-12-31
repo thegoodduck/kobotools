@@ -335,16 +335,18 @@ for i = 0, 767 do local v = i - 256; CL768[i] = v < 0 and 0 or (v > 255 and 255 
 -- luma = true: one threshold on Rec.709 luma (rs/bs: bit offsets of red/blue), written to all three
 -- channels (the B&W modes); else every channel on its own. The 4th byte is kept.
 --   kind "threshold": channels become 0 / 255. kind "offset": channels + mask offset, clamped.
-function E.ditherRect(base, stride, x0, y0, w, h, mask, kind, amp, luma, rs, bs)
+-- mx, my: mask coordinates of the rectangle's corner when they differ from (x0, y0) (a copied-out block).
+function E.ditherRect(base, stride, x0, y0, w, h, mask, kind, amp, luma, rs, bs, mx, my)
     local band, bor, rshift = bit.band, bit.bor, bit.rshift
+    mx, my = mx or x0, my or y0
     if kind == "offset" then
         local O = maskOffsets(mask, amp or 1)
         for y = 0, h - 1 do
             local r32 = ffi.cast("uint32_t *", base + (y0 + y) * stride + x0 * 4)
-            local mrow = O + band(y0 + y, 63) * 64
+            local mrow = O + band(my + y, 63) * 64
             for x = 0, w - 1 do
                 local v = r32[x]
-                local o = mrow[band(x0 + x, 63)]
+                local o = mrow[band(mx + x, 63)]
                 r32[x] = bor(band(v, 0xFF000000), CL768[band(v, 255) + o], bit.lshift(CL768[band(rshift(v, 8), 255) + o], 8),
                     bit.lshift(CL768[band(rshift(v, 16), 255) + o], 16))
             end
@@ -356,12 +358,12 @@ function E.ditherRect(base, stride, x0, y0, w, h, mask, kind, amp, luma, rs, bs)
         rs, bs = rs or 16, bs or 0
         for y = 0, h - 1 do
             local r32 = ffi.cast("uint32_t *", base + (y0 + y) * stride + x0 * 4)
-            local mrow = T + band(y0 + y, 63) * 64
+            local mrow = T + band(my + y, 63) * 64
             for x = 0, w - 1 do
                 local v = r32[x]
                 -- luma (0..255) >> 1 against t7, as a sign: (t7 - 1 - l7) < 0 <=> l7 >= t7
                 local l7 = rshift(54 * band(rshift(v, rs), 255) + 183 * band(rshift(v, 8), 255) + 19 * band(rshift(v, bs), 255), 9)
-                local on = band(bit.arshift(band(mrow[band(x0 + x, 63)], 255) - 1 - l7, 31), 0xFFFFFF)
+                local on = band(bit.arshift(band(mrow[band(mx + x, 63)], 255) - 1 - l7, 31), 0xFFFFFF)
                 r32[x] = bor(band(v, 0xFF000000), on)
             end
         end
@@ -369,12 +371,12 @@ function E.ditherRect(base, stride, x0, y0, w, h, mask, kind, amp, luma, rs, bs)
     end
     for y = 0, h - 1 do
         local r32 = ffi.cast("uint32_t *", base + (y0 + y) * stride + x0 * 4)
-        local mrow = T + band(y0 + y, 63) * 64
+        local mrow = T + band(my + y, 63) * 64
         for x = 0, w - 1 do
             local v = r32[x]
             -- per byte: ((c >> 1) | 0x80) - t7 keeps bit 7 exactly when c >> 1 >= t7 (t7 in 1..127: no
             -- borrow into the next byte); bit 7 -> 0xFF
-            local r = band(bor(band(rshift(v, 1), 0x7F7F7F), 0x808080) - mrow[band(x0 + x, 63)], 0x808080)
+            local r = band(bor(band(rshift(v, 1), 0x7F7F7F), 0x808080) - mrow[band(mx + x, 63)], 0x808080)
             r32[x] = bor(band(v, 0xFF000000), rshift(r, 7) * 255)
         end
     end
