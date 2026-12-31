@@ -595,3 +595,32 @@ Four helpers. Measured on the PC and under qemu; nothing here was run on a Kobo 
   grey, sizes, PC transcode format) three times each plus Wi-Fi and flash speed, writes one results
   file; the PC script prints a table and the decisions. 51 checks on a fake Kobo under busybox and dash.
 - ARM `ktvdec` rebuilt from the merged source.
+
+## Round 39 — fewer screen updates, CPU dither, PC captions (Dec 31)
+Four helpers plus two small fixes. PC and qemu only; nothing here was run on a Kobo yet.
+- **Flow modes** (`ktyt_eink.lua`, default changed): blocks that have settled into colour are no
+  longer swept into fast black-and-white rectangles (they used to drop to 1-bit and settle again),
+  and changed blocks are merged into fewer rectangles with a cost model (each update costs 4 blocks
+  of overhead). Rectangles past the 40-per-frame cap wait for the next frame on purpose and are
+  counted. Panel model on test clips: fast updates per frame 25.7 → 20.0 (Flow, H.264), frames at the
+  cap 20 → 1, held-over moving blocks on a zoom 29.5 → 0.2 per frame, ghosting equal or lower in all
+  12 mode/clip pairs. Settings "Flow rectangles: cost model / legacy" brings the old merge back.
+  Tests: new `flowfix_test.lua` 111, `einkx_test.lua` 62 (non-Flow modes still byte-identical).
+- **Dither on the Kobo's CPU (Native, B&W modes)** (new setting, off by default): ktvdec dithers
+  Black & white to 2 levels and Greyscale to 16 with hysteresis at full size, and the panel shows it
+  with its own dither off; no Lua colour pass, sharpen or upscale for those frames. New
+  `sctest/predither_test.lua` 66 and `uitest.lua` (real frame path under ktmock).
+- **Without the Chromium bundle** a video now plays from the PC bridge or saved addresses, with a
+  clear message when neither works. Fixed: full screen didn't restart ktvdec at the new size when
+  playing from the PC.
+- **PC bridge**: captions from yt-dlp as WebVTT (no Chromium needed for captions), `/api/yt/stop`
+  and `replaces` so a seek or close stops the PC's ffmpeg at once, yt-dlp's answer kept for seeks
+  (seek with a 3 s yt-dlp: 4.17 → 0.49 s), separate picture/sound ffmpeg with 0.2 s fragments (start →
+  first fragment 0.91 → 0.43 s; first picture in ARM ktvdec under qemu 0.91 → 0.50 s; Kobo decode cost
+  unchanged), smallest source height that covers the player, and a "ktvr-bw" panel-ready stream.
+  The player sends `cc`/`replaces`, uses the PC's captions, and stops the PC on close.
+  Tests: `cc-bridge-yt-test.py` 92, `ktyt_cache_test.lua` 112, `ktv-prerender.py selftest` 58,
+  `faststart_test.lua` 95.
+- **ktvdec**: a growing KTVR stream starts drawing at once instead of after 1 MB
+  (`avio_read_partial`). ARM binary rebuilt.
+- **ktmock**: `ffi/util.getTimestamp` added; kt_youtube under random taps now has 0 errors (was 244).

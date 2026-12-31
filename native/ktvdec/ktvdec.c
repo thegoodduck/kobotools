@@ -505,7 +505,7 @@ static int raw_have(int64_t abs, size_t need) {
             if (!nb) return 0;
             rw.buf = nb; rw.cap = nc;
         }
-        int r = avio_read(rw.io, rw.buf + rw.len, (int)(rw.cap - rw.len > (1 << 20) ? 1 << 20 : rw.cap - rw.len));
+        int r = avio_read_partial(rw.io, rw.buf + rw.len, (int)(rw.cap - rw.len > (1 << 20) ? 1 << 20 : rw.cap - rw.len));
         if (r == AVERROR_EOF || (r <= 0 && avio_feof(rw.io))) { rw.eof = 1; return 0; }
         if (r <= 0) { if (quit) return 0; usleep(20000); continue; } // network hiccup: FFmpeg reconnects
         rw.len += r;
