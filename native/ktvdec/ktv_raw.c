@@ -14,7 +14,7 @@
 //                                     (fmt KTVR_BGRX / KTVR_RGBX: 32 bit framebuffer, KTVR_Y8: 8 bit)
 // Not hooked into ktvdec.c yet; see the note for the planned "--raw" path.
 //
-// Test / speed program (cc -DKTV_RAW_MAIN): ktv_raw --bench FILE [-f bgrx|y8] [--loops N]
+// Test / speed program (cc -DKTV_RAW_MAIN): ktv_raw --bench FILE [-f bgrx|y8] [--loops N] [--split]
 //                                          ktv_raw --dump FILE N OUT.pnm   (picture after frame N)
 //   ARM: arm-linux-gnueabihf-gcc -O2 -mcpu=cortex-a53 -mfpu=neon-fp-armv8 -mfloat-abi=hard -static
 //        -DKTV_RAW_MAIN ktv_raw.c -o ktv_raw
@@ -304,7 +304,7 @@ static const uint8_t *map_file(const char *path, size_t *len) {
 
 int main(int argc, char **argv) {
     if (argc < 3) {
-        fprintf(stderr, "usage: ktv_raw --bench FILE [-f bgrx|rgbx|y8] [--loops N]\n       ktv_raw --dump FILE N OUT.pnm\n");
+        fprintf(stderr, "usage: ktv_raw --bench FILE [-f bgrx|rgbx|y8] [--loops N] [--split (time LZ4 alone too)]\n       ktv_raw --dump FILE N OUT.pnm\n");
         return 2;
     }
     size_t len;
@@ -312,11 +312,12 @@ int main(int argc, char **argv) {
     ktvr v;
     int e = ktvr_open(&v, data, len);
     if (e) { fprintf(stderr, "ktv_raw: not a KTVR v1 file (%d)\n", e); return 1; }
-    int fmt = KTVR_BGRX, loops = 1;
+    int fmt = KTVR_BGRX, loops = 1, split = 0;
     for (int i = 3; i + 1 < argc; i++) {
         if (!strcmp(argv[i], "-f")) { fmt = !strcmp(argv[i + 1], "y8") ? KTVR_Y8 : !strcmp(argv[i + 1], "rgbx") ? KTVR_RGBX : KTVR_BGRX; i++; }
         else if (!strcmp(argv[i], "--loops")) { loops = atoi(argv[i + 1]); i++; }
     }
+    for (int i = 3; i < argc; i++) if (!strcmp(argv[i], "--split")) split = 1;
     // a Clara Colour sized framebuffer (1072 x 1448), the picture at y = 200 like the player's video rectangle
     int fbw = 1072, fbh = 1448, bpp = fmt == KTVR_Y8 ? 1 : 4;
     if (v.w > fbw) fbw = v.w;
@@ -360,19 +361,19 @@ int main(int argc, char **argv) {
             ktvr_frame_t f;
             ktvr_frame(&v, i, &f);
             double a = now_s();
-            if (f.codec == 1) ktvr_lz4(f.payload, (int)f.comp_size, scratch, (int)f.raw_size);
+            if (split && f.codec == 1) ktvr_lz4(f.payload, (int)f.comp_size, scratch, (int)f.raw_size);
             double b = now_s();
             if ((e = ktvr_draw(&v, &f, scratch, fb, stride, fmt, 0, 200))) { fprintf(stderr, "frame %u: corrupt (%d)\n", i, e); return 1; }
             double c = now_s();
             t_lz += b - a;
-            t_all += c - b; // ktvr_draw decompresses again: the full per-frame cost
+            t_all += c - b; // the full per-frame cost (with --split the LZ4 work is done twice, timed apart)
             for (int k = 0; k < f.nrects; k++) { ktvr_rect r; ktvr_rect_at(&f, k, &r); px += (uint64_t)r.w * r.h; }
             comp += f.comp_size;
             rects += f.nrects;
         }
     }
     double n = (double)v.nframes * loops;
-    printf("%ux%u pixfmt %d%s, %u frames x %d: draw (lz4 + write) %.3f ms/frame, lz4 alone %.3f ms/frame, "
+    printf("%ux%u pixfmt %d%s, %u frames x %d: draw (lz4 + write) %.3f ms/frame, lz4 alone %.3f ms/frame (--split), "
            "%.0f px written/frame, %.0f compressed bytes/frame, %.1f rects/frame\n",
            v.w, v.h, v.pixfmt, v.half ? " half" : "", v.nframes, loops, t_all / n * 1000, t_lz / n * 1000,
            px / n, comp / n, rects / n);

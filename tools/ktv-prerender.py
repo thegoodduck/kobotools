@@ -9,11 +9,13 @@ and the changed rectangles are stored LZ4-compressed. The Kobo only decompresses
 and sends the precomputed update rectangles (reference decoder: native/ktvdec/ktv_raw.c).
 
   ktv-prerender.py encode IN OUT.ktvr [--profile bw|bwfast|grey|color|colorhalf|fastcolor]
-                   [--width 1072] [--fps F] [--seconds S] [--dither blue|bayer] [--hyst H] [--key SEC]
+                   [--width 1072] [--fps F] [--seconds S] [--dither bayer|blue] [--hyst H] [--key SEC]
                    [--thresh T] [--codec lz4|raw] [--rot 0|90|270]
   ktv-prerender.py decode FILE.ktvr OUTDIR [--frames N]     (reference decoder in Python: PGM/PPM frames)
   ktv-prerender.py info FILE.ktvr                           (header + size statistics)
-  ktv-prerender.py eval IN --profile P [--seconds S]        (picture quality: prerender vs the live path)
+  ktv-prerender.py eval IN --ktvr F --profile P [--seconds S]  (picture quality: prerender vs the live path)
+  ktv-prerender.py selftest                                 (LZ4, every profile, C decoder == Python decoder)
+  ktv-prerender.py format                                   (prints the file format)
 
 Needs ffmpeg/ffprobe (PATH or /usr/local/bin) and numpy. Format: see FORMAT below and
 research_notes/Kobo eink video quality and fps/prerender_panel_ready.md.
@@ -277,8 +279,9 @@ def threshold_map(kind, h, w):
 
 class Ditherer:
     """screen-anchored ordered dither with hysteresis: a pixel keeps its previous value unless the
-    picture moved clearly past the threshold (|v - t| > hyst levels), so decoder noise and slow fades
-    don't make static areas crawl (each flipped e-ink pixel is a transition + ghosting)."""
+    picture moved clearly past its threshold, so decoder noise and slow fades don't make static areas
+    crawl (each flipped e-ink pixel is a transition + ghosting). hyst is in 1/255ths of one level step
+    (the same share of a step for 1 bit and for 16 greys): 1 bit, hyst 12 = a dead band of +-12/255."""
 
     def __init__(self, kind, levels, hyst, h, w):
         self.T = threshold_map(kind, h, w)
@@ -297,7 +300,7 @@ class Ditherer:
             # keep the previous level when the input is within `hyst` of the decision point between the
             # two (neighbouring levels only: a bigger jump always goes through)
             boundary = np.minimum(out, self.prev) + self.T
-            keep = (np.abs(out - self.prev) == 1) & (np.abs(v - boundary) < self.hyst * q)
+            keep = (np.abs(out - self.prev) == 1) & (np.abs(v - boundary) < self.hyst)
             out = np.where(keep, self.prev, out)
         self.prev = out
         return out.astype(np.uint8)
@@ -705,6 +708,67 @@ def cmd_eval(args):
     print(json.dumps(out))
 
 
+def cmd_selftest(args):
+    """LZ4 round trips, every profile encoded + decoded on a 2 s test pattern, and (if a C compiler is
+    there) native/ktvdec/ktv_raw.c's picture compared byte for byte with this file's decoder."""
+    import random
+    import tempfile
+    checks = fails = 0
+
+    def check(ok, what):
+        nonlocal checks, fails
+        checks += 1
+        if not ok:
+            fails += 1
+            print("FAIL", what)
+    rnd = random.Random(5)
+    for n in (0, 1, 12, 13, 100, 5000, 70000):
+        for kind in ("rand", "rep", "mix"):
+            if kind == "rand":
+                b = bytes(rnd.randrange(256) for _ in range(n))
+            elif kind == "rep":
+                b = (b"\x55\xaa\x00" * (n // 3 + 1))[:n]
+            else:
+                b = bytes((i * 7 // 300) & 255 if (i // 997) % 2 else rnd.randrange(4) for i in range(n))
+            check(lz4_decompress(lz4_compress(b), n) == b, "lz4 %s %d" % (kind, n))
+    tmp = tempfile.mkdtemp(prefix="ktvr-selftest-")
+    src = os.path.join(tmp, "src.mp4")
+    subprocess.run([tool("ffmpeg"), "-v", "error", "-nostdin", "-f", "lavfi", "-i", "testsrc2=size=426x240:rate=30",
+                    "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", src], check=True)
+    here = os.path.dirname(os.path.abspath(__file__))
+    csrc = os.path.join(here, "..", "native", "ktvdec", "ktv_raw.c")
+    cc = shutil.which("cc") or shutil.which("gcc")
+    exe = os.path.join(tmp, "ktv_raw")
+    if cc:
+        r = subprocess.run([cc, "-O2", "-DKTV_RAW_MAIN", csrc, "-o", exe])
+        check(r.returncode == 0, "build ktv_raw.c")
+    for prof, width in [(p, 320) for p in sorted(PROFILES)] + [("grey", 331), ("colorhalf", 331), ("bw", 331)]:
+        out = os.path.join(tmp, prof + ".ktvr")
+        ns = argparse.Namespace(input=src, output=out, profile=prof, width=width, fps=0, seconds=0, dither="bayer",
+                                hyst=4, thresh=12, key=1, codec="lz4", maxrects=40, scale="area", rot=0)
+        import contextlib, io
+        with contextlib.redirect_stdout(io.StringIO()):
+            st = encode(ns)
+        r = Reader(out)
+        check(r.n == st["frames"] and r.n >= 4, "%s %d frame count" % (prof, width))
+        last = None
+        for i, pts, rects, canvas in decode_all(out):
+            last = canvas.copy()
+        check(last is not None and last.shape[:2] == (r.h, r.w), "%s %d decode" % (prof, width))
+        if cc and os.path.exists(exe):
+            pnm = os.path.join(tmp, prof + ".pnm")
+            rr = subprocess.run([exe, "--dump", out, str(r.n - 1), pnm])
+            ok = rr.returncode == 0 and os.path.exists(pnm)
+            if ok:
+                data = open(pnm, "rb").read()
+                body = data[data.index(b"255\n") + 4:]
+                ok = body == np.ascontiguousarray(last).tobytes()
+            check(ok, "%s %d ktv_raw.c picture == Python decoder" % (prof, width))
+    shutil.rmtree(tmp, ignore_errors=True)
+    print("%d checks, %d failed" % (checks, fails))
+    sys.exit(1 if fails else 0)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -715,8 +779,8 @@ def main():
     e.add_argument("--width", type=int, default=1072)
     e.add_argument("--fps", type=float, default=0)
     e.add_argument("--seconds", type=float, default=0)
-    e.add_argument("--dither", default="blue", choices=["blue", "bayer"])
-    e.add_argument("--hyst", type=float, default=12, help="hysteresis in 8-bit levels (0: off)")
+    e.add_argument("--dither", default="bayer", choices=["bayer", "blue"])
+    e.add_argument("--hyst", type=float, default=4, help="dither hysteresis, 1/255ths of a level step (0: off)")
     e.add_argument("--thresh", type=int, default=12, help="colour: block counts as changed above this")
     e.add_argument("--key", type=float, default=10, help="seconds between key frames (seek points)")
     e.add_argument("--codec", default="lz4", choices=["lz4", "raw"])
@@ -737,7 +801,8 @@ def main():
     v.add_argument("--fps", type=float, default=0)
     v.add_argument("--seconds", type=float, default=0)
     v.add_argument("--sigma", type=float, default=1.0)
-    f = sub.add_parser("format")
+    sub.add_parser("format")
+    sub.add_parser("selftest")
     a = ap.parse_args()
     if a.cmd == "encode":
         encode(a)
@@ -747,6 +812,8 @@ def main():
         cmd_info(a)
     elif a.cmd == "eval":
         cmd_eval(a)
+    elif a.cmd == "selftest":
+        cmd_selftest(a)
     else:
         print(FORMAT)
 
