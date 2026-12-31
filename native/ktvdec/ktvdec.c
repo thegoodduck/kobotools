@@ -6,7 +6,8 @@
 //
 //   ktvdec --shm PATH [-w W -h H] [-f bgrx|rgbx|y8] [--rot 0|90|270] [--start SEC]
 //          [--audio URL --pcm FIFO [--alat SEC]] [--ua UA] [--ca FILE] [--timeout SEC] URL
-//   ktvdec --bench [-w W -h H] [-f ...] [--every N] [-t THREADS] FILE     (decode speed test)
+//   ktvdec --bench [-w W -h H] [-f ...] [--every N | --fps N] [-t THREADS] [--dump F] FILE   (speed test)
+// Decoder: [-t THREADS (2)] [--tt frame|slice] [--fast 1|2 (deblock less, changes the picture)] [--noskip]
 //
 // Picture: scaled to fit W x H (aspect kept, black bars), rotated if asked, written at the pace of the
 // clock; frames that are late are decoded but not converted. The newest frame is always in the file.
@@ -59,7 +60,11 @@ static const char *o_ua, *o_ca, *o_pcm;
 static double o_timeout = 20, o_alat = 0.45;
 static volatile int o_vol = 100;
 static double o_fps = 0; // --fps: most pictures a second to convert (0: all)
-static int o_maxh = 0; // --maxh: tallest video rendition to pick (HLS) // sound volume, percent (--vol, command "v N")
+static int o_maxh = 0; // --maxh: tallest video rendition to pick (HLS)
+// decoder tuning (see "decode less" below): -t threads, --tt thread type, --fast picture-changing speedups,
+// --noskip turns off skipping frames that won't be shown, --copt KEY=VAL any FFmpeg decoder option (tests)
+static int o_threads = 2, o_tt = 0, o_fast = 0, o_skip = 1;
+static AVDictionary *o_copt;
 
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static volatile int quit, paused, seek_gen;
@@ -119,7 +124,24 @@ typedef struct {
     AVCodecContext *cc;
     int si;
     double tb;
+    double dur; // video: frame period in s (0 = unknown)
 } Input;
+
+// Decoder options. Threads: frame threading (FFmpeg's default when the codec has it, as H.264 and VP9
+// do) decodes the next frame while this one finishes, which is the only kind that helps the usual
+// one-slice H.264; slice threading (--tt slice) only helps VP9 streams with tile columns. Two threads
+// for the Kobo's two cores. FLAG2_FAST is on as before. --fast 1 skips H.264's deblocking filter on
+// non-reference frames (changes only those frames, no drift); --fast 2 skips it on every frame (blockier,
+// errors carry on until the next keyframe). FFmpeg's VP9 decoder ignores skip_loop_filter (same picture).
+static void tune_decoder(AVCodecContext *cc, enum AVMediaType type, int threads) {
+    cc->thread_count = threads;
+    if (type != AVMEDIA_TYPE_VIDEO) return;
+    if (o_tt == 1) cc->thread_type = FF_THREAD_FRAME;
+    else if (o_tt == 2) cc->thread_type = FF_THREAD_SLICE;
+    cc->flags2 |= AV_CODEC_FLAG2_FAST;
+    if (o_fast >= 2) cc->skip_loop_filter = AVDISCARD_ALL;
+    else if (o_fast == 1) cc->skip_loop_filter = AVDISCARD_NONREF;
+}
 
 static int open_input(Input *in, const char *url, enum AVMediaType type, int threads) {
     AVDictionary *opt = NULL;
@@ -151,10 +173,17 @@ static int open_input(Input *in, const char *url, enum AVMediaType type, int thr
         if ((int)i != in->si) in->fc->streams[i]->discard = AVDISCARD_ALL; // HLS: don't fetch other renditions
     in->cc = avcodec_alloc_context3(dec);
     avcodec_parameters_to_context(in->cc, in->fc->streams[in->si]->codecpar);
-    in->cc->thread_count = threads;
-    in->cc->flags2 |= AV_CODEC_FLAG2_FAST;
-    if ((r = avcodec_open2(in->cc, dec, NULL)) < 0) return r;
-    in->tb = av_q2d(in->fc->streams[in->si]->time_base);
+    tune_decoder(in->cc, type, threads);
+    AVDictionary *copt = NULL;
+    if (type == AVMEDIA_TYPE_VIDEO) av_dict_copy(&copt, o_copt, 0);
+    r = avcodec_open2(in->cc, dec, &copt);
+    av_dict_free(&copt);
+    if (r < 0) return r;
+    AVStream *st = in->fc->streams[in->si];
+    in->tb = av_q2d(st->time_base);
+    AVRational fr = st->avg_frame_rate.num > 0 ? st->avg_frame_rate : st->r_frame_rate;
+    in->dur = fr.num > 0 && fr.den > 0 ? av_q2d(av_inv_q(fr)) : 0;
+    if (in->dur > 0.5 || in->dur < 0.002) in->dur = 0;
     return 0;
 }
 static void seek_input(Input *in, double t) {
@@ -168,6 +197,56 @@ static double frame_pts(Input *in, AVFrame *f) {
     int64_t st = in->fc->streams[in->si]->start_time;
     if (st != AV_NOPTS_VALUE) t -= st * in->tb; // HLS / TS streams don't start at 0
     return t;
+}
+
+// ------------------------------------------------------------------ decode less
+// The panel shows ~8 pictures a second and --fps converts at most N a second, so most decoded frames are
+// never shown. A frame that no other frame refers to (H.264's non-reference B frames, about half of a
+// usual stream; VP9 streams rarely have any) needn't be decoded at all when it won't be shown: for that
+// packet the decoder is told to skip non-reference frames (skip_frame = AVDISCARD_NONREF), so a reference
+// frame in it is still decoded. No picture that is shown changes. A packet is left undecoded when:
+//  - its time is before the seek target (frames decoded from the keyframe up to it are never shown);
+//  - --fps would not convert it: the convert rule keeps one frame in every `stride` (frames of the stream's
+//    own period, counted from the last converted one), and the packet's time is not on that grid;
+//  - the picture is behind the clock (the last frame came too late to show): catch up. When it is more
+//    than BEHIND_FAR behind and not catching up by half a second a second (the decoder can't keep up),
+//    packets up to the next keyframe are not sent to the decoder at all (FFmpeg's VP9 decoder has no
+//    skip_frame): the picture waits there and goes on in time, with the sound. A decoder that is only
+//    behind after a stall catches up by decoding, so the picture doesn't wait for a keyframe seconds away.
+static int pace_stride; // convert one frame in this many (1: all), from --fps and the frame period
+static long pace_sent, pace_got; // video packets sent to the decoder, frames it gave back (difference: left undecoded)
+static int stride_for(double dur) {
+    if (o_fps <= 0 || dur <= 0) return 1;
+    int n = 1; // same test as the convert rule: pts - last < 1/fps - 4 ms is not converted
+    while (n < 64 && n * dur < 1.0 / o_fps - 0.004) n++;
+    return n;
+}
+static double pkt_time(Input *in, AVPacket *pkt) {
+    if (pkt->pts == AV_NOPTS_VALUE) return -1e9;
+    double t = pkt->pts * in->tb;
+    int64_t st = in->fc->streams[in->si]->start_time;
+    if (st != AV_NOPTS_VALUE) t -= st * in->tb;
+    return t;
+}
+// will a frame at time t (s) be converted, going by the convert rule? last: time of the last converted frame
+static int pace_want(Input *in, double t, double last) {
+    if (pace_stride <= 1 || last < 0 || in->dur <= 0) return 1;
+    long i = lround((t - last) / in->dur);
+    return i <= 0 ? 0 : i % pace_stride == 0;
+}
+#define BEHIND_FAR 2.0 // s
+// returns 0 when the packet is not to be sent to the decoder at all (far behind)
+static int pace_packet(Input *in, AVPacket *pkt, double skip_until, double last, int behind) {
+    pace_sent++;
+    if (!o_skip) return 1;
+    int skip = 0, key = pkt->flags & AV_PKT_FLAG_KEY;
+    if (behind >= 2 && !key) return 0;
+    if (pkt->pts != AV_NOPTS_VALUE && !key) {
+        double t = pkt_time(in, pkt);
+        skip = behind || (skip_until >= 0 && t < skip_until - 0.001) || (skip_until < 0 && !pace_want(in, t, last));
+    }
+    in->cc->skip_frame = skip ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
+    return 1;
 }
 
 // ------------------------------------------------------------------ picture output
@@ -233,7 +312,10 @@ static void *video_thread(void *arg) {
     AVPacket *pkt = av_packet_alloc();
     AVFrame *fr = av_frame_alloc();
     int my_seek = seek_gen, eof = 0, preview = 1; // preview: show the first frame even when paused
+    int behind = 0; // the last frame came too late to show: 1 leave non-reference frames undecoded, 2 skip to a keyframe
     double skip_until = -1, bad_since = 0, last_pub = -1;
+    double far_t = 0, far_late = 0; // when the picture went more than BEHIND_FAR behind, and how far
+    pace_stride = stride_for(vin.dur);
     while (!quit) {
         if (my_seek != seek_gen) {
             pthread_mutex_lock(&mu);
@@ -243,7 +325,7 @@ static void *video_thread(void *arg) {
             set_state(ST_SEEK);
             seek_input(&vin, t);
             skip_until = t - 0.02;
-            eof = 0; preview = 1; last_pub = -1;
+            eof = 0; preview = 1; last_pub = -1; behind = 0; far_t = 0;
             hdr32(40, 0);
         }
         if (eof || (paused && !preview)) {
@@ -262,11 +344,12 @@ static void *video_thread(void *arg) {
             continue;
         }
         else if ((bad_since = 0), pkt->stream_index != vin.si) { av_packet_unref(pkt); continue; }
-        else { avcodec_send_packet(vin.cc, pkt); av_packet_unref(pkt); }
+        else { if (pace_packet(&vin, pkt, skip_until, last_pub, behind)) avcodec_send_packet(vin.cc, pkt); av_packet_unref(pkt); }
         for (;;) {
             int d = avcodec_receive_frame(vin.cc, fr);
             if (d == AVERROR_EOF) { eof = 1; hdr32(40, 1); set_state(ST_END); break; }
             if (d < 0) break;
+            pace_got++;
             double pts = frame_pts(&vin, fr);
             if (pts < skip_until) { av_frame_unref(fr); continue; }
             if (skip_until >= 0) { skip_until = -1; clock_set(pts); }
@@ -285,7 +368,22 @@ static void *video_thread(void *arg) {
                 if (paused) { set_state(ST_PAUSE); usleep(20000); continue; }
                 double c = clock_now();
                 hdr64(56, (int64_t)(c * 1e6));
-                if (pts <= c + 0.004) { if (pts < c - 0.1) { convert = 0; dropped++; } break; }
+                if (pts <= c + 0.004) {
+                    double late = c - pts, n = now_s();
+                    int far = behind == 2 && !(fr->flags & AV_FRAME_FLAG_KEY); // still on the way to a keyframe
+                    behind = far ? 2 : late > 0.1;
+                    if (far) ;
+                    else if (late <= BEHIND_FAR) far_t = 0;
+                    else if (!far_t) { far_t = n; far_late = late; }
+                    else if (n - far_t > 1.0) { // a second later: not catching up? go to the next keyframe
+                        if (late > far_late - 0.5) behind = 2;
+                        far_t = n; far_late = late;
+                    }
+                    // late: not shown, unless nothing was for half a second (a decoder that can't keep up
+                    // would otherwise never show a picture again)
+                    if (behind && pts >= last_pub && pts - last_pub < 0.5) { convert = 0; dropped++; }
+                    break;
+                }
                 double w = pts - c;
                 usleep((useconds_t)((w > 0.02 ? 0.02 : w) * 1e6));
             }
@@ -428,7 +526,28 @@ static void *cmd_thread(void *arg) {
 }
 
 // ------------------------------------------------------------------ bench (decode speed test)
-static int bench(const char *in, int every, int threads) {
+// Decodes the whole file as fast as it can and converts the frames the player would convert: one in
+// --every N, or what --fps N lets through (the player's own rule), leaving the others undecoded when they
+// are non-reference frames, as the player does (--noskip: decode every frame). Times are per stage:
+// read (demux), decode (send + receive; with threads this includes waiting for the other threads), convert.
+// CPU time counts every thread of the process, so it shows the cost of threading too.
+// --dump FILE writes each converted frame as decoded (raw YUV, before conversion) to compare pictures.
+static double cpu_s(clockid_t id) {
+    struct timespec ts;
+    clock_gettime(id, &ts);
+    return ts.tv_sec + ts.tv_nsec / 1e9;
+}
+static void dump_frame(FILE *f, AVFrame *fr) {
+    const AVPixFmtDescriptor *d = av_pix_fmt_desc_get(fr->format);
+    if (!f || !d) return;
+    for (int p = 0; p < 4 && fr->data[p]; p++) {
+        int w = p ? AV_CEIL_RSHIFT(fr->width, d->log2_chroma_w) : fr->width;
+        int h = p ? AV_CEIL_RSHIFT(fr->height, d->log2_chroma_h) : fr->height;
+        if (d->comp[0].depth > 8) w *= 2;
+        for (int y = 0; y < h; y++) fwrite(fr->data[p] + (size_t)y * fr->linesize[p], 1, w, f);
+    }
+}
+static int bench(const char *in, int every, int threads, const char *dump) {
     Input b = { 0 };
     int r = open_input(&b, in, AVMEDIA_TYPE_VIDEO, threads);
     if (r < 0) { char e[64]; av_strerror(r, e, sizeof e); fprintf(stderr, "ktvdec: open %s\n", e); return 1; }
@@ -438,35 +557,62 @@ static int bench(const char *in, int every, int threads) {
     map = av_mallocz(HDR + (size_t)ostride * oh);
     pix = map + HDR;
     tmp = av_malloc((size_t)ow * oh * obpp + 64);
-    fprintf(stderr, "ktvdec: %s %dx%d -> %dx%d, %d thread(s)\n", b.cc->codec->name, b.cc->width, b.cc->height, ow, oh, threads);
+    FILE *df = dump ? fopen(dump, "wb") : NULL;
+    // the player's convert rule: a frame less than thr after the last converted one is not converted
+    double thr = o_fps > 0 ? 1.0 / o_fps - 0.004 : (b.dur > 0 ? every * b.dur - 0.004 : 0);
+    pace_stride = o_fps > 0 ? stride_for(b.dur) : (b.dur > 0 ? every : 1);
+    fprintf(stderr, "ktvdec: %s %dx%d -> %dx%d, %d thread(s) (%s), %.2f fps, converting 1 in %d%s%s\n",
+            b.cc->codec->name, b.cc->width, b.cc->height, ow, oh, threads,
+            b.cc->active_thread_type == FF_THREAD_FRAME ? "frame" : b.cc->active_thread_type == FF_THREAD_SLICE ? "slice" : "none",
+            b.dur > 0 ? 1 / b.dur : 0, pace_stride, o_skip ? "" : ", skipping nothing", o_fast ? ", fast" : "");
     AVPacket *pkt = av_packet_alloc();
     AVFrame *fr = av_frame_alloc();
-    double t_dec = 0, t_cvt = 0, t0 = now_s();
-    long n = 0, nc = 0;
+    double t_rd = 0, t_dec = 0, t_cvt = 0, c_cvt = 0, t0 = now_s(), c0 = cpu_s(CLOCK_PROCESS_CPUTIME_ID), last = -1;
+    long n = 0, nf = 0, nc = 0;
     int eof = 0;
     while (!eof) {
         double a = now_s();
         r = av_read_frame(b.fc, pkt);
+        double a2 = now_s();
+        t_rd += a2 - a;
         if (r < 0) { avcodec_send_packet(b.cc, NULL); eof = 1; }
         else if (pkt->stream_index != b.si) { av_packet_unref(pkt); continue; }
-        else { avcodec_send_packet(b.cc, pkt); av_packet_unref(pkt); }
+        else { n++; if (pace_packet(&b, pkt, -1, last, 0)) avcodec_send_packet(b.cc, pkt); av_packet_unref(pkt); }
+        a = a2;
         while (avcodec_receive_frame(b.cc, fr) == 0) {
             double c = now_s();
             t_dec += c - a;
-            n++;
-            if (n % every == 0) { publish(fr, 0); t_cvt += now_s() - c; nc++; }
+            nf++;
+            double pts = frame_pts(&b, fr);
+            int conv = thr > 0 ? (last < 0 || pts < last || pts - last >= thr) : nf % every == 0;
+            if (conv) {
+                double cc0 = cpu_s(CLOCK_THREAD_CPUTIME_ID);
+                publish(fr, pts);
+                c_cvt += cpu_s(CLOCK_THREAD_CPUTIME_ID) - cc0;
+                t_cvt += now_s() - c;
+                nc++;
+                last = pts;
+                dump_frame(df, fr);
+            }
             av_frame_unref(fr);
             a = now_s();
         }
+        t_dec += now_s() - a;
     }
+    double wall = now_s() - t0, cpu = cpu_s(CLOCK_PROCESS_CPUTIME_ID) - c0;
+    if (df) fclose(df);
     printf("frames %ld, decode %.2f ms/frame, convert %.2f ms/frame (%ld converted), dropped 0, wall %.1f s\n",
-           n, n ? t_dec / n * 1000 : 0, nc ? t_cvt / nc * 1000 : 0, nc, now_s() - t0);
+           n, n ? t_dec / n * 1000 : 0, nc ? t_cvt / nc * 1000 : 0, nc, wall);
+    printf("decoded %ld, left undecoded %ld, read %.2f ms/frame\n", nf, n - nf, n ? t_rd / n * 1000 : 0);
+    printf("cpu %.2f s: read+decode %.2f ms per source frame, %.2f ms per converted frame; convert %.2f ms per converted frame\n",
+           cpu, n ? (cpu - c_cvt) / n * 1000 : 0, nc ? (cpu - c_cvt) / nc * 1000 : 0, nc ? c_cvt / nc * 1000 : 0);
     return 0;
 }
 
 int main(int argc, char **argv) {
     const char *in = NULL, *shm = NULL, *fmt_s = "bgrx", *aurl = NULL;
-    int bench_mode = 0, every = 1, threads = 2;
+    const char *dump = NULL;
+    int bench_mode = 0, every = 1;
     double start = 0;
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -478,7 +624,17 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "-f") && more) fmt_s = argv[++i];
         else if (!strcmp(a, "--rot") && more) orot = atoi(argv[++i]);
         else if (!strcmp(a, "--every") && more) every = atoi(argv[++i]);
-        else if (!strcmp(a, "-t") && more) threads = atoi(argv[++i]);
+        else if (!strcmp(a, "-t") && more) { o_threads = atoi(argv[++i]); if (o_threads < 1) o_threads = 1; }
+        else if (!strcmp(a, "--tt") && more) { a = argv[++i]; o_tt = !strcmp(a, "frame") ? 1 : !strcmp(a, "slice") ? 2 : 0; }
+        else if (!strcmp(a, "--fast") && more) o_fast = atoi(argv[++i]);
+        else if (!strcmp(a, "--noskip")) o_skip = 0;
+        else if (!strcmp(a, "--copt") && more) {
+            char kv[128];
+            snprintf(kv, sizeof kv, "%s", argv[++i]);
+            char *eq = strchr(kv, '=');
+            if (eq) { *eq = 0; av_dict_set(&o_copt, kv, eq + 1, 0); }
+        }
+        else if (!strcmp(a, "--dump") && more) dump = argv[++i];
         else if (!strcmp(a, "--start") && more) start = atof(argv[++i]);
         else if (!strcmp(a, "--audio") && more) aurl = argv[++i];
         else if (!strcmp(a, "--pcm") && more) o_pcm = argv[++i];
@@ -493,7 +649,8 @@ int main(int argc, char **argv) {
     }
     if (!in || (!bench_mode && !shm)) {
         fprintf(stderr, "usage: ktvdec --shm PATH|--bench [-w W -h H] [-f bgrx|rgbx|y8] [--rot 0|90|270] [--start S]\n"
-                        "              [--audio URL --pcm FIFO [--alat S] [--vol 0-100]] [--maxh H] [--fps N] [--ua UA] [--ca FILE] [--timeout S] URL\n");
+                        "              [--audio URL --pcm FIFO [--alat S] [--vol 0-100]] [--maxh H] [--fps N] [--ua UA] [--ca FILE] [--timeout S]\n"
+                        "              [-t THREADS] [--tt frame|slice] [--fast 0|1|2] [--noskip] [--copt KEY=VAL] [--every N] [--dump F] URL\n");
         return 2;
     }
     if (orot != 90 && orot != 270) orot = 0;
@@ -502,7 +659,7 @@ int main(int argc, char **argv) {
     opix = fmt_id == 2 ? AV_PIX_FMT_GRAY8 : (fmt_id == 1 ? AV_PIX_FMT_RGB0 : AV_PIX_FMT_BGR0);
     obpp = fmt_id == 2 ? 1 : 4;
     avformat_network_init();
-    if (bench_mode) return bench(in, every, threads);
+    if (bench_mode) return bench(in, every, o_threads, dump);
 
     signal(SIGPIPE, SIG_IGN);
     if (ow <= 0 || oh <= 0) { ow = 640; oh = 360; }
@@ -522,7 +679,7 @@ int main(int argc, char **argv) {
 
     pthread_t tc, tv, ta;
     pthread_create(&tc, NULL, cmd_thread, NULL);
-    int r = open_input(&vin, in, AVMEDIA_TYPE_VIDEO, 2);
+    int r = open_input(&vin, in, AVMEDIA_TYPE_VIDEO, o_threads);
     if (r < 0) { set_error("video", r); return 1; }
     if (vin.fc->duration > 0) hdr64(48, vin.fc->duration);
     fprintf(stderr, "ktvdec: video %s %dx%d\n", vin.cc->codec->name, vin.cc->width, vin.cc->height);
@@ -544,13 +701,14 @@ int main(int argc, char **argv) {
         double n = now_s();
         if (n >= next) {
             next = n + 10;
-            fprintf(stderr, "ktvdec: %.0f s: pos %.1f, %.1f fps shown, %ld dropped%s\n", n - t0, clock_now(),
-                    (shown - last_shown) / 10.0, dropped, paused ? " (paused)" : "");
+            fprintf(stderr, "ktvdec: %.0f s: pos %.1f, %.1f fps shown, %ld dropped, %ld left undecoded%s\n", n - t0,
+                    clock_now(), (shown - last_shown) / 10.0, dropped, pace_sent - pace_got, paused ? " (paused)" : "");
             last_shown = shown;
         }
     }
     pthread_join(tv, NULL);
-    fprintf(stderr, "ktvdec: done after %.0f s, %ld shown, %ld dropped\n", now_s() - t0, shown, dropped);
+    fprintf(stderr, "ktvdec: done after %.0f s, %ld shown, %ld dropped, %ld left undecoded\n", now_s() - t0, shown, dropped,
+            pace_sent - pace_got);
     if (pcm_fd >= 0) close(pcm_fd);
     return 0;
 }
