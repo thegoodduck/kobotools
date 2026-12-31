@@ -147,6 +147,37 @@ static int selftest(void) {
             char msg[96]; snprintf(msg, sizeof msg, "size %dx%d -> %dx%d rot %d stays in place", a, b, c, d, rot);
             check(ok, msg);
         }
+    // exact size (the PC transcode makes the picture the output size): every format and rotation, on a
+    // busy picture with odd line sizes; the hash ties these bytes to the general path's (recorded before
+    // the exact-size path was added: test-conv.sh's EXACT_HASH)
+    {
+        uint32_t f0 = fnv;
+        fnv = 2166136261u;
+        int ex[][2] = { { 1072, 604 }, { 854, 480 }, { 98, 54 }, { 18, 6 } };
+        for (unsigned i = 0; i < sizeof ex / sizeof ex[0]; i++) {
+            int a = ex[i][0], b = ex[i][1], ys = a + 13, cs = (a + 1) / 2 + 7;
+            uint8_t *EY = malloc((size_t)ys * b), *EU = malloc((size_t)cs * (b / 2)), *EV = malloc((size_t)cs * (b / 2));
+            uint32_t q = 777 + i;
+            for (int k = 0; k < ys * b; k++) { q = q * 1103515245 + 12345; EY[k] = (uint8_t)(q >> 16); }
+            for (int k = 0; k < cs * (b / 2); k++) { q = q * 1103515245 + 12345; EU[k] = (uint8_t)(q >> 16); q = q * 1103515245 + 12345; EV[k] = (uint8_t)(q >> 17); }
+            const uint8_t *sp[3] = { EY, EU, EV };
+            int ss[3] = { ys, cs, cs };
+            for (int fmt = 0; fmt < 3; fmt++)
+                for (int rot = 0; rot <= 270; rot += 90) {
+                    if (rot == 180) continue;
+                    int bpp = fmt == 2 ? 1 : 4, ow = rot ? b : a, oh = rot ? a : b, st = ow * bpp + 4;
+                    uint8_t *eo = malloc((size_t)st * oh);
+                    int r = ktv_convert(&kc, sp, ss, a, b, eo, st, a, b, rot, fmt);
+                    char msg[96]; snprintf(msg, sizeof msg, "exact size %dx%d fmt %d rot %d", a, b, fmt, rot);
+                    check(r == 0, msg);
+                    for (int y = 0; y < oh; y++) hash(eo + (size_t)y * st, (size_t)ow * bpp);
+                    free(eo);
+                }
+            free(EY); free(EU); free(EV);
+        }
+        printf("exact-size hash %08x\n", fnv);
+        fnv ^= f0;
+    }
     ktv_conv_free(&kc);
     free(Y); free(U); free(V); free(o); free(o2);
     printf("picture hash %08x\n%d checks, %d failed\n", fnv, checks, fails);

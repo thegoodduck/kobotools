@@ -212,37 +212,51 @@ static void hscale(uint8_t *d, const uint8_t *s, int n_tab, const int *idx, cons
 
 static inline uint8_t clamp8(int v) { return v < 0 ? 0 : (v > 255 ? 255 : (uint8_t)v); }
 
-// n pixels of colour (n even) from y[n], u[n/2], v[n/2] to d (4 bytes a pixel)
-static inline __attribute__((always_inline)) void yuv2rgbx_t(uint8_t *d, const uint8_t *y, const uint8_t *u,
-                                                             const uint8_t *v, int n, const int rgb) {
+// n pixels of colour (n even) from y[n] and chroma lines blended vertically on the fly: u = blend of ua and
+// ub with weight w (0..128), same for v (w == 0: ua / va as they are), to d (4 bytes a pixel). Blending
+// here instead of into a line buffer first (vblend) saves a store and a load of every chroma byte; the
+// bytes are the same as vblend + convert. The U/V terms fold in the -1192 luma offset (multiply-accumulate
+// onto a constant): no sum can saturate 16 bits, so this too gives the same bytes.
+static inline __attribute__((always_inline)) void yuv2rgbx_t(uint8_t *d, const uint8_t *y, const uint8_t *ua,
+                                                             const uint8_t *ub, const uint8_t *va, const uint8_t *vb,
+                                                             int w, int n, const int rgb) {
     int i = 0;
 #ifdef KTV_NEON
     const uint8x8_t k149 = vdup_n_u8(149), k128 = vdup_n_u8(128), xff = vdup_n_u8(255);
-    const int16x8_t k1192 = vdupq_n_s16(1192);
+    const uint8x8_t wa = vdup_n_u8((uint8_t)(128 - w)), wb = vdup_n_u8((uint8_t)w);
+    const int16x8_t km1192 = vdupq_n_s16(-1192), kp1192 = vdupq_n_s16(1192);
     for (; i + 16 <= n; i += 16) {
-        uint8x16_t yv = vld1q_u8(y + i);
-        int16x8_t us = vreinterpretq_s16_u16(vsubl_u8(vld1_u8(u + i / 2), k128));
-        int16x8_t vs = vreinterpretq_s16_u16(vsubl_u8(vld1_u8(v + i / 2), k128));
-        // U/V terms once per chroma sample, then doubled for its pixel pair
-        int16x8_t tr = vmulq_s16(vs, vdupq_n_s16(102)), tb = vmulq_s16(us, vdupq_n_s16(129));
-        int16x8_t tg = vmlaq_s16(vmulq_s16(us, vdupq_n_s16(25)), vs, vdupq_n_s16(52));
-        int16x8x2_t cr = vzipq_s16(tr, tr), cb = vzipq_s16(tb, tb), cg = vzipq_s16(tg, tg);
-        int16x8_t y0 = vsubq_s16(vreinterpretq_s16_u16(vshrq_n_u16(vmull_u8(vget_low_u8(yv), k149), 1)), k1192);
-        int16x8_t y1 = vsubq_s16(vreinterpretq_s16_u16(vshrq_n_u16(vmull_u8(vget_high_u8(yv), k149), 1)), k1192);
+        uint8x8x2_t yv = vld2_u8(y + i);
+        uint8x8_t u8 = vld1_u8(ua + i / 2), v8 = vld1_u8(va + i / 2);
+        if (w) {
+            u8 = vrshrn_n_u16(vmlal_u8(vmull_u8(u8, wa), vld1_u8(ub + i / 2), wb), 7);
+            v8 = vrshrn_n_u16(vmlal_u8(vmull_u8(v8, wa), vld1_u8(vb + i / 2), wb), 7);
+        }
+        int16x8_t us = vreinterpretq_s16_u16(vsubl_u8(u8, k128));
+        int16x8_t vs = vreinterpretq_s16_u16(vsubl_u8(v8, k128));
+        // U/V terms once per chroma sample (with the luma offset); the luma comes as even and odd pixels
+        // (vld2), so each term serves both halves of its pixel pair as it is, and the 8-bit results are
+        // zipped back into pixel order
+        int16x8_t tr = vmlaq_s16(km1192, vs, vdupq_n_s16(102)), tb = vmlaq_s16(km1192, us, vdupq_n_s16(129));
+        int16x8_t tg = vmlaq_s16(vmlaq_s16(kp1192, us, vdupq_n_s16(25)), vs, vdupq_n_s16(52));
+        int16x8_t ye = vreinterpretq_s16_u16(vshrq_n_u16(vmull_u8(yv.val[0], k149), 1));
+        int16x8_t yo = vreinterpretq_s16_u16(vshrq_n_u16(vmull_u8(yv.val[1], k149), 1));
+        uint8x8x2_t R = vzip_u8(vqrshrun_n_s16(vqaddq_s16(ye, tr), 6), vqrshrun_n_s16(vqaddq_s16(yo, tr), 6));
+        uint8x8x2_t G = vzip_u8(vqrshrun_n_s16(vqsubq_s16(ye, tg), 6), vqrshrun_n_s16(vqsubq_s16(yo, tg), 6));
+        uint8x8x2_t B = vzip_u8(vqrshrun_n_s16(vqaddq_s16(ye, tb), 6), vqrshrun_n_s16(vqaddq_s16(yo, tb), 6));
         uint8x8x4_t p0, p1;
-        uint8x8_t r0 = vqrshrun_n_s16(vqaddq_s16(y0, cr.val[0]), 6), r1 = vqrshrun_n_s16(vqaddq_s16(y1, cr.val[1]), 6);
-        uint8x8_t b0 = vqrshrun_n_s16(vqaddq_s16(y0, cb.val[0]), 6), b1 = vqrshrun_n_s16(vqaddq_s16(y1, cb.val[1]), 6);
-        p0.val[1] = vqrshrun_n_s16(vqsubq_s16(y0, cg.val[0]), 6);
-        p1.val[1] = vqrshrun_n_s16(vqsubq_s16(y1, cg.val[1]), 6);
-        p0.val[0] = rgb ? r0 : b0; p0.val[2] = rgb ? b0 : r0;
-        p1.val[0] = rgb ? r1 : b1; p1.val[2] = rgb ? b1 : r1;
+        p0.val[0] = rgb ? R.val[0] : B.val[0]; p0.val[2] = rgb ? B.val[0] : R.val[0];
+        p1.val[0] = rgb ? R.val[1] : B.val[1]; p1.val[2] = rgb ? B.val[1] : R.val[1];
+        p0.val[1] = G.val[0]; p1.val[1] = G.val[1];
         p0.val[3] = p1.val[3] = xff;
         vst4_u8(d + i * 4, p0);
         vst4_u8(d + i * 4 + 32, p1);
     }
 #endif
     for (; i < n; i += 2) {
-        int us = u[i / 2] - 128, vs = v[i / 2] - 128;
+        int u = ua[i / 2], v = va[i / 2];
+        if (w) { u = (u * (128 - w) + ub[i / 2] * w + 64) >> 7; v = (v * (128 - w) + vb[i / 2] * w + 64) >> 7; }
+        int us = u - 128, vs = v - 128;
         int cr = 102 * vs, cg = 25 * us + 52 * vs, cb = 129 * us;
         for (int k = 0; k < 2; k++) {
             int yq = ((y[i + k] * 149) >> 1) - 1192;
@@ -252,8 +266,10 @@ static inline __attribute__((always_inline)) void yuv2rgbx_t(uint8_t *d, const u
         }
     }
 }
-static void yuv2bgrx(uint8_t *d, const uint8_t *y, const uint8_t *u, const uint8_t *v, int n) { yuv2rgbx_t(d, y, u, v, n, 0); }
-static void yuv2rgbx(uint8_t *d, const uint8_t *y, const uint8_t *u, const uint8_t *v, int n) { yuv2rgbx_t(d, y, u, v, n, 1); }
+static void yuv2bgrx(uint8_t *d, const uint8_t *y, const uint8_t *ua, const uint8_t *ub, const uint8_t *va,
+                     const uint8_t *vb, int w, int n) { yuv2rgbx_t(d, y, ua, ub, va, vb, w, n, 0); }
+static void yuv2rgbx(uint8_t *d, const uint8_t *y, const uint8_t *ua, const uint8_t *ub, const uint8_t *va,
+                     const uint8_t *vb, int w, int n) { yuv2rgbx_t(d, y, ua, ub, va, vb, w, n, 1); }
 
 // limited -> full range grey
 static void y2grey(uint8_t *d, const uint8_t *y, int n) {
@@ -316,10 +332,21 @@ static const uint8_t *pline(KtvConv *c, int p, const uint8_t *const src[3], cons
 static void do_row(KtvConv *c, const uint8_t *const src[3], const int srcs[3], int r, uint8_t *d) {
     const uint8_t *ly = pline(c, 0, src, srcs, c->yy[r], c->wyy[r]);
     if (c->fmt == KTV_Y8) { y2grey(d, ly, c->fw); return; }
-    const uint8_t *lu = pline(c, 1, src, srcs, c->yc[r], c->wyc[r]);
-    const uint8_t *lv = pline(c, 2, src, srcs, c->yc[r], c->wyc[r]);
-    if (c->fmt == KTV_RGBX) yuv2rgbx(d, ly, lu, lv, c->fw);
-    else yuv2bgrx(d, ly, lu, lv, c->fw);
+    const uint8_t *ua, *ub, *va, *vb;
+    int w = 0;
+    if (c->hid_c) {
+        // chroma at its own width (the usual case for exact-size pictures, where chroma only needs
+        // its 2x vertical upsampling): blend the two source lines inside the colour loop
+        int si = c->yc[r], sj = si + 1 < c->ch ? si + 1 : si;
+        w = c->wyc[r];
+        ua = src[1] + (size_t)si * srcs[1]; ub = src[1] + (size_t)sj * srcs[1];
+        va = src[2] + (size_t)si * srcs[2]; vb = src[2] + (size_t)sj * srcs[2];
+    } else {
+        ua = ub = pline(c, 1, src, srcs, c->yc[r], c->wyc[r]);
+        va = vb = pline(c, 2, src, srcs, c->yc[r], c->wyc[r]);
+    }
+    if (c->fmt == KTV_RGBX) yuv2rgbx(d, ly, ua, ub, va, vb, w, c->fw);
+    else yuv2bgrx(d, ly, ua, ub, va, vb, w, c->fw);
 }
 
 // rotate plane s (w x h) by rot into d (h x w, line size h): 90 clockwise d(x, y) = s(y, h-1-x),
