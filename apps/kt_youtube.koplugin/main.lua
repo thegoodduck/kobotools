@@ -314,8 +314,14 @@ function App.tick()
         -- (at A2's 0.12 s interval a 20 ms grid alone cost ~10% of the frame rate)
         if delay == 0.02 and (App.session.frame or App.player.pending or App.session.nat) then
             local r = App.player.engine:readyIn(App.player:mode())
-            -- native: wake when it is time to take the next picture (see PlayerView:natLead)
-            if App.session.nat and not App.player.pending then r = r - App.player:natLead() end
+            -- native: wake when it is time to take the next picture (see PlayerView:natLead); if that
+            -- time has come but ktvdec has no new picture yet, when its next one is due (ktvideo
+            -- waitDelay) instead of every millisecond (paused, or ktvdec slower than the panel)
+            if App.session.nat and not App.player.pending then
+                r = r - App.player:natLead()
+                local why = App.player.nat_wait
+                if why and r < 0.002 then r = App.session.nat:waitDelay(E.now(), why) end
+            end
             -- (due within 2 ms or overdue: come straight back, not a whole 20 ms later)
             if r < delay then delay = math.max(0.001, r) end
         end
@@ -2107,10 +2113,17 @@ function PlayerView:frameTick()
     -- take the newest picture one processing time before the panel is free: colour / sharpen / upscale
     -- then overlap the running refresh (as with the screencast) instead of sitting between "panel
     -- ready" and "frame sent", yet still run once per shown frame, not on all of ktvdec's pictures
+    -- (look first, then get a buffer: while waiting for ktvdec's next picture this runs every few ms)
+    self.nat_wait = nil
     if nat and not self.pending and self.engine:readyIn(mode) <= self:natLead() then
-        local buf = self.decoder:buffer(nat.w, nat.h, nat.bpp == 1 and Blitbuffer.TYPE_BB8 or Blitbuffer.TYPE_BBRGB32, self.frame_bb)
-        nat_pts = nat:take(buf)
-        if nat_pts then nat_img = buf end
+        local t = E.now()
+        local ok, why = nat:fresh(t)
+        if ok then
+            local buf = self.decoder:buffer(nat.w, nat.h, nat.bpp == 1 and Blitbuffer.TYPE_BB8 or Blitbuffer.TYPE_BBRGB32, self.frame_bb)
+            nat_pts, why = nat:take(buf, t)
+            if nat_pts then nat_img = buf end
+        end
+        if not nat_pts then self.nat_wait = why or "same" end -- App.tick: when to look again
     end
     if f or nat_img then
         local x, y, w, h = self:videoRect()
