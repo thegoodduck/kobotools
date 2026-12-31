@@ -1,9 +1,11 @@
 // ktv_conv: YUV 4:2:0 -> BGRX / RGBX / Y8 with bilinear scaling and rotation in one pass (see ktv_conv.h).
 //
-// Each output row: blend the two nearest source rows (vertical bilinear) into a line buffer, scale that
-// line to the output width (horizontal bilinear), then convert to colour and store. For rot 90 / 270
-// the source planes are rotated first (8x8 byte transposes), then scaled the same way. Chroma is scaled to half the output width, as
-// swscale does for packed RGB output, and each U/V pair serves two pixels.
+// Each output row: blend the two nearest source rows (vertical bilinear), scale the line to the output
+// width (horizontal bilinear), then convert to colour and store. When the output is taller than the
+// source, source lines are scaled horizontally first (each once, two kept) and blended at the output
+// width. For rot 90 / 270 the source planes are rotated first (8x8 byte transposes), then scaled the
+// same way. Chroma is scaled to half the output width, as swscale does for packed RGB output, and each
+// U/V pair serves two pixels.
 //
 // Fixed point, the same in the NEON and the C code (both give identical bytes):
 //   bilinear weights are 7-bit (0..128): v = (a * (128 - w) + b * w + 64) >> 7
@@ -147,11 +149,14 @@ static KtvConv *setup(int sw, int sh, int fw, int fh, int rot, int fmt) {
 // d[0..n) = blend of rows a and b with weight w (0..128); pad: then PAD bytes copying the last one.
 // over: a and b are our own padded lines, so the NEON loop may run up to 15 bytes past n.
 static void vblend(uint8_t *d, const uint8_t *a, const uint8_t *b, int w, int n, int pad, int over) {
+#ifndef KTV_NEON
+    (void)over;
+#endif
     if (w == 0) memcpy(d, a, n);
     else {
-        int i = 0, m = over ? (n + 15) & ~15 : n;
-        (void)m;
+        int i = 0;
 #ifdef KTV_NEON
+        int m = over ? (n + 15) & ~15 : n;
         uint8x8_t wa = vdup_n_u8((uint8_t)(128 - w)), wb = vdup_n_u8((uint8_t)w);
         for (; i + 16 <= m; i += 16) {
             uint8x16_t x = vld1q_u8(a + i), y = vld1q_u8(b + i);
