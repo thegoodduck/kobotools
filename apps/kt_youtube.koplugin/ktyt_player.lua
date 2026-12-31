@@ -1693,6 +1693,189 @@ function P.http(url, method, headers, body, timeout)
     return code, table.concat(out)
 end
 P.bridge_down_until = 0
+-- A plain-http request that never blocks the frame loop (the PC bridge's caption track and status, asked
+-- while a video plays): P.httpAsync(url, method, headers, body, timeout) -> req; req:poll() -> false (not
+-- yet) | true, code (nil when it failed), body (or why); req:close() drops it. Non-blocking socket through
+-- the FFI, under names of its own (KOReader's posix_h declares poll / connect with other struct types);
+-- each poll does what the socket allows without waiting. A host name (not an IPv4 address) is looked up
+-- with getaddrinfo, which waits for the resolver (the bridge's host is normally an address).
+local NB = nil -- the FFI functions, false when they can't be declared
+local function nbLib()
+    if NB ~= nil then return NB end
+    NB = false
+    local ok = pcall(ffi.cdef, [[
+struct ktyt_nb_pollfd { int fd; short events; short revents; };
+struct ktyt_nb_sin { uint16_t family; uint16_t port; uint32_t addr; uint8_t zero[8]; };
+struct ktyt_nb_ai { int flags; int family; int socktype; int protocol; unsigned int addrlen;
+                    struct ktyt_nb_sin *addr; char *canonname; struct ktyt_nb_ai *next; };
+int ktyt_nb_socket(int, int, int) __asm__("socket");
+int ktyt_nb_connect(int, const void *, unsigned int) __asm__("connect");
+int ktyt_nb_fcntl(int, int, ...) __asm__("fcntl");
+int ktyt_nb_poll(struct ktyt_nb_pollfd *, unsigned long, int) __asm__("poll");
+long ktyt_nb_recv(int, void *, size_t, int) __asm__("recv");
+long ktyt_nb_send(int, const void *, size_t, int) __asm__("send");
+int ktyt_nb_close(int) __asm__("close");
+int ktyt_nb_getsockopt(int, int, int, void *, unsigned int *) __asm__("getsockopt");
+int ktyt_nb_inet_pton(int, const char *, void *) __asm__("inet_pton");
+int ktyt_nb_getaddrinfo(const char *, const char *, const struct ktyt_nb_ai *, struct ktyt_nb_ai **) __asm__("getaddrinfo");
+void ktyt_nb_freeaddrinfo(struct ktyt_nb_ai *) __asm__("freeaddrinfo");
+uint16_t ktyt_nb_htons(uint16_t) __asm__("htons");
+]])
+    if ok then NB = { pfd = ffi.new("struct ktyt_nb_pollfd[1]"), buf = ffi.new("uint8_t[?]", 65536) } end
+    return NB
+end
+local NB_EAGAIN, NB_EINTR, NB_EINPROGRESS = 11, 4, 115
+local NB_POLLOUT = 4
+local bit = require("bit")
+P.HTTP_ASYNC_MAX = 4 * 1024 * 1024 -- (a caption track is a few hundred KB at most)
+
+-- the answer of an HTTP/1.0 request (read to the end) -> code, body | nil, why
+function P.httpParse(raw)
+    local head, rest = raw:match("^(.-)\r\n\r\n(.*)$")
+    local code = head and tonumber(head:match("^HTTP/%d%.%d (%d%d%d)"))
+    if not code then return nil, "bad answer" end
+    local hl = "\n" .. head:lower()
+    if hl:find("\ntransfer%-encoding:%s*chunked") then
+        local out, i = {}, 1
+        while true do
+            local sz, j = rest:match("^(%x+)[^\r\n]*\r\n()", i)
+            sz = sz and tonumber(sz, 16)
+            if not sz or sz == 0 then break end
+            out[#out + 1] = rest:sub(j, j + sz - 1)
+            i = j + sz + 2
+        end
+        rest = table.concat(out)
+    else
+        local cl = tonumber(hl:match("\ncontent%-length:%s*(%d+)"))
+        if cl then
+            if #rest < cl then return nil, "cut answer" end
+            rest = rest:sub(1, cl)
+        end
+    end
+    return code, rest
+end
+
+local function nbAddr(host, port)
+    local sa = ffi.new("struct ktyt_nb_sin")
+    sa.family, sa.port = 2, C.ktyt_nb_htons(port)
+    if C.ktyt_nb_inet_pton(2, host, ffi.cast("void *", ffi.cast("uint8_t *", sa) + 4)) == 1 then return sa end
+    local hints = ffi.new("struct ktyt_nb_ai")
+    hints.family, hints.socktype = 2, 1
+    local res = ffi.new("struct ktyt_nb_ai *[1]")
+    if C.ktyt_nb_getaddrinfo(host, nil, hints, res) ~= 0 or res[0] == nil or res[0].addr == nil then return nil end
+    sa.addr = res[0].addr.addr
+    C.ktyt_nb_freeaddrinfo(res[0])
+    return sa
+end
+
+-- requests with a socket open: one that nobody polls any more is closed once its time is up (P.httpReap)
+P.http_open = {}
+function P.httpReap()
+    local t = ffiutil.getTimestamp()
+    for req in pairs(P.http_open) do if t > req.t_end then req:close() end end
+end
+function P.httpAsync(url, method, headers, body, timeout)
+    local clock = ffiutil.getTimestamp
+    P.httpReap()
+    local req = { t_end = clock() + (timeout or 2), buf = {}, n = 0, i = 1 }
+    local function finish(code, b)
+        if req.fd then C.ktyt_nb_close(req.fd); req.fd = nil end
+        P.http_open[req] = nil
+        req.res = { code, b }
+        return true, code, b
+    end
+    function req:close()
+        if self.fd then C.ktyt_nb_close(self.fd); self.fd = nil end
+        P.http_open[self] = nil
+        self.res = self.res or { nil, "closed" }
+    end
+    local L = nbLib()
+    local host, port, path = tostring(url):match("^http://([%w%.%-]+):(%d+)(/[^%s]*)$")
+    if not host then host, path = tostring(url):match("^http://([%w%.%-]+)(/[^%s]*)$"); port = "80" end
+    port = tonumber(port)
+    if not L then finish(nil, "no sockets")
+    elseif not host or not port or port < 1 or port > 65535 then finish(nil, "bad address")
+    else
+        local sa = nbAddr(host, port)
+        local fd = sa and C.ktyt_nb_socket(2, 1, 0) or -1
+        if not sa then finish(nil, "dns: " .. host)
+        elseif fd < 0 then finish(nil, "socket")
+        else
+            req.fd = fd
+            P.http_open[req] = true
+            local fl = C.ktyt_nb_fcntl(fd, 3, 0) -- F_GETFL
+            C.ktyt_nb_fcntl(fd, 4, ffi.new("int", bit.bor(fl, 2048))) -- F_SETFL O_NONBLOCK
+            if C.ktyt_nb_connect(fd, sa, ffi.sizeof(sa)) ~= 0 and ffi.errno() ~= NB_EINPROGRESS then
+                finish(nil, "connect")
+            else
+                local h = { (method or "GET") .. " " .. path .. " HTTP/1.0", "Host: " .. host .. ":" .. port,
+                    "Connection: close" }
+                for k, v in pairs(headers or {}) do h[#h + 1] = tostring(k) .. ": " .. tostring(v):gsub("[\r\n]", "") end
+                if body then h[#h + 1] = "Content-Length: " .. #body end
+                req.out = table.concat(h, "\r\n") .. "\r\n\r\n" .. (body or "")
+                req.st = "connect"
+            end
+        end
+    end
+    -- one step without waiting; past its time (and nothing complete read) it ends as "timeout"
+    local step
+    function req:poll()
+        if self.res then return true, self.res[1], self.res[2] end
+        local done, code, b = step(self)
+        if done then return done, code, b end
+        if clock() > self.t_end then return finish(nil, "timeout") end
+        return false
+    end
+    step = function(self)
+        local fd = self.fd
+        if self.st == "connect" then
+            local p = L.pfd
+            p[0].fd, p[0].events, p[0].revents = fd, NB_POLLOUT, 0
+            if C.ktyt_nb_poll(p, 1, 0) <= 0 then return false end
+            local e, len = ffi.new("int[1]"), ffi.new("unsigned int[1]", 4)
+            C.ktyt_nb_getsockopt(fd, 1, 4, e, len) -- SOL_SOCKET SO_ERROR
+            if e[0] ~= 0 then return finish(nil, "connect") end
+            self.st = "send"
+        end
+        if self.st == "send" then
+            local s = self.out
+            local r = C.ktyt_nb_send(fd, ffi.cast("const char *", s) + (self.i - 1), #s - self.i + 1, 0x4000) -- MSG_NOSIGNAL
+            if r < 0 then
+                local e = ffi.errno()
+                if e == NB_EAGAIN or e == NB_EINTR then return false end
+                return finish(nil, "send")
+            end
+            self.i = self.i + tonumber(r)
+            if self.i <= #s then return false end
+            self.st = "recv"
+        end
+        for _ = 1, 64 do -- (at most 4 MB in one poll)
+            local r = C.ktyt_nb_recv(fd, L.buf, 65536, 0)
+            if r > 0 then
+                self.buf[#self.buf + 1] = ffi.string(L.buf, r)
+                self.n = self.n + tonumber(r)
+                if self.n > P.HTTP_ASYNC_MAX then return finish(nil, "answer too big") end
+            elseif r == 0 then
+                return finish(P.httpParse(table.concat(self.buf)))
+            else
+                local e = ffi.errno()
+                if e == NB_EAGAIN or e == NB_EINTR then break end
+                return finish(nil, "recv")
+            end
+        end
+        -- the whole body is there (Content-Length) even if the PC keeps the connection open
+        if #self.buf > 0 then
+            local raw = table.concat(self.buf)
+            self.buf = { raw }
+            local head = raw:match("^(.-)\r\n\r\n")
+            local cl = head and tonumber(("\n" .. head:lower()):match("\ncontent%-length:%s*(%d+)"))
+            if cl and #raw - #head - 4 >= cl then return finish(P.httpParse(raw)) end
+        end
+        return false
+    end
+    return req
+end
+
 -- bridge settings: opts.bridge, else ktyt_cache's (ccremote's settings / bridge.txt)
 function S:bridgeConf()
     local b = self.opts.bridge
@@ -1743,6 +1926,7 @@ function S:bridgeStop()
     local src = self.nat_src
     if not src or src.via ~= "bridge" then return false end
     self.nat_src = nil
+    if src.dur_req then src.dur_req:close(); src.dur_req = nil end
     if not sidOk(src.sid) or src.stopped then return false end
     src.stopped = true
     local okc, Cache = pcall(require, "ktyt_cache")
@@ -1755,20 +1939,39 @@ function S:bridgeStop()
 end
 -- the player closes the video (Chromium may stay up): ktvdec and the PC's work on it stop
 function S:natClose()
+    self:fastDrop(self.fast)
     self:natStop(); self.nat_n, self.fast, self.nat_seek = nil, nil, nil
     self:bridgeStop()
 end
 -- the video's length from the bridge (known once yt-dlp has answered; asked once, while it plays)
+-- (without waiting: the answer is picked up by a later status, a second on)
 function S:bridgeDuration(src)
-    if src.dur or src.dur_asked or not src.sid then return src.dur end
-    src.dur_asked = true
-    local code, text = (self.opts.http or P.http)(src.base .. "/api/yt/status?sid=" .. src.sid, "GET",
-        { ["Authorization"] = "Bearer " .. src.token }, nil, 2)
+    if src.dur or not src.sid then return src.dur end
+    if not src.dur_asked then
+        src.dur_asked = true
+        src.dur_req = self:httpAsync(src.base .. "/api/yt/status?sid=" .. src.sid, "GET",
+            { ["Authorization"] = "Bearer " .. src.token }, nil, 2)
+    end
+    local req = src.dur_req
+    if not req then return nil end
+    local done, code, text = req:poll()
+    if not done then return nil end
+    src.dur_req = nil
     if code == 200 then
         local ok, r = pcall(rapidjson.decode, text or "")
         if ok and type(r) == "table" then src.dur = tonumber(r.duration) end
     end
     return src.dur
+end
+-- a request to the bridge that the frame loop doesn't wait for (P.httpAsync); tests: opts.http_async (the
+-- same kind of req), or opts.http (answered at once, as before)
+function S:httpAsync(url, method, headers, body, timeout)
+    if self.opts.http_async then return self.opts.http_async(url, method, headers, body, timeout) end
+    if self.opts.http then
+        local code, b = self.opts.http(url, method, headers, body, timeout)
+        return { poll = function() return true, code, b end, close = function() end }
+    end
+    return P.httpAsync(url, method, headers, body, timeout)
 end
 
 -- S:load's first try: true when ktvdec started without Chromium
@@ -1801,8 +2004,13 @@ function S:fastStart(id, at)
 end
 
 -- a fast start broke: the normal way (Chromium) from where it was
+-- a fast start ends: its request in flight (captions) is dropped
+function S:fastDrop(f)
+    if f and f.bridge_cc_req then f.bridge_cc_req:close(); f.bridge_cc_req = nil end
+end
 function S:fastFail(why, at, keep)
     local f = self.fast
+    self:fastDrop(f)
     self.fast = nil
     self:natStop(); self.nat_n, self.nat_seek = nil, nil
     self:bridgeStop()
@@ -1833,6 +2041,8 @@ end
 function S:fastTick()
     local f = self.fast
     if not f or f.starting or not self.nat then return end
+    -- the bridge's caption track in flight: looked at on every poll (it costs nothing while nothing came)
+    if f.bridge_cc_req and self.cc and not self.cues then self:bridgeCaps(f) end
     local t = os.time()
     if self.fast_t == t then return end
     self.fast_t = t
@@ -1861,17 +2071,40 @@ function S:fastCaps()
     end
 end
 -- the bridge session's captions -> self.cues (kept like the page's): true when found or still worth asking
--- (the PC doesn't answer: asked again on the next ticks, 3 tries); false: none there, Chromium's turn
+-- (the PC doesn't answer: asked again on the next ticks, 3 tries); false: none there, Chromium's turn.
+-- The request runs without blocking (S:httpAsync): each tick looks once whether its answer is there, so the
+-- picture never waits for the PC (a blocking fetch could stop it for up to 3 x 2 s).
+P.CC_TIMEOUT = 2
 function S:bridgeCaps(f)
     local src = self.nat_src
     local okc, Cache = pcall(require, "ktyt_cache")
     if not src or src.via ~= "bridge" or not src.sid or not okc or type(Cache) ~= "table"
         or type(Cache.bridgeCaptions) ~= "function" then f.bridge_cc_done = true; return false end
-    local t = os.time()
-    if f.bridge_cc_t == t then return true end
-    f.bridge_cc_t = t
-    f.bridge_cc_tries = (f.bridge_cc_tries or 0) + 1
-    local ok, c, why = pcall(Cache.bridgeCaptions, src, nil, { http = self.opts.http or P.http, timeout = 2 })
+    local req = f.bridge_cc_req
+    if req and f.bridge_cc_src ~= src then req:close(); req = nil; f.bridge_cc_req = nil end -- (a new session)
+    if not req then
+        local t = os.time()
+        if f.bridge_cc_t == t then return true end
+        f.bridge_cc_t = t
+        f.bridge_cc_tries = (f.bridge_cc_tries or 0) + 1
+        -- the request ktyt_cache would send (its checks of the session and language), sent without waiting
+        local ask
+        local ok0, _, why0 = pcall(Cache.bridgeCaptions, src, nil, { timeout = P.CC_TIMEOUT,
+            http = function(...) ask = { ... }; return nil, "asked" end })
+        if not ask then
+            f.bridge_cc_done = true
+            logger.info("kt_youtube: no captions from the PC bridge:", ok0 and tostring(why0) or "error")
+            return false
+        end
+        req = self:httpAsync(ask[1], ask[2], ask[3], ask[4], ask[5] or P.CC_TIMEOUT)
+        f.bridge_cc_req, f.bridge_cc_src = req, src
+    end
+    local done, code, body = req:poll()
+    if not done then return true end
+    f.bridge_cc_req = nil
+    -- the answer, read by ktyt_cache as if it had fetched it itself
+    local ok, c, why = pcall(Cache.bridgeCaptions, src, nil, { timeout = P.CC_TIMEOUT,
+        http = function() return code, body end })
     if ok and type(c) == "table" and #c > 0 then
         f.bridge_cc_done = true
         self.cues = c
@@ -2056,7 +2289,7 @@ end
 function S:reload(id, start, fresh)
     if type(id) ~= "string" or not id:match("^[%w_%-]+$") or #id > 20 then return end
     -- a fast start that broke (stalled / cut): this video goes the normal way now
-    if self.fast then local f = self.fast; self.fast = nil; self:fastForget(f) end
+    if self.fast then local f = self.fast; self.fast = nil; self:fastDrop(f); self:fastForget(f) end
     if self.state ~= "ready" then return self:load(id, start) end
     self:natStop(); self.nat_n, self.nat_pos = nil, start or 0
     self.want = { id = id, start = start or 0 }
@@ -2090,6 +2323,7 @@ end
 
 -- Called by the app's poll loop. Drains the pipe; once a second asks the page for its status.
 function S:poll()
+    if next(P.http_open) then P.httpReap() end
     self:natPending()
     if self.fast then self:fastTick() end
     if not self.cdp then return end
