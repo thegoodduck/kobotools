@@ -374,6 +374,245 @@ srv.serve_forever()
     end
     stopServers()
 end
+---------------------------------------------------------------------------------------------------
+-- the PC bridge's session: startBridge / stopBridge / bridgeCaptions / parseVtt
+---------------------------------------------------------------------------------------------------
+-- a small JSON for the tests (KOReader has rapidjson; plain LuaJIT doesn't)
+local J = {}
+do
+    local function enc(v)
+        local t = type(v)
+        if t == "string" then return '"' .. v:gsub('[%c"\\]', function(c) return string.format("\\u%04x", c:byte()) end) .. '"' end
+        if t == "number" then return (v == math.floor(v)) and string.format("%d", v) or string.format("%.6f", v) end
+        if t == "boolean" then return tostring(v) end
+        if t == "table" then
+            local parts = {}
+            for k, x in pairs(v) do parts[#parts + 1] = enc(tostring(k)) .. ":" .. enc(x) end
+            table.sort(parts)
+            return "{" .. table.concat(parts, ",") .. "}"
+        end
+        return "null"
+    end
+    J.encode = enc
+    function J.decode(str)
+        local pos = 1
+        local function ws() pos = str:find("[^%s]", pos) or #str + 1 end
+        local val
+        local function strv()
+            local out, i = {}, pos + 1
+            while true do
+                local c = str:sub(i, i)
+                if c == "" then error("eof") end
+                if c == '"' then pos = i + 1; return table.concat(out) end
+                if c == "\\" then
+                    local n = str:sub(i + 1, i + 1)
+                    if n == "u" then out[#out + 1] = string.char(tonumber(str:sub(i + 2, i + 5), 16) % 256); i = i + 6
+                    else out[#out + 1] = ({ n = "\n", t = "\t", r = "\r", b = "\b", f = "\f" })[n] or n; i = i + 2 end
+                else out[#out + 1] = c; i = i + 1 end
+            end
+        end
+        function val()
+            ws()
+            local c = str:sub(pos, pos)
+            if c == "{" then
+                local t = {}; pos = pos + 1; ws()
+                if str:sub(pos, pos) == "}" then pos = pos + 1; return t end
+                while true do
+                    ws(); local k = strv(); ws(); pos = pos + 1 -- :
+                    t[k] = val(); ws()
+                    local d = str:sub(pos, pos); pos = pos + 1
+                    if d == "}" then return t end
+                end
+            elseif c == "[" then
+                local t = {}; pos = pos + 1; ws()
+                if str:sub(pos, pos) == "]" then pos = pos + 1; return t end
+                while true do
+                    t[#t + 1] = val(); ws()
+                    local d = str:sub(pos, pos); pos = pos + 1
+                    if d == "]" then return t end
+                end
+            elseif c == '"' then return strv()
+            elseif str:sub(pos, pos + 3) == "true" then pos = pos + 4; return true
+            elseif str:sub(pos, pos + 4) == "false" then pos = pos + 5; return false
+            elseif str:sub(pos, pos + 3) == "null" then pos = pos + 4; return nil
+            else
+                local n = str:match("^-?[%d.eE+-]+", pos)
+                if not n then error("bad json at " .. pos) end
+                pos = pos + #n
+                return tonumber(n)
+            end
+        end
+        return val()
+    end
+end
+check(J.decode(J.encode({ a = "x\"y", b = 2, c = true })).a == 'x"y', "test JSON round trip")
+
+-- parseVtt: YouTube's automatic captions (each line typed in with <c> tags, then repeated in a 10 ms cue)
+local AUTO = "WEBVTT\nKind: captions\nLanguage: en\n\n00:00:00.000 --> 00:00:02.330 align:start position:0%\n \n" ..
+    "hello<00:00:00.320><c> world</c>\n\n00:00:02.330 --> 00:00:02.340 align:start position:0%\nhello world\n \n\n" ..
+    "00:00:02.340 --> 00:00:05.000 align:start position:0%\nhello world\nthis<00:00:02.500><c> is</c><c> &amp; fine</c>\n\n" ..
+    "00:00:05.000 --> 00:00:05.010 align:start position:0%\nthis is &amp; fine\n \n"
+local cues = C.parseVtt(AUTO)
+check(#cues == 2 and cues[1][1] == 0 and cues[1][2] == 2.33 and cues[1][3] == "hello world" and cues[2][1] == 2.34
+      and cues[2][3] == "hello world\nthis is & fine", "parseVtt: automatic captions cleaned")
+cues = C.parseVtt("WEBVTT\r\n\r\n1\r\n00:00:01.000 --> 00:00:03.000\r\n<i>Bonjour</i> &lt;tout&gt;\r\n\r\n01:02.5 --> 01:04.000\r\nSecond\r\nline\r\n")
+check(#cues == 2 and cues[1][3] == "Bonjour <tout>" and cues[2][1] == 62.5 and cues[2][3] == "Second\nline", "parseVtt: CRLF, ids, mm:ss")
+check(#C.parseVtt("WEBVTT\n\n00:00:01.000 --> 00:00:01.040\nblink\n\nNOTE x\n\nx --> y\nz\n") == 0, "parseVtt: tiny cues and garbage skipped")
+check(#C.parseVtt(nil) == 0 and #C.parseVtt("") == 0, "parseVtt: nothing")
+cues = C.parseVtt("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nsame\n\n00:00:02.000 --> 00:00:03.000\nsame\n")
+check(#cues == 1 and cues[1][2] == 3, "parseVtt: the same line twice in a row is one cue")
+
+-- startBridge with a fake HTTP: what is asked, what comes back
+do
+    local sent = {}
+    local answer = { 200, '{"sid":"AbCdEfGhIjKlMnOpQrSt","state":"transcoding","video":"/api/yt/s/AbCdEfGhIjKlMnOpQrSt/v.mp4",' ..
+        '"audio":"/api/yt/s/AbCdEfGhIjKlMnOpQrSt/a.m4a","start":30,"duration":212.5,"format":"mp4",' ..
+        '"cc":"/api/yt/s/AbCdEfGhIjKlMnOpQrSt/cc.vtt","cc_lang":"en-orig","cc_auto":true}' }
+    local function http(url, method, headers, body, timeout)
+        sent[#sent + 1] = { url = url, method = method, headers = headers, body = body and J.decode(body), timeout = timeout }
+        return answer[1], answer[2]
+    end
+    local B0 = { host = "192.168.1.5", port = 9000, token = "tok" }
+    local src, why = C.startBridge({ id = "dQw4w9WgXcQ", a = "x" }, { bridge = B0, http = http, json = J, w = 1072, h = 604,
+        at = 30.06, cc = "en", replaces = "OldSessionId12345678" })
+    local q = sent[1]
+    check(q and q.url == "http://192.168.1.5:9000/api/yt/start" and q.method == "POST" and q.headers.Authorization == "Bearer tok",
+          "startBridge: POST /api/yt/start with the token")
+    check(q and q.body.id == "dQw4w9WgXcQ" and q.body.w == 1072 and q.body.h == 604 and q.body.t == 30 and q.body.sound == 1
+          and q.body.wait == 0 and q.body.fps == 10 and q.body.cc == "en" and q.body.replaces == "OldSessionId12345678"
+          and q.body.format == nil, "startBridge: size, start, sound, cc, replaces asked")
+    check(src and src.u == "http://192.168.1.5:9000/api/yt/s/AbCdEfGhIjKlMnOpQrSt/v.mp4" and src.a:match("/a%.m4a$")
+          and src.bridge and src.via == "bridge", "startBridge: the old fields (u, a, bridge) " .. tostring(why))
+    check(src and src.start == 30 and src.dur == 212.5 and src.growing == true and src.sid == "AbCdEfGhIjKlMnOpQrSt"
+          and src.token == "tok" and src.cc == "/api/yt/s/AbCdEfGhIjKlMnOpQrSt/cc.vtt" and src.cc_lang == "en-orig"
+          and src.cc_auto == true, "startBridge: start, duration, growing, sid, captions returned")
+    sent = {}
+    C.startBridge({ id = "dQw4w9WgXcQ", a = "" }, { bridge = B0, http = http, json = J, w = 536, h = 302, format = "ktvr-bw",
+        cc = "en; rm", replaces = "../x" })
+    q = sent[1]
+    check(q and q.body.sound == 0 and q.body.fps == 8 and q.body.format == "ktvr-bw" and q.body.cc == nil and q.body.replaces == nil,
+          "startBridge: ktvr-bw at 8 fps; bad cc / replaces not sent")
+    check(select(2, C.startBridge({ id = "dQw4w9WgXcQ" }, { bridge = B0, http = http, json = J, format = "ktvr-bw" })) == "bad answer",
+          "startBridge: ktvr-bw asked, v.mp4 answered -> refused")
+    answer = { 200, '{"sid":"AbCdEfGhIjKlMnOpQrSt","state":"done","video":"http://evil/v.mp4"}' }
+    check(C.startBridge({ id = "dQw4w9WgXcQ" }, { bridge = B0, http = http, json = J }) == nil, "startBridge: an address elsewhere -> refused")
+    answer = { 400, '{"error":"two videos are already being prepared; wait a moment"}' }
+    local r, w = C.startBridge({ id = "dQw4w9WgXcQ" }, { bridge = B0, http = http, json = J })
+    check(r == nil and w:match("two videos"), "startBridge: the bridge's error is passed on")
+    answer = { nil, "timeout" }
+    r, w = C.startBridge({ id = "dQw4w9WgXcQ" }, { bridge = B0, http = http, json = J })
+    local n = #sent
+    local r2, w2 = C.startBridge({ id = "dQw4w9WgXcQ" }, { bridge = B0, http = http, json = J })
+    check(r == nil and r2 == nil and #sent == n and w2:match("moment ago"), "startBridge: PC off -> not asked again for a while")
+    C.bridge_down_until = 0
+    check(select(2, C.startBridge({ id = "x" }, { bridge = false, http = http, json = J })):match("not set up"), "startBridge: bridge = false")
+    check(select(2, C.startBridge({ id = "x" }, { bridge = { host = "a b", token = "t" }, http = http, json = J })):match("not set up"),
+          "startBridge: odd host refused")
+    -- stop and captions
+    answer = { 200, '{"ok":true,"stopped":true}' }
+    sent = {}
+    check(C.stopBridge(src, { http = http, json = J }) == true and sent[1].url == "http://192.168.1.5:9000/api/yt/stop"
+          and sent[1].body.sid == "AbCdEfGhIjKlMnOpQrSt" and sent[1].headers.Authorization == "Bearer tok", "stopBridge: POST /api/yt/stop {sid}")
+    check(C.stopBridge({ sid = "x" }, { http = http, json = J }) == false, "stopBridge: no session -> nothing sent")
+    answer = { 200, AUTO }
+    sent = {}
+    local cc = C.bridgeCaptions(src, nil, { http = http })
+    check(cc and #cc == 2 and sent[1].url == "http://192.168.1.5:9000/api/yt/s/AbCdEfGhIjKlMnOpQrSt/cc.vtt" and sent[1].timeout == 4,
+          "bridgeCaptions: the session's track as cues")
+    C.bridgeCaptions(src, "pt-BR", { http = http })
+    check(sent[2].url:match("cc%.vtt%?lang=pt%-BR$"), "bridgeCaptions: another language")
+    check(C.bridgeCaptions(src, "x&y", { http = http }) == nil and #sent == 2, "bridgeCaptions: bad language not sent")
+    answer = { 404, '{"error":"no captions"}' }
+    check(select(2, C.bridgeCaptions(src, nil, { http = http })) == "HTTP 404", "bridgeCaptions: none -> nil, why")
+end
+
+-- end to end: the real cc-bridge.py (fake yt-dlp, local clip, local caption track) through curl
+local BRIDGE = HERE .. "/../../tools/cc-bridge.py"
+if has("python3") and has("curl") and has("ffmpeg") and readAll(VIDEO) and readAll(BRIDGE) then
+    local d = tmpd .. "/e2e"
+    os.execute("mkdir -p " .. d)
+    local py = d .. "/bridge.py"
+    f = io.open(py, "w")
+    f:write([[
+import http.server, importlib.util, json, os, shlex, sys, threading
+bridge, video, d = sys.argv[1:4]
+VTT = "WEBVTT\n\n00:00:01.000 --> 00:00:03.500\nfrom the PC\n\n00:00:03.500 --> 00:00:03.510\nfrom the PC\n"
+class S(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        self.send_response(200); self.send_header("Content-Length", str(len(VTT))); self.end_headers(); self.wfile.write(VTT.encode())
+cs = http.server.ThreadingHTTPServer(("127.0.0.1", 0), S)
+threading.Thread(target=cs.serve_forever, daemon=True).start()
+cu = "http://127.0.0.1:%d/tt" % cs.server_address[1]
+info = {"duration": 10, "requested_formats": [{"url": video, "vcodec": "avc1", "acodec": "none"}],
+        "automatic_captions": {"en-orig": [{"ext": "vtt", "url": cu}]}}
+json.dump(info, open(os.path.join(d, "info.json"), "w"))
+fake = os.path.join(d, "yt-dlp")
+open(fake, "w").write("#!/bin/sh\nsleep 0.2\ncat %s\n" % shlex.quote(os.path.join(d, "info.json")))
+os.chmod(fake, 0o755)
+os.environ["KT_YTDLP"] = fake
+spec = importlib.util.spec_from_file_location("ccb", bridge)
+B = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(B)
+B.YT_DIR = os.path.join(d, "cache")
+B.Handler.conf = {"token": "e2e-token", "port": 0, "yt_cache_mb": 4000}
+srv = B.ThreadingHTTPServer(("127.0.0.1", 0), B.Handler)
+srv.verbose = False
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+print(srv.server_address[1], flush=True)
+sys.stdin.read()
+with B._yt_lock:
+    for j in list(B._yt_jobs.values()):
+        B.yt_job_stop(j)
+]])
+    f:close()
+    local hold = io.popen(string.format("python3 -I %q %q %q %q > %q/port 2>%q/err", py, BRIDGE, VIDEO, d, d, d), "w")
+    local port
+    for _ = 1, 100 do
+        port = tonumber((readAll(d .. "/port") or ""):match("%d+"))
+        if port then break end
+        sleep(0.1)
+    end
+    -- curl as the HTTP of startBridge
+    local function chttp(url, method, headers, body, timeout)
+        local args = { "curl -s -m " .. math.max(1, math.ceil(timeout or 2)) .. " -o " .. d .. "/body -w '%{http_code}'" }
+        if method == "POST" then args[#args + 1] = "-X POST" end
+        for k, v in pairs(headers or {}) do args[#args + 1] = string.format("-H %q", k .. ": " .. v) end
+        if body then
+            local bf = io.open(d .. "/req", "w"); bf:write(body); bf:close()
+            args[#args + 1] = "--data-binary @" .. d .. "/req"
+        end
+        args[#args + 1] = string.format("%q", url)
+        local code = tonumber(sh(table.concat(args, " ")))
+        if not code or code == 0 then return nil, "no answer" end
+        return code, readAll(d .. "/body")
+    end
+    if check(port, "e2e: bridge up " .. (readAll(d .. "/err") or "")) then
+        local B1 = { host = "127.0.0.1", port = port, token = "e2e-token" }
+        C.bridge_down_until = 0
+        local src, why = C.startBridge({ id = "dQw4w9WgXcQ", a = "" }, { bridge = B1, http = chttp, json = J, w = 320, h = 180, cc = "en" })
+        check(src and src.sid and src.growing and src.start == 0, "e2e: started (" .. tostring(why) .. ")")
+        if src then
+            local v = sh(string.format("curl -s %q | head -c 8 | tail -c 4", src.u))
+            check(v == "ftyp", "e2e: the video address serves an MP4 (" .. v .. ")")
+            sleep(0.5)
+            local cc, cwhy = C.bridgeCaptions(src, nil, { http = chttp })
+            check(cc and #cc == 1 and cc[1][3] == "from the PC" and cc[1][1] == 1 and cc[1][2] == 3.5,
+                  "e2e: captions from the PC as cues (" .. tostring(cwhy) .. ")")
+            -- a seek: a transcode from 4 s replaces the first session
+            local s2 = C.startBridge({ id = "dQw4w9WgXcQ", a = "" }, { bridge = B1, http = chttp, json = J, w = 320, h = 180,
+                at = 4, replaces = src.sid })
+            check(s2 and s2.sid ~= src.sid and (s2.start == 4 or s2.start == 0), "e2e: seek with replaces -> a new session")
+            check(chttp(src.u, "GET", {}, nil, 2) == 404, "e2e: the replaced session is gone")
+            check(s2 and C.stopBridge(s2, { http = chttp, json = J }) ~= nil, "e2e: stop answered")
+            check(s2 and chttp(s2.u, "GET", {}, nil, 2) == 404, "e2e: the stopped session is gone")
+        end
+    end
+    hold:close()
+else
+    print("(no python3 / curl / ffmpeg / cc-bridge.py: bridge end-to-end test skipped)")
+end
+
 os.execute("rm -rf " .. tmpd)
 print(string.format("%d checks, %d failed", checks, failed))
 os.exit(failed == 0 and 0 or 1)
