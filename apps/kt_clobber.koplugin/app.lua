@@ -1,6 +1,7 @@
 -- Clobber: a full board, and every move must smash an enemy stone. Whoever makes the last move wins.
 return function(on_close)
     local K = require("ktkit")
+    -- ENGINE START
     local D = require("ktduel")
     local ORTH = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } }
     local function moves(s)
@@ -43,18 +44,20 @@ return function(on_close)
             p = 3 - p
         end
     end
+    local function newState(opt)
+        local R, C = math.floor(opt.size / 10), opt.size % 10
+        local b = {}
+        for r = 1, R do b[r] = {} for c = 1, C do b[r][c] = (r + c) % 2 == 0 and 1 or 2 end end
+        return { b = b, R = R, C = C, turn = 1 }
+    end
+    -- ENGINE END
     local COL = { K.WHITE, K.BLACK }
     D.run{
         app = "clobber", title = "Clobber", color = K.DARK, on_close = on_close,
         names = { "White", "Black" }, ai = "mcts", rollout = rollout, ai_time = { 0.25, 1.2, 3 },
         options = { { key = "size", label = "Board", choices = { "5×6 (quick)", "6×6", "7×7", "8×8" }, values = { 56, 66, 77, 88 }, default = 1 } },
         rules = "The board starts completely full in a chequer pattern. On your turn you must CLOBBER: move one of your stones one square up, down, left or right onto an enemy stone, which is removed. Every move is a capture; you can never move onto an empty square.\n\nStones get stranded as the board empties. The player who makes the LAST move wins — if you can't clobber anything on your turn, you lose.\n\nTap one of your stones, then the enemy stone to clobber.",
-        new = function(opt)
-            local R, C = math.floor(opt.size / 10), opt.size % 10
-            local b = {}
-            for r = 1, R do b[r] = {} for c = 1, C do b[r][c] = (r + c) % 2 == 0 and 1 or 2 end end
-            return { b = b, R = R, C = C, turn = 1 }
-        end,
+        new = newState,
         moves = moves, play = play, over = function() return nil end,
         status = function(s) return #moves(s) .. " moves available" end,
         paint = function(bb, x, y, w, h, s, ui)

@@ -1,6 +1,7 @@
 -- Amazons: queens that move like chess queens and shoot burning arrows. Wall off the board; the last to move wins.
 return function(on_close)
     local K = require("ktkit")
+    -- ENGINE START
     local D = require("ktduel")
     local DIRS = { { -1, -1 }, { -1, 0 }, { -1, 1 }, { 0, -1 }, { 0, 1 }, { 1, -1 }, { 1, 0 }, { 1, 1 } }
     local function slides(b, N, r, c, fn)
@@ -45,28 +46,31 @@ return function(on_close)
         end end end
         return t
     end
+    local function newState(opt)
+        local N = opt.n
+        local b = D.grid(N, N, nil)
+        local a = math.floor((N - 1) / 3)
+        for _, rc in ipairs({ { a + 1, 1 }, { 1, a + 1 }, { 1, N - a }, { a + 1, N } }) do
+            b[rc[1]][rc[2]] = 2
+            b[N + 1 - rc[1]][rc[2]] = 1
+        end
+        return { b = b, n = N, turn = 1 }
+    end
+    local function play(s, m)
+        local b = D.copy(s.b)
+        b[m[3]][m[4]] = b[m[1]][m[2]]; b[m[1]][m[2]] = nil; b[m[5]][m[6]] = 3
+        return { b = b, n = s.n, turn = 3 - s.turn }
+    end
+    -- ENGINE END
     local SEL, ARROW = K.C.yellow, K.C.orange
     D.run{
         app = "amazons", title = "Amazons", color = K.C.green, on_close = on_close,
         names = { "White", "Black" }, noise = 3, ai = "ab", ai_time = { 0.3, 1.5, 4 }, ai_depth = { 1, 2, 3 },
         options = { { key = "n", label = "Board", choices = { "6×6 (quick)", "8×8", "10×10 (classic)" }, values = { 6, 8, 10 }, default = 2 } },
         rules = "Each turn has two parts: move one of your amazons like a chess queen (any distance in a straight or diagonal line, never through anything), then from where it lands shoot an arrow, again like a queen. The arrow burns that square for the rest of the game.\n\nNothing ever gets captured; the board just fills up. The first player who cannot make a full move loses — so fence off a big region for your own amazons and trap the others.\n\nTap an amazon, tap where it goes, then tap where the arrow lands.",
-        new = function(opt)
-            local N = opt.n
-            local b = D.grid(N, N, nil)
-            local a = math.floor((N - 1) / 3)
-            for _, rc in ipairs({ { a + 1, 1 }, { 1, a + 1 }, { 1, N - a }, { a + 1, N } }) do
-                b[rc[1]][rc[2]] = 2
-                b[N + 1 - rc[1]][rc[2]] = 1
-            end
-            return { b = b, n = N, turn = 1 }
-        end,
+        new = newState,
         moves = moves,
-        play = function(s, m)
-            local b = D.copy(s.b)
-            b[m[3]][m[4]] = b[m[1]][m[2]]; b[m[1]][m[2]] = nil; b[m[5]][m[6]] = 3
-            return { b = b, n = s.n, turn = 3 - s.turn }
-        end,
+        play = play,
         over = function() return nil end,
         eval = eval,
         paint = function(bb, x, y, w, h, s, ui)

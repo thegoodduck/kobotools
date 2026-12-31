@@ -4,6 +4,21 @@ return function(on_close)
     K.seed()
     local st = K.settings("calculation")
     local wins = st:readSetting("wins", 0)
+    if type(wins) ~= "number" then wins = 0 end
+    -- a damaged saved deal is replaced by a new one instead of stopping the app from opening
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    local function okCard(c) return type(c) == "table" and okn(c.r, 1, 13) and okn(c.s, 1, 4) end
+    local function okPile(p, minN)
+        if type(p) ~= "table" or #p < (minN or 0) then return false end
+        for _, c in ipairs(p) do if not okCard(c) then return false end end
+        return true
+    end
+    local function okSaved(t)
+        if type(t.found) ~= "table" or type(t.waste) ~= "table" or not okPile(t.stock) then return false end
+        if t.cur ~= nil and not okCard(t.cur) then return false end
+        for f = 1, 4 do if not okPile(t.found[f], 1) or not okPile(t.waste[f]) then return false end end
+        return true
+    end
     local found, waste, stock, cur, sel, G, over
     local function deal()
         local deck = {}
@@ -90,7 +105,7 @@ return function(on_close)
     local U = K.undo(function() return { found = found, waste = waste, stock = stock, cur = cur, over = over } end, 300, function(t) found, waste, stock, cur, over, sel = t.found, t.waste, t.stock, t.cur, t.over, nil end)
     G = K.game{ keep = { app = "calculation",
         get = function() if over then return nil end return { found = found, waste = waste, stock = stock, cur = cur } end,
-        set = function(t) if type(t.found) ~= "table" or #t.found ~= 4 or type(t.waste) ~= "table" or type(t.stock) ~= "table" then return false end found, waste, stock, cur, sel, over = t.found, t.waste, t.stock, t.cur, nil, false end },
+        set = function(t) if not okSaved(t) then return false end found, waste, stock, cur, sel, over = t.found, t.waste, t.stock, t.cur, nil, false end },
         title = "Calculation", color = K.C.green, paint = paint, tap = U.wrap(tap), on_close = on_close, rows = {
         { { text = "New deal", callback = function() U.reset(); deal(); status(); G.redraw(true) end },
           { text = "↶ Undo", callback = function() if U.pop() then status(); G.redraw() else G.set("Nothing to undo"); G.redraw() end end },

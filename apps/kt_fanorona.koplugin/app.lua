@@ -1,6 +1,7 @@
 -- Fanorona: Madagascar's national game. Capture by charging at a line of enemies or by backing away from it — in long chains.
 return function(on_close)
     local K = require("ktkit")
+    -- ENGINE START
     local D = require("ktduel")
     local R, C = 5, 9
     local ALL = { { -1, -1 }, { -1, 0 }, { -1, 1 }, { 0, -1 }, { 0, 1 }, { 1, -1 }, { 1, 0 }, { 1, 1 } }
@@ -70,6 +71,14 @@ return function(on_close)
         if s.quiet >= 60 then return 0 end
     end
     local function eval(s) return (s.n[1] - s.n[2]) * 10 end
+    local function newState()
+        local b = D.grid(R, C, nil)
+        for c = 1, C do b[1][c] = 2; b[2][c] = 2; b[4][c] = 1; b[5][c] = 1 end
+        local mid = { 2, 1, 2, 1, nil, 2, 1, 2, 1 }
+        for c = 1, C do b[3][c] = mid[c] end
+        return { b = b, turn = 1, quiet = 0, n = { 22, 22 } }
+    end
+    -- ENGINE END
     local function geom(w, h)
         local cs = math.floor(math.min(w / (C + 0.2), h / (R + 0.2)))
         return cs, math.floor((w - cs * (C - 1)) / 2), math.floor((h - cs * (R - 1)) / 2)
@@ -80,13 +89,7 @@ return function(on_close)
         names = { "White", "Black" }, ai = "ab", ai_time = { 0.3, 1.2, 3 }, ai_depth = { 2, 30, 30 }, noise = 15,
         order = function(s, m) return m.k and 1 or (m.stop and -1 or 0) end,
         rules = "Capture every enemy piece. Pieces move one step along a line to an empty point (diagonals only where lines are drawn).\n\nCapturing is the heart of the game and is compulsory when possible:\n• Approach — move TOWARDS an enemy piece so you land right next to it: it is captured, plus every enemy piece directly behind it in that line.\n• Withdrawal — move straight AWAY from an adjacent enemy piece: it and the line behind it are captured.\n\nAfter a capture the same piece may keep capturing, but never in the same direction twice in a row and never back onto a point it already visited this turn. Stop whenever you like by tapping the piece itself.\n\nTap a piece, then its destination. If a move could approach AND withdraw, you'll be asked which. 60 moves without a capture is a draw.",
-        new = function()
-            local b = D.grid(R, C, nil)
-            for c = 1, C do b[1][c] = 2; b[2][c] = 2; b[4][c] = 1; b[5][c] = 1 end
-            local mid = { 2, 1, 2, 1, nil, 2, 1, 2, 1 }
-            for c = 1, C do b[3][c] = mid[c] end
-            return { b = b, turn = 1, quiet = 0, n = { 22, 22 } }
-        end,
+        new = newState,
         moves = moves, play = play, over = over, eval = eval,
         status = function(s)
             if s.chain then return "keep capturing, or tap the piece to stop" end

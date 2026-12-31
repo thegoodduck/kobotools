@@ -5,6 +5,9 @@ return function(on_close)
     K.seed()
     local st = K.settings("scopa")
     local stats = st:readSetting("stats", { games = 0, wins = 0 })
+    -- damaged counts read as 0; readable ones are kept
+    if type(stats) ~= "table" then stats = {} end
+    for _, k in ipairs{ "games", "wins" } do if type(stats[k]) ~= "number" or stats[k] < 0 then stats[k] = 0 end end
     local GOAL = 11
     local COINS = 3 -- ♦ stands in for denari (coins)
     local SUITCH = { "♠", "♥", "♦", "♣" }
@@ -326,6 +329,21 @@ return function(on_close)
             end,
             set = function(t)
                 if type(t.hands) ~= "table" or #t.hands ~= 2 or type(t.piles) ~= "table" or type(t.deck) ~= "table" then return false end
+                -- a damaged saved game is dropped for a new one: check it all before anything is restored
+                local function okn(x, lo, hi) return type(x) == "number" and x % 1 == 0 and x >= lo and x <= hi end
+                local function okPile(p)
+                    if type(p) ~= "table" then return false end
+                    for _, c in ipairs(p) do if type(c) ~= "table" or not PRIM[c.r] or not okn(c.s, 1, 4) then return false end end
+                    return true
+                end
+                if not okPile(t.deck) or (t.tbl ~= nil and not okPile(t.tbl)) then return false end
+                if (t.scope ~= nil and type(t.scope) ~= "table") or (t.scores ~= nil and type(t.scores) ~= "table") then return false end
+                for p = 1, 2 do
+                    if not okPile(t.hands[p]) or not okPile(t.piles[p]) then return false end
+                    if t.scope and not okn(t.scope[p], 0, 40) then return false end
+                    if t.scores and type(t.scores[p]) ~= "number" then return false end
+                end
+                if #t.hands[1] == 0 or (t.dealer ~= nil and not okn(t.dealer, 0, 2)) or (t.lastCap ~= nil and not okn(t.lastCap, 1, 2)) then return false end
                 deck, hands, tbl, piles = t.deck, t.hands, t.tbl or {}, t.piles
                 scope, scores = t.scope or { 0, 0 }, t.scores or { 0, 0 }
                 dealer, lastCap = tonumber(t.dealer) or 1, tonumber(t.lastCap)

@@ -5,6 +5,17 @@ return function(on_close)
     local N = 6
     local q = st:readSetting("q") or {}
     local pal = { K.C.red, K.C.navy, K.C.lyellow, K.C.teal, K.C.orange, K.C.lpink, K.C.green, K.C.lbrown }
+    -- a damaged quilt file is repaired in place: every readable square and colour is kept, damaged ones take the starting design
+    if type(q) ~= "table" then q = {} end
+    for k, b in pairs(q) do
+        if type(b) ~= "table" then q[k] = nil
+        else
+            local r, c = math.floor((tonumber(k) or 0) / 10), (tonumber(k) or 0) % 10
+            if type(b.p) ~= "number" or b.p % 1 ~= 0 or b.p < 1 or b.p > 7 then b.p = (r + c) % 5 + 1 end
+            if not pal[b.a] then b.a = (r % 4) + 1 end
+            if not pal[b.b] then b.b = 3 end
+        end
+    end
     local tool = "pattern"
     local G
     local function cell(r, c) local k = r * 10 + c; q[k] = q[k] or { p = (r + c) % 5 + 1, a = (r % 4) + 1, b = 3 }; return q[k] end

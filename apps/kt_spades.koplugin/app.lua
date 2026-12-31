@@ -5,6 +5,9 @@ return function(on_close)
     K.seed()
     local st = K.settings("spades")
     local stats = st:readSetting("stats", { games = 0, wins = 0 })
+    -- damaged counts read as 0; readable ones are kept
+    if type(stats) ~= "table" then stats = {} end
+    for _, k in ipairs{ "games", "wins" } do if type(stats[k]) ~= "number" or stats[k] < 0 or stats[k] % 1 ~= 0 then stats[k] = 0 end end
     local GOAL, FLOOR = 500, -200
     -- players clockwise: 1 You (south), 2 West, 3 North (your partner), 4 East. Suits: 1 ♠ 2 ♥ 3 ♦ 4 ♣
     local NAMES = { "You", "West", "North", "East" }
@@ -407,9 +410,41 @@ return function(on_close)
             set = function(t)
                 if type(t.hands) ~= "table" or #t.hands ~= 4 or type(t.scores) ~= "table" or type(t.taken) ~= "table" then return false end
                 if t.phase ~= "bid" and t.phase ~= "play" then return false end
+                -- a damaged saved hand is checked whole (cards, seats, bids, counts) so ktkit deals a new
+                -- game instead of the board failing to paint
+                local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+                local seen, ncards = {}, 0
+                local function okc(c)
+                    if type(c) ~= "table" or not okn(c.r, 1, 13) or not okn(c.s, 1, 4) or seen[c.s * 16 + c.r] then return false end
+                    seen[c.s * 16 + c.r] = true; ncards = ncards + 1
+                    return true
+                end
+                for i = 1, 4 do
+                    local h = t.hands[i]
+                    if type(h) ~= "table" or #h > 13 then return false end
+                    for _, c in ipairs(h) do if not okc(c) then return false end end
+                end
+                if #t.hands[1] == 0 then return false end -- it's your turn: you hold a card
+                if t.trick ~= nil then
+                    if type(t.trick) ~= "table" or #t.trick > 3 or (t.phase == "bid" and #t.trick > 0) then return false end
+                    for _, e in ipairs(t.trick) do if type(e) ~= "table" or not okn(e.p, 1, 4) or not okc(e.c) then return false end end
+                end
+                local won = 0
+                for i = 1, 4 do if not okn(t.taken[i], 0, 13) then return false end won = won + t.taken[i] end
+                if ncards + 4 * won ~= 52 then return false end -- every card is in a hand, on the table or in a trick taken
+                if t.bids ~= nil and type(t.bids) ~= "table" then return false end
+                local tb = t.bids or {}
+                for i = 1, 4 do
+                    if tb[i] ~= nil and not okn(tb[i], 0, 13) then return false end
+                    if t.phase == "play" and tb[i] == nil then return false end -- everyone has bid before play
+                end
+                if t.phase == "bid" and tb[1] ~= nil then return false end -- your bid is still to come
+                if not okn(t.scores[1], -9999, 9999) or not okn(t.scores[2], -9999, 9999) then return false end
+                if t.bags ~= nil and (type(t.bags) ~= "table" or not okn(t.bags[1], 0, 999) or not okn(t.bags[2], 0, 999)) then return false end
+                if t.dealer ~= nil and not okn(t.dealer, 1, 4) then return false end
                 hands, trick, turn, phase = t.hands, t.trick or {}, 1, t.phase
                 bids = {}
-                for p = 1, 4 do bids[p] = t.bids and tonumber(t.bids[p]) or nil end
+                for p = 1, 4 do bids[p] = tb[p] end
                 taken, scores, bags = t.taken, t.scores, t.bags or { 0, 0 }
                 dealer, broken = tonumber(t.dealer) or 1, t.broken == true
                 msg = "Game resumed — your turn"

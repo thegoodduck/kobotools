@@ -18,7 +18,16 @@ return function(on_close)
     }
     local poem
     local st = K.settings("poemgen")
-    local saved = st:readSetting("saved") or {}
+    -- the kept poems survive a damaged file: every readable poem is kept, in order, anything else dropped
+    local saved = {}
+    do
+        local t, keys = st:readSetting("saved"), {}
+        if type(t) == "table" then
+            for k, v in pairs(t) do if type(k) == "number" and type(v) == "string" then keys[#keys + 1] = k end end
+            table.sort(keys)
+            for _, k in ipairs(keys) do saved[#saved + 1] = t[k] end
+        end
+    end
     local G
     local function gen() poem = r(FORMS)() end
     gen()

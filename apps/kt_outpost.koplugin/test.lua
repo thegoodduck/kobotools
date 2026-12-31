@@ -147,5 +147,98 @@ end
 check(plain(g1, 0), "state is plain data")
 check(O.score(g1) == O.score(g1), "score")
 
+-- the random generator is the exact LCG (checked against 64-bit integer maths), has no short cycle,
+-- and nearby seeds (consecutive days, Next) do not step through the same pattern
+do
+    local r = { seed = 1767052800 }
+    local ref, ok = 1767052800ULL, true
+    for _ = 1, 2000 do
+        O.rnd(r, 6)
+        ref = (ref * 1103515245ULL + 12345ULL) % 2147483648ULL
+        if tonumber(ref) ~= r.seed then ok = false end
+    end
+    check(ok, "rnd is exact")
+    local seen, rep = {}, false
+    for _ = 1, 30000 do O.rnd(r, 6); if seen[r.seed] then rep = true end; seen[r.seed] = true end
+    check(not rep, "no repeat in 30000 draws (the inexact version cycled every 10466)")
+    -- seeds a fixed step apart (like the daily seeds of one month): with a linear start the draws of
+    -- neighbouring games differ by a constant, so the day-to-day differences take only one or two values
+    local runs, diffs, nd = {}, {}, 0
+    for d = 1, 28 do runs[d] = O.rnd({ seed = O.mixSeed((20270200 + d) * 7919 + 17) }, 20) end
+    check(O.new(5).seed == O.new(5).seed, "same seed, same game")
+    for d = 2, 28 do local k = (runs[d] - runs[d - 1]) % 20; if not diffs[k] then diffs[k] = true; nd = nd + 1 end end
+    check(nd >= 6, "nearby seeds give unrelated games (" .. nd .. " different day-to-day steps)")
+end
+
+-- restoring a saved colony: a good save comes back whole, a damaged one is refused (a fresh colony lands)
+do
+    local function same(a, b, path)
+        if type(a) ~= type(b) then return false, path end
+        if type(a) ~= "table" then return a == b, path end
+        for k, v in pairs(a) do local ok, w = same(v, b[k], path .. "." .. tostring(k)) if not ok then return false, w end end
+        for k in pairs(b) do if a[k] == nil then return false, path .. "." .. tostring(k) end end
+        return true
+    end
+    local good, played = 0, 0
+    for seed = 1, 60 do
+        local g = O.new(seed * 977)
+        local k = 0
+        while g.state == "play" and k < seed % 45 do
+            k = k + 1
+            for lot = 1, O.LOTS do if g.lots[lot] == false then O.build(g, lot, O.ORDER[(seed + lot + k) % #O.ORDER + 1]) break end end
+            if k % 7 == 0 then O.toggle(g, 6) end
+            if k % 5 == 0 then for lot = 1, O.LOTS do O.repair(g, lot) end end
+            O.research(g, k % #O.TECH + 1)
+            O.nextSol(g)
+        end
+        if g.state == "play" then
+            played = played + 1
+            local r = O.restore(g)
+            local ok, where = same(g, r or {}, "s")
+            if ok then good = good + 1 else print("restore differs at " .. tostring(where) .. " (seed " .. seed .. ")") end
+            -- and it plays on the same way
+            if r then O.nextSol(g) O.nextSol(r) check(same(g, r, "s"), "a restored colony plays on like the original (seed " .. seed .. ")") end
+        end
+    end
+    check(played >= 30 and good == played, "good saves restore whole (" .. good .. " of " .. played .. ")")
+    local base = O.new(5)
+    O.build(base, 1, "mine")
+    base.lots[1].broken = true
+    base.techs.panels = true
+    local function damaged(fn) local t = O.restore(base) fn(t) return O.restore(t) end
+    check(O.restore(base) ~= nil, "a fresh colony restores")
+    check(O.restore(nil) == nil and O.restore(5) == nil and O.restore({}) == nil, "not a colony")
+    local bad = {
+        { "lots[2] a number", function(t) t.lots[2] = 3.5 end },
+        { "lots[3] true", function(t) t.lots[3] = true end },
+        { "a lot of an unknown kind", function(t) t.lots[6].kind = "x" end },
+        { "a lot with on = 0", function(t) t.lots[7].on = 0 end },
+        { "a lot with broken = 'x'", function(t) t.lots[1].broken = "x" end },
+        { "lots a string", function(t) t.lots = "x" end },
+        { "a lot missing", function(t) t.lots[16] = nil end },
+        { "a 17th lot", function(t) t.lots[17] = false end },
+        { "sol a string", function(t) t.sol = "x" end },
+        { "sol past the end", function(t) t.sol = O.SOLS + 1 end },
+        { "colonists 0", function(t) t.colonists = 0 end },
+        { "o2 negative", function(t) t.o2 = -1 end },
+        { "water over the cap", function(t) t.water = 99999 end },
+        { "food a table", function(t) t.food = {} end },
+        { "metal 3.5", function(t) t.metal = 3.5 end },
+        { "morale a boolean", function(t) t.morale = true end },
+        { "storm missing", function(t) t.storm = nil end },
+        { "seed NaN", function(t) t.seed = 0 / 0 end },
+        { "state lost", function(t) t.state = "lost" end },
+    }
+    for _, b in ipairs(bad) do check(damaged(b[2]) == nil, "refused: " .. b[1]) end
+    -- the extras keep their good entries
+    local r = damaged(function(t) t.techs = { panels = true, x = 1, smelter = "yes" }; t.log = { "a", 5, "b" }; t.hist = { 4, "x", -1, 5, 3.5 } end)
+    check(r and r.techs.panels == true and r.techs.smelter == nil and r.techs.x == nil, "research list: only real techs kept")
+    check(r and #r.log == 2 and r.log[2] == "b", "log: only lines kept")
+    check(r and #r.hist == 2 and r.hist[2] == 5, "history: only head counts kept")
+    r = damaged(function(t) t.techs = "x"; t.log = 0; t.hist = true end)
+    check(r and next(r.techs) == nil and #r.log == 0 and #r.hist == 0, "wrong-typed extras become empty")
+    check(r and r.lots[1].broken == true and r.lots[1].kind == "mine", "a broken building stays broken")
+end
+
 print(string.format("%d checks, %d failed", checks, fails))
 os.exit(fails == 0 and 0 or 1)

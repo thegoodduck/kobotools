@@ -1,6 +1,17 @@
 -- Job Hunt: Track job applications through stages — applied, interview, offer — on a colour pipeline
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     local st = K.settings("jobhunt")
     local apps = st:readSetting("apps") or {}
     local STAGES = { "Wishlist", "Applied", "Interview", "Offer", "Rejected" }
@@ -48,7 +59,8 @@ return function(on_close)
     G = K.game{ title = "Job Hunt", color = K.C.purple, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "＋ Job", callback = function() K.form("New job", { { "Company", "" }, { "Role", "" }, { "Stage (1 wishlist, 2 applied)", "2", num = true } }, function(v)
               if v[1] == "" then return end
-              apps[#apps + 1] = { company = v[1], role = v[2], stage = K.clamp(tonumber(v[3]) or 2, 1, 5), d = K.today() }; save(); G.redraw()
+              local stage, bad = typed(v[3], "Stage", true); if bad then return end
+              apps[#apps + 1] = { company = v[1], role = v[2], stage = K.clamp(stage or 2, 1, 5), d = K.today() }; save(); G.redraw()
           end) end },
           { text = "Stats", callback = function()
               local c = {}

@@ -1,6 +1,7 @@
 -- Xiangqi: Chinese chess with generals in palaces, cannons that jump to capture and a river. AI or 2 players
 return function(on_close)
     local K = require("ktkit")
+    -- ENGINE START
     local D = require("ktduel")
     local R, C = 10, 9
     -- pieces: side * 10 + kind. Side 1 = Red (bottom, moves first), 2 = Black (top).
@@ -171,6 +172,14 @@ return function(on_close)
         for c = 1, 9, 2 do b[4][c] = 27; b[7][c] = 17 end
         return b
     end
+    local function newState() return { b = setup(), turn = 1, ply = 0 } end
+    local function play(s, m)
+        local b = D.copy(s.b)
+        b[m[3]][m[4]] = b[m[1]][m[2]]; b[m[1]][m[2]] = nil
+        return { b = b, turn = 3 - s.turn, ply = s.ply + 1 }
+    end
+    local function over(s) if s.ply >= 300 then return 0 end end
+    -- ENGINE END
     local function geom(w, h)
         local cell = math.floor(math.min((w - 10) / C, (h - 10) / R))
         local ox, oy = math.floor((w - cell * C) / 2), math.floor((h - cell * R) / 2)
@@ -185,14 +194,10 @@ return function(on_close)
         options = { { key = "labels", label = "Pieces", choices = { "Chinese characters", "Letters (K A E H R C P)" }, values = { "zh", "en" }, default = 1 } },
         order = function(s, m) return m.cap or 0 end,
         rules = "Capture the enemy general: put it in check so it has no escape (checkmate). A player with no legal move loses too. Red moves first.\n\nPieces move along the lines, from point to point:\n• General 帥/將 (K): one step along a line, inside its palace (the square with the X).\n• Advisor 仕/士 (A): one step diagonally, inside the palace.\n• Elephant 相/象 (E): exactly two points diagonally; can't jump over a piece in between, and can't cross the river.\n• Horse 傌/馬 (H): one step straight, then one diagonally outwards — blocked if a piece stands next to it in that direction.\n• Chariot 俥/車 (R): any distance along a line, like a chess rook.\n• Cannon 炮/砲 (C): moves like the chariot, but captures by jumping over exactly one piece.\n• Soldier 兵/卒 (P): one step forward; after crossing the river also one step sideways. Never backwards.\n\nThe two generals may never face each other on the same line with nothing between them. You may not leave your own general in check.\n\nTap a piece, then tap where it goes. Setup… switches the pieces to letters.",
-        new = function() return { b = setup(), turn = 1, ply = 0 } end,
+        new = newState,
         moves = moves,
-        play = function(s, m)
-            local b = D.copy(s.b)
-            b[m[3]][m[4]] = b[m[1]][m[2]]; b[m[1]][m[2]] = nil
-            return { b = b, turn = 3 - s.turn, ply = s.ply + 1 }
-        end,
-        over = function(s) if s.ply >= 300 then return 0 end end,
+        play = play,
+        over = over,
         eval = eval,
         status = function(s) if inCheck(s.b, s.turn) then return "Check!" end end,
         paint = function(bb, x, y, w, h, s, ui, ctx)

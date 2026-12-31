@@ -2,6 +2,54 @@
 -- State (expenses, currency, custom categories) lives in KT.dataDir("expenses")/state.lua.
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local plugin_dir = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or "."
+-- first n bytes of s, never ending inside a UTF-8 character
+local function ucut(s, n)
+    if #s <= n then return s end
+    while n > 0 and (s:byte(n + 1) or 0) >= 0x80 and (s:byte(n + 1) or 0) < 0xC0 do n = n - 1 end
+    return s:sub(1, n)
+end
+
+-- ENGINE START
+local function trim(t) return ((t or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
+
+-- 1234567.5 -> "$1,234,567.50" (sign first, a space after a currency written in letters)
+local function moneyFmt(v, currency)
+    local int, frac = string.format("%.2f", math.abs(v)):match("^(%d+)%.(%d+)$")
+    local neg = v < 0 and (int ~= "0" or frac ~= "00")
+    int = (int:reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", ""))
+    local sep = currency:match("%a$") and " " or ""
+    return (neg and "-" or "") .. currency .. sep .. int .. "." .. frac
+end
+
+-- typed amount -> number rounded to cents, or nil; "12,50" works like "12.50"
+local function parseAmount(s)
+    s = trim(s):gsub(",", "."):gsub("%s", "")
+    local v = tonumber(s)
+    if not v or v <= 0 or v > 1e9 then return nil end
+    -- the tiny nudge rounds typed halves up (1.005 is stored as 1.00499999... in binary)
+    v = math.floor(v * 100 + 0.5 + 1e-7) / 100
+    if v <= 0 then return nil end
+    return v
+end
+
+-- "YYYY-MM-DD" naming a real day (Feb 29 only in leap years)
+local function validDate(s)
+    local y, m, d = (s or ""):match("^(%d%d%d%d)-(%d%d)-(%d%d)$")
+    if not y then return false end
+    y, m, d = tonumber(y), tonumber(m), tonumber(d)
+    if m < 1 or m > 12 or d < 1 then return false end
+    local dim = (m == 2) and ((y % 4 == 0 and (y % 100 ~= 0 or y % 400 == 0)) and 29 or 28)
+        or ((m == 4 or m == 6 or m == 9 or m == 11) and 30 or 31)
+    return d <= dim
+end
+
+-- sum of amounts, added in whole cents so many entries never drift
+local function sumCents(list, get)
+    local c = 0
+    for _, x in ipairs(list) do c = c + math.floor((get(x) or 0) * 100 + 0.5) end
+    return c / 100
+end
+-- ENGINE END
 
 return function(on_close)
     local KT = package.loaded["kt_common"]
@@ -39,44 +87,19 @@ return function(on_close)
     end
 
     ---------------------------------------------------------------- helpers
-    local function trim(t) return ((t or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
-
-    local function money(v)
-        local neg = v < 0
-        v = math.abs(v)
-        local int, frac = string.format("%.2f", v):match("^(%d+)%.(%d+)$")
-        int = (int:reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", ""))
-        local sep = currency:match("%a$") and " " or ""
-        return (neg and "-" or "") .. currency .. sep .. int .. "." .. frac
-    end
-
-    local function parseAmount(s)
-        s = trim(s):gsub(",", "."):gsub("%s", "")
-        local v = tonumber(s)
-        if not v or v <= 0 or v > 1e9 then return nil end
-        return math.floor(v * 100 + 0.5) / 100
-    end
-
-    local function validDate(s)
-        local y, m, d = (s or ""):match("^(%d%d%d%d)-(%d%d)-(%d%d)$")
-        if not y then return false end
-        y, m, d = tonumber(y), tonumber(m), tonumber(d)
-        if m < 1 or m > 12 or d < 1 then return false end
-        local t = os.time{ year = y, month = m, day = d, hour = 12 }
-        return os.date("%Y-%m-%d", t) == s
-    end
+    local function money(v) return moneyFmt(v, currency) end
 
     local function monthKey() return string.format("%04d-%02d", year, month) end
 
     -- entries of the shown month, newest first, plus total
     local function monthEntries()
-        local key, out, total = monthKey(), {}, 0
+        local key, out = monthKey(), {}
         for i, e in ipairs(expenses) do
             if e.date:sub(1, 7) == key then
                 out[#out + 1] = { e = e, i = i }
-                total = total + e.amount
             end
         end
+        local total = sumCents(out, function(x) return x.e.amount end)
         table.sort(out, function(a, b)
             if a.e.date ~= b.e.date then return a.e.date > b.e.date end
             return a.i > b.i
@@ -134,7 +157,7 @@ return function(on_close)
             UI.input{ title = "New category", hint = "Category name", ok = "Use", cb = function(t)
                 t = trim(t)
                 if t == "" then return end
-                if #t > 24 then t = t:sub(1, 24) end
+                if #t > 24 then t = ucut(t, 24) end
                 rememberCategory(t)
                 cb(t)
             end }
@@ -310,7 +333,7 @@ return function(on_close)
                 rows[#rows + 1] = UI.vcol({
                     UI.tappable(UI.hrow({ UI.fixed(mid, day_w + mid_w, 128), amount }, 0), inner, row_h - 6, function() entrySheet(e) end,
                         function() entrySheet(e) end),
-                    UI.hline(inner, Blitbuffer.COLOR_GRAY_C),
+                    UI.hline(inner, Blitbuffer.COLOR_LIGHT_GRAY),
                 }, 0)
             end
             if #entries == 0 then
@@ -322,10 +345,11 @@ return function(on_close)
             local sums, order = {}, {}
             for _, x in ipairs(entries) do
                 local c = x.e.cat
-                if not sums[c] then sums[c] = { n = 0, sum = 0 }; order[#order + 1] = c end
+                if not sums[c] then sums[c] = { n = 0, items = {} }; order[#order + 1] = c end
                 sums[c].n = sums[c].n + 1
-                sums[c].sum = sums[c].sum + x.e.amount
+                sums[c].items[#sums[c].items + 1] = x.e.amount
             end
+            for _, c in ipairs(order) do sums[c].sum = sumCents(sums[c].items, function(a) return a end) end
             table.sort(order, function(a, b)
                 if sums[a].sum ~= sums[b].sum then return sums[a].sum > sums[b].sum end
                 return a < b

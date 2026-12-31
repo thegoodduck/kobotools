@@ -17,16 +17,30 @@ local function xy(i) return (i - 1) % P.W + 1, math.floor((i - 1) / P.W) + 1 end
 P.idx, P.xy = idx, xy
 
 -- neighbour of cell i in direction d, or nil off the board
-function P.step(i, d)
+local function stepXY(i, d)
     local x, y = xy(i)
     x, y = x + P.DX[d], y + P.DY[d]
     if x < 1 or y < 1 or x > P.W or y > P.H then return nil end
     return idx(x, y)
 end
+-- (worked out once for every square, as the solver and the greedy thief ask a lot)
+local TNEW = (pcall(require, "table.new")) and require("table.new") or function() return {} end
+local STEP = {}
+for d = 0, 4 do STEP[d] = {} for i = 1, P.N do STEP[d][i] = stepXY(i, d) or false end end
+function P.step(i, d)
+    local t = STEP[d]
+    local b = t and t[i]
+    if b ~= nil then return b or nil end
+    return stepXY(i, d)
+end
 
 -- direction from cell a to an adjacent cell b (0 if the same, nil if not adjacent)
 function P.dirTo(a, b)
     if a == b then return 0 end
+    if STEP[1][a] ~= nil then
+        for d = 1, 4 do if STEP[d][a] == b then return d end end
+        return nil
+    end
     for d = 1, 4 do if P.step(a, d) == b then return d end end
     return nil
 end
@@ -45,7 +59,14 @@ local function lcm(a, b) return a / gcd(a, b) * b end
 -- cells is a string: '#' wall, '.' floor, 'h' hedge (walkable, hides you from lanterns), 'E' door
 function P.cell(lv, i) return lv.cells:sub(i, i) end
 function P.walkable(lv, i)
-    return type(i) == "number" and i >= 1 and i <= P.N and i == math.floor(i) and lv.cells:sub(i, i) ~= "#"
+    -- a table of open squares, made again whenever lv.cells is not the string it was made from
+    local wk = lv.wk
+    if not wk or lv.wkcells ~= lv.cells then
+        wk = {}
+        for k = 1, P.N do wk[k] = lv.cells:sub(k, k) ~= "#" end
+        lv.wk, lv.wkcells = wk, lv.cells
+    end
+    return wk[i] == true
 end
 
 -- ---------------------------------------------------------------- guards
@@ -87,7 +108,7 @@ function P.lit(lv, t)
         local c = p
         for _ = 1, lv.range do
             c = P.step(c, f)
-            if not P.walkable(lv, c) then break end
+            if not c or not P.walkable(lv, c) then break end
             lit[c] = lit[c] or n
         end
     end
@@ -113,11 +134,61 @@ function P.unsafe(lv, t)
     local k = t % lv.period
     local u = lv.unsafec[k]
     if not u then
+        -- the same test as P.danger, straight from the two light maps
         u = {}
-        for b = 1, P.N do if P.walkable(lv, b) and P.danger(lv, b, k) then u[b] = true end end
+        local now, nxt = P.lit(lv, k), P.lit(lv, k + 1)
+        local non, non2, nlit, nlit2 = now.on, nxt.on, now.lit, nxt.lit
+        local cells = lv.cells
+        for b = 1, P.N do
+            local ch = cells:byte(b)
+            if ch ~= 35 then -- '#'
+                if non[b] or non2[b] or (ch ~= 104 and (nlit[b] or nlit2[b])) then u[b] = true end -- 104 'h'
+            end
+        end
         lv.unsafec[k] = u
     end
     return u
+end
+
+-- The same unsafe squares for every point in the guards' cycle at once, in one flat table:
+-- U[k * 64 + b] is true when stepping onto b at time k gets you caught. Built straight from
+-- the guards' places and lanterns (what P.lit and P.danger use), for the solver and the greedy
+-- thief, which ask this thousands of times.
+function P.unsafeAll(lv)
+    if lv.uall and lv.uallcells == lv.cells then return lv.uall end
+    local per, range, cells = lv.period, lv.range, lv.cells
+    P.walkable(lv, 1) -- makes lv.wk
+    local wk = lv.wk
+    -- for each point k in the cycle: the squares guards stand on, and the squares they light
+    local ON, LIT = {}, {}
+    for k = 0, per - 1 do
+        local on, lit = {}, {}
+        for _, g in ipairs(lv.guards) do
+            local p, f = P.guardAt(g, k)
+            on[#on + 1] = p
+            lit[#lit + 1] = p
+            local st = STEP[f]
+            local c = p
+            for _ = 1, range do
+                c = st[c]
+                if not c or not wk[c] then break end
+                lit[#lit + 1] = c
+            end
+        end
+        ON[k], LIT[k] = on, lit
+    end
+    local U = TNEW(per * 64, 0)
+    for k = 0, per - 1 do
+        local k2 = (k + 1) % per
+        local base = k * 64
+        local on, on2, lit, lit2 = ON[k], ON[k2], LIT[k], LIT[k2]
+        for j = 1, #on do U[base + on[j]] = true end
+        for j = 1, #on2 do U[base + on2[j]] = true end
+        for j = 1, #lit do local c = lit[j]; if cells:byte(c) ~= 104 then U[base + c] = true end end -- 104 'h'
+        for j = 1, #lit2 do local c = lit2[j]; if cells:byte(c) ~= 104 then U[base + c] = true end end
+    end
+    lv.uall, lv.uallcells = U, cells
+    return U
 end
 
 -- ---------------------------------------------------------------- play
@@ -156,7 +227,10 @@ end
 -- ---------------------------------------------------------------- solver
 -- Breadth-first search over (square, gems held, time mod period). Returns the shortest list of
 -- moves to win from (pos, t, mask), or nil. With noguards, guards are ignored (for "detour").
-function P.solve(lv, pos, t, mask, noguards)
+-- maxlen (optional): give up (nil) when every way out is longer than that; a shorter answer is
+-- the same one the full search finds, since the search meets positions in the same order.
+local STAMP, VIS, PREV, PDIR, QC, QM, QK = 0, {}, {}, {}, {}, {}, {}
+function P.solve(lv, pos, t, mask, noguards, maxlen)
     pos, t, mask = pos or lv.start, t or 0, mask or 0
     local per = noguards and 1 or lv.period
     local NM = 2 ^ #lv.gems
@@ -165,10 +239,12 @@ function P.solve(lv, pos, t, mask, noguards)
     local nb = lv.nb
     if not nb then
         nb = {}
+        P.walkable(lv, 1) -- makes lv.wk
+        local wk = lv.wk
         for c = 1, P.N do
-            if P.walkable(lv, c) then
+            if wk[c] then
                 local t1 = { c }
-                for d = 1, 4 do local b = P.step(c, d); t1[d + 1] = P.walkable(lv, b) and b or false end
+                for d = 1, 4 do local b = STEP[d][c]; t1[d + 1] = b and wk[b] and b or false end
                 nb[c] = t1
             end
         end
@@ -176,37 +252,82 @@ function P.solve(lv, pos, t, mask, noguards)
     end
     local gemOf = {}
     for k, gi in ipairs(lv.gems) do gemOf[gi] = 2 ^ (k - 1) end
-    local function addGem(m, c)
-        local g = gemOf[c]
-        if g and math.floor(m / g) % 2 == 0 then return m + g end
-        return m
-    end
+    local band = bit.band
     local exit = lv.exit
-    mask = addGem(mask, pos)
+    do local g = gemOf[pos]; if g and band(mask, g) == 0 then mask = mask + g end end
     if pos == exit and mask == full then return {} end
-    local uns = {}
-    for k = 0, per - 1 do uns[k] = not noguards and P.unsafe(lv, k) or {} end
+    local U = noguards and {} or P.unsafeAll(lv)
+    local vis, qc, qm, qk = VIS, QC, QM, QK
+    -- First a cheap look that ignores which gems you hold: the squares you can ever reach
+    -- safely, over (square, time). If a gem you still need or the door is not among them there
+    -- is no answer (the full search would come to the same nil). Most generated layouts that
+    -- fail, fail here.
+    do
+        local need, left = {}, 0
+        for k, gi in ipairs(lv.gems) do
+            if band(mask, 2 ^ (k - 1)) == 0 and not need[gi] then need[gi] = true; left = left + 1 end
+        end
+        if not need[exit] then need[exit] = true; left = left + 1 end
+        STAMP = STAMP + 1
+        local st0 = STAMP
+        local k0 = t % per
+        vis[(pos - 1) * per + k0] = st0
+        if need[pos] then need[pos] = nil; left = left - 1 end
+        qc[1], qk[1] = pos, k0
+        local head, tail = 1, 1
+        while head <= tail and left > 0 do
+            local c, k = qc[head], qk[head]
+            head = head + 1
+            local ub = k * 64
+            local nk = k + 1
+            if nk == per then nk = 0 end
+            local nbc = nb[c]
+            for d = 1, 5 do
+                local b = nbc[d]
+                if b and not U[ub + b] then
+                    local id = (b - 1) * per + nk
+                    if vis[id] ~= st0 then
+                        vis[id] = st0
+                        if need[b] then need[b] = nil; left = left - 1 end
+                        tail = tail + 1
+                        qc[tail], qk[tail] = b, nk
+                    end
+                end
+            end
+        end
+        if left > 0 then return nil end
+    end
     local start = ((pos - 1) * NM + mask) * per + t % per
-    local prev, pdir = { [start] = false }, {}
-    local qc, qm, qk = { pos }, { mask }, { t % per }
+    -- visited marks, links back and queues are kept between searches; a fresh stamp per search
+    STAMP = STAMP + 1
+    local st, prev, pdir = STAMP, PREV, PDIR
+    vis[start] = st
+    qc[1], qm[1], qk[1] = pos, mask, t % per
     local head, tail = 1, 1
+    -- breadth-first, so depth only grows: the positions at depth L end at index layerEnd
+    local depth, layerEnd = 0, 1
     while head <= tail do
+        if head > layerEnd then depth, layerEnd = depth + 1, tail end
+        if maxlen and depth >= maxlen then return nil end
         local c, m, k = qc[head], qm[head], qk[head]
         head = head + 1
         local cur = ((c - 1) * NM + m) * per + k
-        local un = uns[k]
-        local nk = (k + 1) % per
+        local ub = k * 64
+        local nk = k + 1
+        if nk == per then nk = 0 end
         local nbc = nb[c]
         for d = 0, 4 do
             local b = nbc[d + 1]
-            if b and not un[b] then
-                local nm = gemOf[b] and addGem(m, b) or m
+            if b and not U[ub + b] then
+                local nm = m
+                local g = gemOf[b]
+                if g and band(m, g) == 0 then nm = m + g end
                 local nid = ((b - 1) * NM + nm) * per + nk
-                if prev[nid] == nil then
-                    prev[nid], pdir[nid] = cur, d
+                if vis[nid] ~= st then
+                    vis[nid], prev[nid], pdir[nid] = st, cur, d
                     if b == exit and nm == full then
                         local out, x = {}, nid
-                        while prev[x] do table.insert(out, 1, pdir[x]); x = prev[x] end
+                        while x ~= start do table.insert(out, 1, pdir[x]); x = prev[x] end
                         return out
                     end
                     tail = tail + 1
@@ -220,7 +341,10 @@ end
 
 -- steps from every square to square `to`, walls in the way, guards ignored
 function P.distances(lv, to)
+    lv.distc = lv.distc or {}
+    if lv.distc[to] then return lv.distc[to] end
     local dd, q, head = { [to] = 0 }, { to }, 1
+    lv.distc[to] = dd
     while head <= #q do
         local c = q[head]; head = head + 1
         for d = 1, 4 do
@@ -237,8 +361,25 @@ end
 function P.greedy(lv, limit, pick)
     local s = P.newGame(lv)
     local target, field
-    for _ = 1, limit or 120 do
+    limit = limit or 120
+    -- Without pick it is deterministic: once it is back where it was (square, gems, target,
+    -- point in the guards' cycle) it goes round the same loop until the limit, so jump to the end.
+    local seenAt, trail = (not pick) and {} or nil, {}
+    for turn = 1, limit do
         if s.state ~= "play" then break end
+        if seenAt then
+            local key = ((s.pos * 64 + s.mask) * 64 + (target or 0)) * lv.period + s.t % lv.period
+            local was = seenAt[key]
+            if was then
+                local left = limit - turn + 1
+                local L = turn - was
+                s.pos = trail[was + left % L]
+                s.t, s.moves = s.t + left, s.moves + left
+                break
+            end
+            seenAt[key] = turn
+            trail[turn] = s.pos
+        end
         if not target or target == s.pos or (P.cell(lv, target) == "E" and P.gemsLeft(lv, s) > 0) then
             target = nil
             local best
@@ -252,18 +393,26 @@ function P.greedy(lv, limit, pick)
         end
         local here = field[s.pos] or 99
         local opts = {}
+        local U, ub = P.unsafeAll(lv), (s.t % lv.period) * 64
+        local bestv, bestd
         for d = 0, 4 do
             local b = d == 0 and s.pos or P.step(s.pos, d)
-            if P.walkable(lv, b) and not P.danger(lv, b, s.t) then opts[#opts + 1] = { d = d, v = (field[b] or 99) - here } end
+            if P.walkable(lv, b) and not U[ub + b] then
+                local v = (field[b] or 99) - here
+                opts[#opts + 1] = { d = d, v = v }
+                if not bestv or v < bestv then bestv, bestd = v, d end -- d rises, so ties keep the first
+            end
         end
         local choice
         if #opts == 0 then
             for d = 1, 4 do local b = P.step(s.pos, d); if P.walkable(lv, b) and (field[b] or 99) < here then choice = d end end
             choice = choice or 0
         else
-            table.sort(opts, function(a, b) if a.v ~= b.v then return a.v < b.v end return a.d < b.d end)
-            choice = opts[1].d
-            if pick and opts[1].v >= 0 then choice = opts[pick(#opts)].d end
+            choice = bestd
+            if pick and bestv >= 0 then
+                table.sort(opts, function(a, b) if a.v ~= b.v then return a.v < b.v end return a.d < b.d end)
+                choice = opts[pick(#opts)].d
+            end
         end
         P.move(lv, s, choice)
     end
@@ -420,8 +569,9 @@ local function attempt(r, dif)
     -- the start must be dark and unwatched before your first move
     local l0 = P.lit(lv, 0)
     if l0.lit[start] then return nil end
-    if dif.greedy == "fail" and P.greedy(lv).state == "won" then return nil end -- cheap, so first
-    local sol = P.solve(lv)
+    -- (the greedy thief is checked last: it costs about as much as the solver, and the solver turns
+    -- most layouts down first; the checks don't change anything, so their order doesn't matter)
+    local sol = P.solve(lv, nil, nil, nil, nil, dif.maxpar)
     if not sol or #sol > dif.maxpar then return nil end
     local free = P.solve(lv, nil, nil, nil, true)
     lv.par, lv.solution, lv.detour = #sol, sol, #sol - #free

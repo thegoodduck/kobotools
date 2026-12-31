@@ -6,10 +6,19 @@ return function(on_close)
     local STYLES = { "Swiss modern", "Sunburst", "Waves", "Mid-century", "Minimal" }
     local SCH = { { K.C.navy, K.C.orange, K.rgb(0xF4, 0xEC, 0xD8) }, { K.C.red, K.C.yellow, K.BLACK }, { K.C.teal, K.C.lyellow, K.C.navy }, { K.C.purple, K.C.pink, K.WHITE }, { K.C.green, K.C.lbrown, K.C.brown } }
     local G
+    -- start state from the seed: an exact LCG step (1103515245 split in 16-bit halves), then low half x high
+    -- half, so seeds next to each other (Next, months) do not give pictures that step through the same pattern
+    local function mixSeed(x)
+        local function lcg(v) return ((v * 16838 % 32768) * 65536 + v * 20077 + 12345) % 2147483648 end
+        x = lcg(math.floor(x) % 2147483648)
+        x = (x + (x % 65536) * math.floor(x / 65536) + 1) % 2147483648
+        return lcg(lcg(x))
+    end
     local function save() st:saveSetting("s", s); st:flush() end
     local function paint(bb, x, y, w, h)
-        local state = s.seed
-        local function rnd() state = (state * 1103515245 + 12345) % 2147483648; return state / 2147483648 end
+        local state = mixSeed(s.seed)
+        -- exact LCG: 1103515245 split in 16-bit halves (a plain multiply passes 2^53 and loses bits)
+        local function rnd() state = ((state * 16838 % 32768) * 65536 + state * 20077 + 12345) % 2147483648; return state / 2147483648 end
         local C = SCH[math.floor(rnd() * #SCH) + 1]
         local bw = math.floor(math.min(w - 80, (h - 40) * 0.66))
         local bh = math.floor(bw * 1.5)
@@ -17,6 +26,22 @@ return function(on_close)
         K.fill(bb, x, y, w, h, K.rgb(0xD8, 0xD8, 0xDE))
         K.fill(bb, bx + 14, by + 14, bw, bh, K.rgb(0x90, 0x90, 0x98))
         K.fill(bb, bx, by, bw, bh, C[1])
+        -- the style's shapes are drawn through a stand-in for bb that cuts every rectangle (the kit's circles
+        -- and polygons are rows of rectangles) to the cover, so nothing spills onto the page or the buttons
+        local real = bb
+        local function cut(px, py, pw, ph)
+            local x0, y0 = math.max(math.floor(px), bx), math.max(math.floor(py), by)
+            local x1, y1 = math.min(math.floor(px + pw), bx + bw), math.min(math.floor(py + ph), by + bh)
+            if x1 > x0 and y1 > y0 then return x0, y0, x1 - x0, y1 - y0 end
+        end
+        bb = {
+            paintRect = function(_, px, py, pw, ph, c)
+                local a, b2, cw, ch = cut(px, py, pw, ph) if a then real:paintRect(a, b2, cw, ch, c) end
+            end,
+            paintRectRGB32 = function(_, px, py, pw, ph, c)
+                local a, b2, cw, ch = cut(px, py, pw, ph) if a then real:paintRectRGB32(a, b2, cw, ch, c) end
+            end,
+        }
         local st2 = s.style
         if st2 == 1 then
             for _ = 1, 6 do
@@ -42,11 +67,7 @@ return function(on_close)
         else
             K.fill(bb, bx + bw * 0.1, by + bh * 0.5, bw * 0.8, 6, C[2])
         end
-        -- trim anything that spilled off the cover, then the shadow
-        local bgc = K.rgb(0xD8, 0xD8, 0xDE)
-        K.fill(bb, x, y, bx - x, h, bgc); K.fill(bb, bx + bw, y, x + w - bx - bw, h, bgc)
-        K.fill(bb, bx, y, bw, by - y, bgc); K.fill(bb, bx, by + bh, bw, y + h - by - bh, bgc)
-        K.fill(bb, bx + bw, by + 14, 14, bh, K.rgb(0x90, 0x90, 0x98)); K.fill(bb, bx + 14, by + bh, bw, 14, K.rgb(0x90, 0x90, 0x98))
+        bb = real
         -- title block
         local tb = by + bh * 0.66
         K.fill(bb, bx, tb, bw, bh * 0.26, C[3])

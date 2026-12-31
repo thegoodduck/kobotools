@@ -20,7 +20,7 @@ return function(on_close)
         local done = 0
         for i = 1, #TASKS do if s.done[i] then done = done + 1 end end
         K.drawText(bb, left > 0 and (left .. " days to moving day") or (left == 0 and "Moving day is today!" or "Moved " .. (-left) .. " days ago"), 34, x, y + 4, w, 46, K.C.orange, true)
-        K.drawText(bb, os.date("%A %d %B %Y", K.dayNum(s.day) * 86400 + 43200) .. " · " .. done .. "/" .. #TASKS .. " done", 24, x, y + 50, w, 32, K.DARK)
+        K.drawText(bb, K.dayDate("%A %d %B %Y", K.dayNum(s.day)) .. " · " .. done .. "/" .. #TASKS .. " done", 24, x, y + 50, w, 32, K.DARK)
         K.rrect(bb, x + 30, y + 88, w - 60, 20, K.LIGHT, 10)
         K.rrect(bb, x + 30, y + 88, math.max(20, math.floor((w - 60) * done / #TASKS)), 20, K.C.green, 10)
         local rh = math.floor((h - 170) / PER)
@@ -38,7 +38,7 @@ return function(on_close)
             if s.done[i] then K.drawText(bb, "✓", 28, x + 28, ry + rh / 2 - 18, 36, 36, K.WHITE, true) end
             K.drawTextL(bb, t[2], 24, x + 80, ry + 12, K.BLACK, not s.done[i])
             local when = t[1] > 0 and (t[1] .. " week" .. (t[1] > 1 and "s" or "") .. " before") or (t[1] == 0 and "moving day" or ((-t[1]) .. " week" .. (t[1] < -1 and "s" or "") .. " after"))
-            K.drawTextL(bb, when .. " · " .. os.date("%d %b", due * 86400 + 43200), 18, x + 80, ry + rh - 34, c)
+            K.drawTextL(bb, when .. " · " .. K.dayDate("%d %b", due), 18, x + 80, ry + rh - 34, c)
         end
     end
     local function tap(tx, ty)

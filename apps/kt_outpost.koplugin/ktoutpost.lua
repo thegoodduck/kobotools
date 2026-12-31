@@ -33,14 +33,27 @@ O.TECH = {
     { id = "smelter", name = "Smelter", cost = 10, text = "Mines make 5 metal." },
 }
 
+-- exact LCG: seed * 1103515245 can pass 2^53, where doubles drop low bits (the old one-line version
+-- fell into a shared 10466-step cycle), so the multiplier is split: 1103515245 = 16838 * 65536 + 20077
+local function lcg(x)
+    return ((x * 16838 % 32768) * 65536 + x * 20077 + 12345) % 2147483648
+end
+-- a new game's seed: nearby seeds (dates, clock times) would otherwise give games that differ by a
+-- fixed step in every draw (e.g. the first draw cycling over consecutive days); low half x high half breaks that
+local function mixSeed(x)
+    x = lcg(math.floor(x) % 2147483648)
+    x = (x + (x % 65536) * math.floor(x / 65536) + 1) % 2147483648
+    return lcg(lcg(x))
+end
 local function rnd(s, n) -- deterministic: the seed is in the state, so a saved game goes on the same way
-    s.seed = (s.seed * 1103515245 + 12345) % 2147483648
+    s.seed = lcg(s.seed % 2147483648)
     return math.floor(s.seed / 65536) % n + 1 -- high bits: the low bits of this generator repeat quickly
 end
 O.rnd = rnd
+O.mixSeed = mixSeed
 
 function O.new(seed)
-    local s = { seed = (seed or 1) % 2147483648, sol = 1, lots = {}, log = {}, techs = {}, storm = 0, state = "play",
+    local s = { seed = mixSeed(seed or 1), sol = 1, lots = {}, log = {}, techs = {}, storm = 0, state = "play",
                 hist = {}, lost = 0, arrived = 0 }
     for k, v in pairs(O.START) do s[k] = v end
     for i = 1, O.LOTS do s.lots[i] = false end
@@ -249,6 +262,49 @@ function O.nextSol(s)
     local happened = events
     events = nil
     return happened
+end
+
+-- A saved colony, checked (the file may be damaged or from another version): a copy with only what the
+-- rules can use, or nil when anything the colony runs on is missing or of the wrong kind (the app then
+-- lands a fresh colony). The log, the head-count history and the research list keep their good entries.
+function O.restore(t)
+    if type(t) ~= "table" or t.state ~= "play" then return nil end
+    local function int(v, lo, hi)
+        return type(v) == "number" and v == v and v >= lo and v <= hi and v == math.floor(v)
+    end
+    if not (int(t.sol, 1, O.SOLS) and int(t.colonists, 1, 9999) and int(t.storm, 0, 99)
+        and int(t.lost, 0, 9999) and int(t.arrived, 0, 9999) and int(t.science, 0, 1e6)
+        and int(t.morale, 0, 100) and type(t.seed) == "number" and t.seed == t.seed and t.seed >= 0 and t.seed < 2 ^ 53) then return nil end
+    local s = { seed = t.seed, sol = t.sol, state = "play", colonists = t.colonists, storm = t.storm, lost = t.lost,
+                arrived = t.arrived, science = t.science, morale = t.morale, counted = t.counted == true or nil }
+    for _, r in ipairs({ "o2", "water", "food", "metal" }) do
+        if not int(t[r], 0, O.CAP) then return nil end
+        s[r] = t[r]
+    end
+    if type(t.lots) ~= "table" then return nil end
+    s.lots = {}
+    for i = 1, O.LOTS do
+        local b = t.lots[i]
+        if b == false then s.lots[i] = false
+        elseif type(b) == "table" and type(b.kind) == "string" and O.B[b.kind] and type(b.on) == "boolean"
+            and (b.broken == nil or b.broken == true) then
+            s.lots[i] = { kind = b.kind, on = b.on, broken = b.broken }
+        else return nil end
+    end
+    for k in pairs(t.lots) do if not (type(k) == "number" and k >= 1 and k <= O.LOTS and k == math.floor(k)) then return nil end end
+    s.techs = {}
+    if type(t.techs) == "table" then
+        for _, tech in ipairs(O.TECH) do if t.techs[tech.id] == true then s.techs[tech.id] = true end end
+    end
+    s.log = {}
+    if type(t.log) == "table" then
+        for _, l in ipairs(t.log) do if type(l) == "string" and #s.log < 30 then s.log[#s.log + 1] = l end end
+    end
+    s.hist = {}
+    if type(t.hist) == "table" then
+        for _, v in ipairs(t.hist) do if int(v, 0, 9999) then s.hist[#s.hist + 1] = v end end
+    end
+    return s
 end
 
 function O.score(s)

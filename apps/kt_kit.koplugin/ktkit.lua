@@ -524,9 +524,33 @@ function K.game(o)
         end
         local saved = kst:readSetting("game")
         if type(saved) == "table" then
-            local ok, good = pcall(o.keep.set, saved)
+            -- a restore that fails partway (a damaged save) must not leave half of it in the game. Note the
+            -- game's state as set() can reach it (its upvalues, and those of the functions it calls, i.e. the
+            -- app's locals) and the fresh game it holds now; on failure put both back.
+            local set = o.keep.set
+            local ups, seen = {}, {}
+            local function collect(f, depth)
+                if seen[f] or depth > 4 then return end
+                seen[f] = true
+                for i = 1, 255 do
+                    local name, v = debug.getupvalue(f, i)
+                    if not name then break end
+                    ups[#ups + 1] = { f, i, v }
+                    if type(v) == "function" then collect(v, depth + 1) end
+                end
+            end
+            local okf, fresh = pcall(o.keep.get)
+            fresh = okf and type(fresh) == "table" and K.plain(fresh) or nil
+            pcall(collect, set, 1)
+            local ok, good = pcall(set, saved)
             if not ok then logger.warn("ktkit keep restore:", good) end
-            if not ok or good == false then kst:delSetting("game"); pcall(kst.flush, kst) else G.resumed = true end
+            if not ok or good == false then
+                -- tables the failed restore changed in place: write the fresh game back through set() ...
+                if fresh then pcall(set, fresh) end
+                -- ... then every local back to what it held (messages and counters too)
+                for _, u in ipairs(ups) do pcall(debug.setupvalue, u[1], u[2], u[3]) end
+                kst:delSetting("game"); pcall(kst.flush, kst)
+            else G.resumed = true end
         end
         G.persist = persist
     end
@@ -782,8 +806,11 @@ function K.getJSON(url, headers)
     clean(data, 0)
     return data
 end
--- Run fn() when online, with a busy message; done(a, b) gets fn's results. Errors -> InfoMessage.
-function K.work(text, fn, done)
+-- K.work(text, fn, done): run fn() when online (KOReader may ask to turn Wi-Fi on first), with a busy
+-- message; done(a, b, ...) gets fn's results. Errors -> InfoMessage, never a crash.
+-- K.busy(text, fn, done) (= K.work(text, fn, done, { offline = true })): the same busy message and error
+-- handling for slow work that needs no network (making a puzzle, a big search); it never touches Wi-Fi.
+function K.work(text, fn, done, opts)
     local function go()
         local msg = InfoMessage:new{ text = text or "Loading…" }
         UIManager:show(msg)
@@ -803,9 +830,11 @@ function K.work(text, fn, done)
             if not ok2 then logger.err("ktkit done:", err); K.info("Error: " .. (tostring(err):gsub("^[^\n]-%.lua:%d+: ", "")), 5) end
         end
     end
+    if type(opts) == "table" and opts.offline then return go() end
     local ok, NetworkMgr = pcall(require, "ui/network/manager")
     if ok and NetworkMgr and NetworkMgr.runWhenOnline then NetworkMgr:runWhenOnline(go) else go() end
 end
+function K.busy(text, fn, done) return K.work(text, fn, done, { offline = true }) end
 -- html entities / tags -> plain text
 function K.unescape(s)
     if not s then return "" end
@@ -993,13 +1022,99 @@ function K.every(secs, fn, alive)
 end
 
 -- ---------------------------------------------------------------- dates
+-- Day numbers count calendar days (1970-01-01 = 0) by plain arithmetic on the date, so they are the
+-- same in every time zone and across daylight-saving changes; K.today() is the local date.
+--   K.dayNum("2026-03-01") -> 20513 (nil if not a date; "2026-02-30" counts on to 2026-03-02)
+--   K.ymd(20513) -> "2026-03-01";  K.dayNum(K.today()) is today's number; n + 1 is the next day.
+--   K.dayDate("%a %d %b", n) -> "Sun 01 Mar": an os.date format for day n, right in every time zone.
+--   K.dayTime(n) -> os.time() of local noon on day n (for code that needs a timestamp).
+-- Draw a day with K.dayDate, not os.date(fmt, n * 86400 + 43200), which shows the next day at UTC+12 and east.
 function K.today() return os.date("%Y-%m-%d") end
-function K.dayNum(ymd) -- days since epoch for "YYYY-MM-DD"
+local function daysFromCivil(y, m, d) -- proleptic Gregorian; month and day may run over (13, 0, 31 Feb...)
+    y = y + math.floor((m - 1) / 12); m = (m - 1) % 12 + 1
+    if m <= 2 then y = y - 1 end
+    local era = math.floor(y / 400)
+    local yoe = y - era * 400
+    local doy = math.floor((153 * ((m + 9) % 12) + 2) / 5) + d - 1
+    return era * 146097 + yoe * 365 + math.floor(yoe / 4) - math.floor(yoe / 100) + doy - 719468
+end
+local function civilFromDays(z)
+    z = z + 719468
+    local era = math.floor(z / 146097)
+    local doe = z - era * 146097
+    local yoe = math.floor((doe - math.floor(doe / 1460) + math.floor(doe / 36524) - math.floor(doe / 146096)) / 365)
+    local doy = doe - (365 * yoe + math.floor(yoe / 4) - math.floor(yoe / 100))
+    local mp = math.floor((5 * doy + 2) / 153)
+    local d = doy - math.floor((153 * mp + 2) / 5) + 1
+    local m = mp < 10 and mp + 3 or mp - 9
+    return yoe + era * 400 + (m <= 2 and 1 or 0), m, d
+end
+function K.dayNum(ymd)
     local y, m, d = tostring(ymd):match("^(%d+)-(%d+)-(%d+)")
     if not y then return nil end
-    return math.floor(os.time{ year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = 12 } / 86400)
+    return daysFromCivil(tonumber(y), tonumber(m), tonumber(d))
 end
-function K.ymd(daynum) return os.date("%Y-%m-%d", daynum * 86400 + 43200) end
+function K.ymd(daynum)
+    local y, m, d = civilFromDays(math.floor(daynum))
+    return string.format("%04d-%02d-%02d", y, m, d)
+end
+function K.dayDate(fmt, daynum) return os.date("!" .. (fmt or "%Y-%m-%d"), math.floor(daynum) * 86400 + 43200) end
+function K.dayTime(daynum)
+    local y, m, d = civilFromDays(math.floor(daynum))
+    return os.time{ year = y, month = m, day = d, hour = 12 }
+end
+
+-- Read a number a person typed. Takes a decimal point or a decimal comma ("12.50", "12,50"), digit
+-- groups of three split by spaces, apostrophes or the other mark ("1 234,50", "1,234.50", "1.234,50",
+-- "1,234,567"), a sign (also "−"), an exponent ("1e3") and a currency sign at either end ("$12", "12,50 $").
+-- One comma or one point alone is the decimal mark ("1,234" -> 1.234). Returns nil for "", text that isn't
+-- a number ("abc", "1,2,3", "12.5.6", "0x10") and infinities; a number passed in comes back as it is.
+local CURRENCY = { "$", "€", "£", "¥", "¢", "₹", "CHF", "CAD", "USD", "EUR" }
+local function trim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
+local function groups(int, seps) -- "1 234" / "1,234,567" -> digits, or nil when the groups aren't 1-3 then 3s
+    local g = int:gsub("[" .. seps .. "]", "_")
+    if not g:find("_", 1, true) then return g:match("^%d*$") end
+    local first, rest = g:match("^(%d%d?%d?)(_.*)$")
+    if not first or rest:gsub("_%d%d%d", "") ~= "" then return nil end
+    return (g:gsub("_", ""))
+end
+function K.num(s)
+    if type(s) == "number" then
+        if s ~= s or s == math.huge or s == -math.huge then return nil end
+        return s
+    end
+    if type(s) ~= "string" then return nil end
+    s = s:gsub("\194\160", " "):gsub("\226\128\175", " "):gsub("\226\128\137", " ") -- no-break and thin spaces
+    s = trim(s:gsub("\226\136\146", "-"):gsub("\226\128\153", "'")) -- minus sign, ’
+    local neg = false
+    local function sign() local c = s:sub(1, 1) if c == "-" or c == "+" then neg = neg or c == "-"; s = trim(s:sub(2)) return true end end
+    sign()
+    for _, cur in ipairs(CURRENCY) do
+        if s:sub(1, #cur) == cur then s = trim(s:sub(#cur + 1)) end
+        if #s > #cur and s:sub(-#cur) == cur then s = trim(s:sub(1, -#cur - 1)) end
+    end
+    if not neg then sign() end
+    local mant, exp = s:match("^([%d%.,' ]+)([eE][+-]?%d+)$")
+    if not mant then mant, exp = s:match("^([%d%.,' ]+)$"), "" end
+    if not mant or not mant:find("%d") or mant:find("^[ ']") or mant:find("[ ']$") then return nil end
+    local _, nd = mant:gsub("%.", "")
+    local _, nc = mant:gsub(",", "")
+    local dec -- the decimal mark, if any: the later of "." and ",", or the one that appears once
+    if nd > 0 and nc > 0 then dec = (mant:find("%.[^%.]*$") > mant:find(",[^,]*$")) and "." or ","
+    elseif nd == 1 then dec = "."
+    elseif nc == 1 then dec = "," end
+    local int, frac = mant, ""
+    if dec then
+        local at = mant:find(dec == "." and "%.[^%.]*$" or ",[^,]*$")
+        int, frac = mant:sub(1, at - 1), mant:sub(at + 1)
+        if not frac:find("^%d*$") then return nil end
+    end
+    int = groups(int, " '" .. (dec == "." and "," or dec == "," and "%." or ",%."))
+    if not int or (int == "" and frac == "") then return nil end
+    local n = tonumber((int == "" and "0" or int) .. (frac ~= "" and ("." .. frac) or "") .. exp)
+    if not n or n ~= n or n == math.huge or n == -math.huge then return nil end
+    return neg and -n or n
+end
 
 -- multi-field form. fields = { {label, value, num=bool, hint=}, ... } -> cb({values}); ok_text = button (default "Save")
 function K.form(title, fields, cb, ok_text)
@@ -1028,26 +1143,115 @@ end
 -- Generic record list app.
 -- o = { app, title, fields = { {key=, label=, num=bool, default=function()|value, hint=} },
 --       text(rec) -> string, mandatory(rec) -> string|nil, sort(a,b), summary(recs) -> string|nil,
---       actions = { {text=, fn=function(rec, recs, save)} }, on_close, key = "records", per_page }
+--       actions = { {text=, fn=function(rec, recs, save)} }, on_close, key = "records", per_page,
+--       valid(rec) -> bool (optional: is a saved entry usable?) }
+-- A damaged file never stops the list opening: entries that aren't records are dropped, a value of the
+-- wrong type in a number field is read as a number (else 0), and an entry the app can't show
+-- (text/mandatory fail, o.valid(rec) -> false, or o.sort can't compare it) gets its missing fields'
+-- defaults, or is dropped when a field with no default is missing. A summary that fails is left out.
+local function list1(t) local c = {} for i = 1, #t do c[i] = t[i] end return c end
+local function cleanRecords(o, list)
+    if type(list) ~= "table" then return {}, list ~= nil end
+    local keys, out, changed = {}, {}, false
+    for k, v in pairs(list) do
+        if type(k) == "number" and type(v) == "table" then keys[#keys + 1] = k else changed = true end
+    end
+    table.sort(keys)
+    local function default(fd)
+        local okd, v = pcall(function() if type(fd.default) == "function" then return fd.default() end return fd.default end)
+        if not okd then v = nil end
+        if fd.num then return K.num(v) or 0 end
+        if v == nil then return "" end
+        return v
+    end
+    local function shows(r)
+        return pcall(function()
+            local t = o.text(r)
+            if type(t) ~= "string" and type(t) ~= "number" then error("no text") end
+            if o.mandatory then o.mandatory(r) end
+            if o.valid and not o.valid(r) then error("rejected") end
+        end)
+    end
+    for _, k in ipairs(keys) do
+        local r = list[k]
+        for _, fd in ipairs(o.fields or {}) do
+            local v = r[fd.key]
+            if v ~= nil and fd.num and type(v) ~= "number" then r[fd.key] = K.num(v) or 0; changed = true
+            elseif v ~= nil and not fd.num and type(v) ~= "string" then
+                r[fd.key] = type(v) == "number" and tostring(v) or default(fd); changed = true
+            end
+        end
+        if r.created ~= nil and type(r.created) ~= "number" then r.created = tonumber(r.created); changed = true end
+        local ok = shows(r)
+        if not ok then
+            -- fill in missing fields that have a default; one with none (e.g. a name) can't be guessed
+            changed = true
+            local has, guess = false, true
+            for _, fd in ipairs(o.fields or {}) do
+                if r[fd.key] ~= nil then has = true elseif fd.default == nil then guess = false end
+            end
+            if has and guess then
+                for _, fd in ipairs(o.fields or {}) do if r[fd.key] == nil then r[fd.key] = default(fd) end end
+                ok = shows(r)
+            end
+        end
+        if ok then out[#out + 1] = r end
+    end
+    if o.sort and #out > 1 and not pcall(table.sort, list1(out), o.sort) then
+        -- entries the order can't compare: drop the worst one until the rest sort
+        changed = true
+        repeat
+            local worst, wn = nil, 0
+            for i, r in ipairs(out) do
+                local n = 0
+                for j, x in ipairs(out) do
+                    if i ~= j and not (pcall(o.sort, r, x) and pcall(o.sort, x, r)) then n = n + 1 end
+                end
+                if n > wn then worst, wn = i, n end
+            end
+            if not worst then break end
+            table.remove(out, worst)
+        until pcall(table.sort, list1(out), o.sort)
+    end
+    return out, changed
+end
+K._cleanRecords = cleanRecords -- for tests
+
 function K.records(o)
     local st = K.settings(o.app)
     local key = o.key or "records"
-    local recs = st:readSetting(key) or {}
+    local recs, fixed = cleanRecords(o, st:readSetting(key))
+    if fixed then logger.warn("ktkit records: repaired a damaged " .. key .. " list") end
     local m
     local function save() st:saveSetting(key, recs); st:flush() end
     local build
-    local function edit(rec)
+    local function edit(rec, typed)
         local fields = {}
         for i, fd in ipairs(o.fields) do
             local v = rec and rec[fd.key]
             if v == nil then v = type(fd.default) == "function" and fd.default() or fd.default end
+            if typed then v = typed[i] end
             fields[i] = { fd.label, v, num = fd.num, hint = fd.hint }
         end
         K.form(rec and "Edit" or ("New " .. (o.noun or "entry")), fields, function(vals)
+            -- number fields: a blank one is 0; one that can't be read as a number is refused (the form
+            -- comes back with what was typed) rather than saved as 0
+            local nums = {}
+            for i, fd in ipairs(o.fields) do
+                if fd.num then
+                    local t = vals[i] == nil and "" or trim(tostring(vals[i]))
+                    nums[i] = t == "" and 0 or K.num(t)
+                    if nums[i] == nil then
+                        edit(rec, vals)
+                        K.info("“" .. tostring(fd.label) .. "” must be a number, like 12.50 or 12,50 (not “" .. t .. "”).", 6)
+                        return
+                    end
+                end
+            end
             local r = rec or {}
             for i, fd in ipairs(o.fields) do
                 local v = vals[i]
-                if fd.num then v = tonumber(v) or 0 end
+                if fd.num then v = nums[i] end
                 r[fd.key] = v
             end
             if not rec then r.created = os.time(); recs[#recs + 1] = r end
@@ -1056,9 +1260,14 @@ function K.records(o)
         end)
     end
     build = function()
-        if o.sort then table.sort(recs, o.sort) end
+        if o.sort then -- sorted on a copy: a comparator that chokes on an entry leaves the list as it was
+            local c = list1(recs)
+            if pcall(table.sort, c, o.sort) then for i = 1, #c do recs[i] = c[i] end end
+        end
         local items = {{ text = "＋ Add " .. (o.noun or "entry"), bold = true, callback = function() edit(nil) end }}
-        local sum = o.summary and o.summary(recs)
+        local oks, sum = true, nil
+        if o.summary then oks, sum = pcall(o.summary, recs) end
+        if not oks then logger.warn("ktkit records summary:", sum); sum = nil end
         if sum then items[#items + 1] = { text = sum, dim = false, callback = function()
             if o.on_summary then o.on_summary(recs) else K.viewer(o.title, sum) end
         end } end
@@ -1086,10 +1295,18 @@ end
 -- Calculator-style app: inputs listed at the top (tap to edit), results below.
 -- o = { app, title, inputs = { {key=, label=, default=, num=bool, multiline=bool, choices={...}} },
 --       compute(v) -> { {label, value}, ... } or string, on_close, mono }
+-- A number input takes "12.50" or "12,50" (see K.num); a saved value that isn't usable goes back to its default.
 function K.calcApp(o)
     local st = K.settings(o.app)
-    local v = st:readSetting("inputs") or {}
-    for _, inp in ipairs(o.inputs) do if v[inp.key] == nil then v[inp.key] = inp.default end end
+    local v = st:readSetting("inputs")
+    if type(v) ~= "table" then v = {} end -- a damaged file: start from the defaults
+    for _, inp in ipairs(o.inputs) do
+        local x = v[inp.key]
+        if inp.num and x ~= nil then x = K.num(x) -- saved as text by another version, or junk
+        elseif type(x) ~= "string" and type(x) ~= "number" then x = nil end
+        if x == nil then x = inp.default end
+        v[inp.key] = x
+    end
     local m
     local build
     local function show(val) val = tostring(val == nil and "" or val); val = val:gsub("\n", " ⏎ "); return #val > 40 and (val:sub(1, 38) .. "…") or val end
@@ -1098,7 +1315,14 @@ function K.calcApp(o)
         for _, inp in ipairs(o.inputs) do
             items[#items + 1] = { text = "✎ " .. inp.label, mandatory = show(v[inp.key]), callback = function()
                 local function set(t)
-                    if inp.num then t = tonumber(t) or v[inp.key] end
+                    if inp.num then
+                        local n = K.num(t)
+                        if n == nil then -- a blank keeps the old value; anything else unreadable says so
+                            if trim(tostring(t or "")) ~= "" then K.info("“" .. tostring(inp.label) .. "” must be a number, like 12.50 or 12,50.", 6) end
+                            return
+                        end
+                        t = n
+                    end
                     v[inp.key] = t
                     st:saveSetting("inputs", v); st:flush()
                     build()

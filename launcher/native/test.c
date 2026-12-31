@@ -58,7 +58,7 @@ int main(int argc, char **argv)
     Settings s, t;
     ui_defaults(&s);
     s.theme = THEME_NIGHT; s.layout = LAYOUT_LIST; s.start = START_LAST; s.clock24 = 0; s.descs = 0; s.idle_min = 30;
-    s.home = HOME_GAUGES | HOME_RECENT | HOME_NEW; s.sort = SORT_USED; s.night_auto = 1; s.try_today = 0;
+    s.home = HOME_GAUGES | HOME_RECENT | HOME_NEW; s.sort = SORT_USED; s.night_auto = 1; s.try_today = 0; s.large = 1;
     char buf[512];
     ui_settings_format(&s, buf, sizeof buf);
     ui_defaults(&t);
@@ -141,7 +141,7 @@ int main(int argc, char **argv)
         ui_render(&ui, &c);
         int other = 0, nmenu = 0;
         for (int i = 0; i < ui.nhits; i++) { other += ui.hits[i].kind != HIT_MENU; nmenu += ui.hits[i].kind == HIT_MENU; }
-        CHECK(!other && nmenu == 5, "menu: only its own 5 targets (%d menu, %d other)", nmenu, other);
+        CHECK(!other && nmenu == 6, "menu: only its own 6 targets (%d menu, %d other)", nmenu, other);
         check_hits(&ui, &c, "app menu");
         const Hit *op = find_hit(&ui, HIT_MENU, MENU_OPEN);
         CHECK(op && ui_apply(&ui, op) == UI_LAUNCH && ui_launch_index(&ui, op) == ich, "menu: Open launches chess");
@@ -155,7 +155,7 @@ int main(int argc, char **argv)
         CHECK(!ui.menu, "menu: changing screens closes it");
         // every screen and theme with a menu up (a long description, an app with none)
         for (int th = 0; th < NTHEMES; th++)
-            for (int m = MODE_HOME; m <= MODE_SETTINGS; m++) {
+            for (int m = MODE_HOME; m <= MODE_NAME; m++) {
                 ui.set.theme = th;
                 ui_set_mode(&ui, m);
                 Hit lq = { 0, 0, 1, 1, HIT_APP, (th * 37 + m * 101) % ui.napps };
@@ -267,6 +267,62 @@ int main(int argc, char **argv)
         ui.query[0] = 0;
     }
 
+    // search ranking: initials, tie-breaks by use, spaces at the ends, word starts before inside words
+    {
+        const char *ini[][2] = { { "gol", "life" }, { "toh", "hanoi" }, { "potd", "potd" }, { "TOH", "hanoi" } };
+        for (int t = 0; t < 4; t++) {
+            snprintf(ui.query, sizeof ui.query, "%s", ini[t][0]);
+            ui_search(&ui);
+            int want = ui_find_app(&ui, ini[t][1]), at = -1;
+            for (int i = 0; i < ui.nview && i < 5; i++) if (ui.view[i] == want) at = i;
+            // only labels with a word that starts with the letters ("Mini Golf" for gol) come before the initials
+            int ok = at >= 0;
+            for (int i = 0; i < at; i++) {
+                const char *lb = ui.apps[ui.view[i]].label, *f = strcasestr(lb, ini[t][0]);
+                ok &= f && (f == lb || f[-1] == ' ' || f[-1] == '-');
+            }
+            CHECK(want >= 0 && ok, "initials '%s' find %s in the top 5 after label word starts only (at %d)", ini[t][0], ini[t][1], at);
+        }
+        // among equally good matches the app opened most comes first; with no uses, A to Z
+        snprintf(ui.query, sizeof ui.query, "chess");
+        ui_search(&ui);
+        int ich2 = ui_find_app(&ui, "chess"), icd = ui_find_app(&ui, "chessdaily"), icc = ui_find_app(&ui, "chessclock");
+        CHECK(ui.nview > 2 && ui.view[0] == ich2 && ui.view[1] == icc, "chess: Chess, then Chess Clock (A to Z)");
+        ui.apps[icd].uses = 9;
+        ui_search(&ui);
+        CHECK(ui.nview > 2 && ui.view[0] == icd, "chess: the most used of the label matches first (%s)", ui.apps[ui.view[0]].name);
+        int before = -1, after = -1;
+        for (int i = 0; i < ui.nview; i++) { if (ui.view[i] == ich2) before = i; if (!strcasestr(ui.apps[ui.view[i]].label, "chess") && after < 0) after = i; }
+        CHECK(before >= 0 && (after < 0 || before < after), "uses never lift a weaker match above a label match");
+        ui.apps[icd].uses = 0;
+        // spaces at the ends don't change the results
+        snprintf(ui.query, sizeof ui.query, "sudoku");
+        ui_search(&ui);
+        int n1 = ui.nview, first1 = ui.nview ? ui.view[0] : -1;
+        snprintf(ui.query, sizeof ui.query, "sudoku ");
+        ui_search(&ui);
+        CHECK(n1 > 0 && ui.nview == n1 && ui.view[0] == first1, "trailing space: same %d results (%d)", n1, ui.nview);
+        snprintf(ui.query, sizeof ui.query, " ");
+        ui_search(&ui);
+        CHECK(ui.nview == 0, "a lone space finds nothing");
+        // every result of a one-word query: label matches first, then word starts, then the rest
+        snprintf(ui.query, sizeof ui.query, "time");
+        ui_search(&ui);
+        int last = -1, sorted = 1;
+        for (int i = 0; i < ui.nview; i++) {
+            const App *ap = &ui.apps[ui.view[i]];
+            int r = strcasestr(ap->label, "time") ? 0 : 1;
+            if (r < last) sorted = 0;
+            last = r;
+        }
+        CHECK(ui.nview > 5 && sorted, "time: every label match before description matches (%d results)", ui.nview);
+        // "chess clock": both words start label words: Chess Clock before apps that only mention them
+        snprintf(ui.query, sizeof ui.query, "clock chess");
+        ui_search(&ui);
+        CHECK(ui.nview && ui.view[0] == icc, "clock chess: Chess Clock first (%s)", ui.nview ? ui.apps[ui.view[0]].name : "-");
+        ui.query[0] = 0;
+    }
+
     // search ranking
     snprintf(ui.query, sizeof ui.query, "chess");
     ui_search(&ui);
@@ -319,7 +375,7 @@ int main(int argc, char **argv)
     ui_render(&ui, &c);
     int nopt = 0;
     for (int i = 0; i < ui.nhits; i++) if (ui.hits[i].kind == HIT_OPT) nopt++;
-    CHECK(nopt == 6 + NLAYOUTS + 2 + 3 + 2 + 2 + 4 + 7, "settings buttons: %d", nopt);
+    CHECK(nopt == 6 + NLAYOUTS + 2 + 3 + 2 + 2 + 4 + 7 + 2, "settings buttons: %d", nopt);
     const Hit *night = find_hit(&ui, HIT_OPT, 0 * 16 + THEME_NIGHT);
     CHECK(night && ui_apply(&ui, night) == UI_REDRAW && ui.set.theme == THEME_NIGHT && ui.dirty_settings, "theme -> Night");
     CHECK(night && ui_apply(&ui, night) == UI_IGNORED, "same theme again is ignored");
@@ -518,19 +574,257 @@ int main(int argc, char **argv)
         CHECK(cm && ui_apply(&ui, cm) == UI_REDRAW && ui.set.layout == LAYOUT_COMPACT, "Settings: Compact button");
         ui.dirty_settings = 0;
     }
+    // Large text: saved and read back, fewer and bigger tiles in every layout, 4 apps a Home row
+    {
+        Settings sl, rl;
+        ui_defaults(&sl);
+        CHECK(!sl.large, "Normal text by default");
+        ui_defaults(&rl);
+        ui_settings_parse(&rl, "theme=Ocean\nlayout=Grid\n"); // a home.conf from before Text size
+        CHECK(!rl.large, "an older home.conf: Normal text");
+        sl.large = 1;
+        char tx[512];
+        ui_settings_format(&sl, tx, sizeof tx);
+        ui_defaults(&rl);
+        ui_settings_parse(&rl, tx);
+        CHECK(rl.large == 1 && strstr(tx, "text=large"), "Large survives a save and load: %s", tx);
+        ui_settings_parse(&rl, "text=normal\n");
+        CHECK(!rl.large, "text=normal");
+        ui_settings_parse(&rl, "text=LARGE\n");
+        CHECK(rl.large, "text=LARGE (any case)");
+        for (int l = 0; l < NLAYOUTS; l++) {
+            int hn = 0, hl = 0, pn, pl;
+            ui.set.layout = l;
+            ui.set.large = 0;
+            ui.mode = MODE_APPS;
+            ui_set_cat(&ui, 0);
+            pn = ui_per_page(&ui);
+            ui_render(&ui, &c);
+            for (int i = 0; i < ui.nhits; i++) if (ui.hits[i].kind == HIT_APP) hn = ui.hits[i].h;
+            ui.set.large = 1;
+            pl = ui_per_page(&ui);
+            ui_render(&ui, &c);
+            int tiles = 0;
+            for (int i = 0; i < ui.nhits; i++) if (ui.hits[i].kind == HIT_APP) { tiles++; hl = ui.hits[i].h; }
+            CHECK(pl < pn && tiles == pl && hl > hn, "Large %s: %d tiles a page (normal %d), %d px tall (normal %d)", ui_layout_name(l), tiles, pn, hl, hn);
+            const Hit *nx = find_hit(&ui, HIT_NEXT, -999);
+            int steps = 0;
+            while (nx && ui_apply(&ui, nx) == UI_REDRAW) { ui_render(&ui, &c); nx = find_hit(&ui, HIT_NEXT, -999); steps++; }
+            CHECK(steps == ui_pages(&ui) - 1, "Large %s: Next walks all %d pages", ui_layout_name(l), ui_pages(&ui));
+        }
+        ui.set.layout = LAYOUT_CARDS;
+        ui_set_mode(&ui, MODE_HOME);
+        ui.set.home = HOME_PINNED; ui.set.try_today = 1;
+        static char many[8][48] = { "chess", "sudoku", "calc", "weather", "hanoi", "life" };
+        ui_set_favs(&ui, many, 6);
+        ui_render(&ui, &c);
+        int row = 0;
+        for (int i = 0; i < ui.nhits; i++) row += ui.hits[i].kind == HIT_APP && ui.apps[ui.hits[i].arg].fav;
+        CHECK(row == 4 && find_hit(&ui, HIT_CAT, ui_find_cat(&ui, "Favorites")), "Large: 4 pins a row, See all (%d)", row);
+        int tries = 0;
+        for (int i = 0; i < ui.nhits; i++) for (int k = 0; k < ui.ntries; k++) tries += ui.hits[i].kind == HIT_APP && ui.hits[i].arg == ui.tries[k];
+        CHECK(ui.ntries < 5 || tries == 4, "Large: 4 of today's 5 picks (%d)", tries);
+        ui.set.large = 0;
+        ui_render(&ui, &c);
+        row = 0;
+        for (int i = 0; i < ui.nhits; i++) row += ui.hits[i].kind == HIT_APP && ui.apps[ui.hits[i].arg].fav;
+        CHECK(row == 5, "Normal: 5 pins a row (%d)", row);
+        ui_set_favs(&ui, favs, 2);
+        ui.set.home = HOME_ALL;
+        // the Settings buttons
+        ui_set_mode(&ui, MODE_SETTINGS);
+        ui_render(&ui, &c);
+        const Hit *lg = find_hit(&ui, HIT_OPT, 8 * 16 + 1);
+        CHECK(lg && ui_apply(&ui, lg) == UI_REDRAW && ui.set.large && ui.dirty_settings, "Settings: Text size Large");
+        ui_render(&ui, &c);
+        check_hits(&ui, &c, "settings with Large text");
+        const Hit *nm = find_hit(&ui, HIT_OPT, 8 * 16 + 0);
+        CHECK(nm && ui_apply(&ui, nm) == UI_REDRAW && !ui.set.large, "Settings: Text size Normal");
+        ui.dirty_settings = 0;
+        ui_set_mode(&ui, MODE_HOME);
+    }
+
     // the tab row reaches every real category
     ui.set.layout = LAYOUT_CARDS;
     ui_set_mode(&ui, MODE_HOME);
     ui_render(&ui, &c);
     for (int i = 0; i < ui.ncats; i++) {
         const char *cn = ui.cats[i];
-        int pseudo = !strcmp(cn, "Favorites") || !strcmp(cn, "Recent") || !strcmp(cn, "Continue") || !strcmp(cn, "New") || !strcmp(cn, "Hidden");
-        CHECK(pseudo == (find_hit(&ui, HIT_CAT, i) == NULL) || !strcmp(cn, "Recent") || !strcmp(cn, "Favorites"), "tab for %s", cn);
+        int pseudo = cn[0] == '@' || !strcmp(cn, "Favorites") || !strcmp(cn, "Recent") || !strcmp(cn, "Continue") || !strcmp(cn, "New") || !strcmp(cn, "Hidden");
+        CHECK(pseudo == (find_hit(&ui, HIT_CAT, i) == NULL) || !strcmp(cn, "Recent") || !strcmp(cn, "Favorites") || cn[0] == '@', "tab for %s", cn);
     }
     const Hit *ex = find_hit(&ui, HIT_EXIT, -999);
     CHECK(ex && ui_apply(&ui, ex) == UI_EXIT, "power button exits");
     const Hit *se = find_hit(&ui, HIT_SEARCH, -999);
     CHECK(se && ui_apply(&ui, se) == UI_REDRAW && ui.mode == MODE_SEARCH, "search opens");
+
+    // Groups: groups.txt round trip, names cleaned, unknown apps skipped, empty groups dropped
+    {
+        ui_set_mode(&ui, MODE_HOME);
+        ui_set_groups(&ui, "Puzzles|sudoku,chess,nope\nempty|nope,also-nope\n  bad\x01  name!|weather\nno bar line\npuzzles|hanoi\n|chess\n"
+                           "a very very long group name that goes on|life\n");
+        CHECK(ui.ngroups == 3, "groups parsed: %d (Puzzles, bad name, long)", ui.ngroups);
+        CHECK(!strcmp(ui.groups[0], "Puzzles") && !strcmp(ui.groups[1], "Bad name!") && strlen(ui.groups[2]) == GROUP_NAME - 1,
+              "names cleaned: '%s' '%s' '%s'", ui.groups[0], ui.groups[1], ui.ngroups > 2 ? ui.groups[2] : "");
+        int isd = ui_find_app(&ui, "sudoku"), ich = ui_find_app(&ui, "chess"), iha = ui_find_app(&ui, "hanoi"), iwe = ui_find_app(&ui, "weather");
+        CHECK(ui.apps[isd].grp == 1 && ui.apps[ich].grp == 1 && ui.apps[iha].grp == 1 && ui.apps[iwe].grp == 2, "same name twice: one group (%u %u %u %u)",
+              ui.apps[isd].grp, ui.apps[ich].grp, ui.apps[iha].grp, ui.apps[iwe].grp);
+        CHECK(ui_find_cat(&ui, "@Puzzles") > 0 && ui_find_cat(&ui, "@Empty") < 0, "a view per group");
+        static char gt[65536], gt2[65536];
+        ui_groups_format(&ui, gt, sizeof gt);
+        unsigned before[MAX_APPS];
+        for (int i = 0; i < ui.napps; i++) before[i] = ui.apps[i].grp;
+        ui_set_groups(&ui, gt);
+        ui_groups_format(&ui, gt2, sizeof gt2);
+        int same = !strcmp(gt, gt2);
+        for (int i = 0; i < ui.napps; i++) same &= before[i] == ui.apps[i].grp;
+        CHECK(same && strstr(gt, "Puzzles|"), "groups.txt round trip: %s", gt);
+        char small[20];
+        int sl = ui_groups_format(&ui, small, sizeof small);
+        CHECK(sl < (int)sizeof small && (int)strlen(small) == sl && (!sl || small[sl - 1] == '\n'), "a full buffer keeps whole lines only (%d)", sl);
+        { // at most 8 groups
+            char many[2048] = "";
+            for (int g = 0; g < 12; g++) { char l[64]; snprintf(l, sizeof l, "G%d|chess\n", g); strcat(many, l); }
+            ui_set_groups(&ui, many);
+            CHECK(ui.ngroups == MAX_GROUPS && ui.apps[ich].grp == 0xFF, "12 groups in the file: the first 8 (%d)", ui.ngroups);
+        }
+        ui_set_groups(&ui, "Puzzles|sudoku,chess,hanoi\nDaily|weather\n");
+
+        // Home: a row per group, "See all" when it has more than 5
+        ui.set.home = HOME_ALL & ~HOME_GAUGES & ~HOME_LIGHT;
+        ui_render(&ui, &c);
+        CHECK(find_hit(&ui, HIT_APP, iha) && find_hit(&ui, HIT_APP, iwe), "Home: group rows show their apps");
+        ui_set_groups(&ui, "Puzzles|sudoku,chess,hanoi,life,mines,reversi,golf\nDaily|weather\n");
+        ui_render(&ui, &c);
+        const Hit *sa = find_hit(&ui, HIT_CAT, ui_find_cat(&ui, "@Puzzles"));
+        CHECK(sa && ui_apply(&ui, sa) == UI_REDRAW && ui.mode == MODE_APPS, "Home: See all opens the group");
+        int members = 0;
+        for (int i = 0; i < ui.napps; i++) members += ui.apps[i].grp & 1;
+        CHECK(ui.nview == members && members >= 6, "group view: its %d apps (%d)", members, ui.nview);
+        ui_render(&ui, &c);
+        check_hits(&ui, &c, "group view");
+        const Hit *bk2 = find_hit(&ui, HIT_BACK, -999);
+        CHECK(bk2 && ui_apply(&ui, bk2) == UI_REDRAW && ui.mode == MODE_HOME, "Back from a group: Home");
+        ui.apps[iha].hidden = 1;
+        CHECK(ui_group_count(&ui, 0) == members - 1, "hidden apps don't count in a group");
+        ui.apps[iha].hidden = 0;
+
+        // the app menu: Groups… opens the sheet; a tap adds or takes out; Done closes
+        ui_set_mode(&ui, MODE_APPS);
+        ui_set_cat(&ui, 0);
+        ui.page = 1;
+        ui.dirty_groups = 0;
+        Hit lp = { 0, 0, 1, 1, HIT_APP, iwe };
+        ui_longpress(&ui, &lp);
+        ui_render(&ui, &c);
+        const Hit *gb = find_hit(&ui, HIT_MENU, MENU_GROUPS);
+        CHECK(gb && ui_apply(&ui, gb) == UI_REDRAW && ui.menu == iwe + 1 && ui.menu_groups, "menu: Groups… opens the sheet");
+        ui_render(&ui, &c);
+        check_hits(&ui, &c, "group sheet");
+        const Hit *g0 = find_hit(&ui, HIT_GROUP, 0);
+        CHECK(g0 && find_hit(&ui, HIT_GROUP, 1) && find_hit(&ui, HIT_GROUP, GROUP_NEW) && find_hit(&ui, HIT_MENU, MENU_CLOSE), "sheet: two groups, New, Done");
+        CHECK(g0 && ui_apply(&ui, g0) == UI_REDRAW && (ui.apps[iwe].grp & 1) && ui.dirty_groups && ui.menu_groups, "sheet: weather joins Puzzles, sheet stays");
+        ui_render(&ui, &c);
+        g0 = find_hit(&ui, HIT_GROUP, 0);
+        CHECK(g0 && ui_apply(&ui, g0) == UI_REDRAW && !(ui.apps[iwe].grp & 1), "sheet: and leaves it");
+        ui_render(&ui, &c);
+        const Hit *g1 = find_hit(&ui, HIT_GROUP, 1); // weather is Daily's only app: taking it out ends the group
+        CHECK(g1 && ui_apply(&ui, g1) == UI_REDRAW && ui.ngroups == 1 && ui_find_cat(&ui, "@Daily") < 0 && ui.apps[iwe].grp == 0 && strstr(ui.toast, "gone"),
+              "the last app out: Daily is gone (%d groups)", ui.ngroups);
+        CHECK(ui.mode == MODE_APPS && ui.cat == 0 && ui.page == 1, "the view stays where it was (cat %d page %d)", ui.cat, ui.page);
+        ui_render(&ui, &c);
+        const Hit *done = find_hit(&ui, HIT_MENU, MENU_CLOSE);
+        CHECK(done && ui_apply(&ui, done) == UI_REDRAW && !ui.menu && !ui.menu_groups, "Done closes the menu");
+
+        // New group: name it on the keyboard, Make, back where it started with the app in the new group
+        ui_longpress(&ui, &lp);
+        ui_render(&ui, &c);
+        ui_apply(&ui, find_hit(&ui, HIT_MENU, MENU_GROUPS));
+        ui_render(&ui, &c);
+        const Hit *ng = find_hit(&ui, HIT_GROUP, GROUP_NEW);
+        CHECK(ng && ui_apply(&ui, ng) == UI_REDRAW && ui.mode == MODE_NAME && !ui.menu && ui.gname_app == iwe, "New group: the name screen");
+        ui_render(&ui, &c);
+        check_hits(&ui, &c, "name screen");
+        const Hit *mk = find_hit(&ui, HIT_GROUP, GROUP_CREATE);
+        CHECK(mk && ui_apply(&ui, mk) == UI_REDRAW && ui.mode == MODE_NAME && ui.ngroups == 1 && strstr(ui.toast, "name"), "Make with no name: asks for one");
+        const char *typed = "my day";
+        for (const char *p = typed; *p; p++) {
+            ui_render(&ui, &c);
+            const Hit *k = find_hit(&ui, HIT_KEY, *p);
+            CHECK(k && ui_apply(&ui, k) == UI_KEY, "name key %c", *p);
+        }
+        CHECK(!strcmp(ui.gname, "my day") && !ui.query[0], "typed the name, not a search (%s)", ui.gname);
+        ui_render(&ui, &c);
+        mk = find_hit(&ui, HIT_GROUP, GROUP_CREATE);
+        CHECK(mk && ui_apply(&ui, mk) == UI_REDRAW && ui.ngroups == 2 && !strcmp(ui.groups[1], "My day") && (ui.apps[iwe].grp & 2) && ui.dirty_groups,
+              "Make: group 'My day' with weather (%d groups)", ui.ngroups);
+        CHECK(ui.mode == MODE_APPS && ui.cat == 0 && ui.page == 1 && strstr(ui.toast, "My day"), "back on All page 2 (mode %d page %d): %s", ui.mode, ui.page, ui.toast);
+        // the same name again (any case): the app joins that group
+        int ihn = ui_find_app(&ui, "hanoi");
+        Hit lh = { 0, 0, 1, 1, HIT_APP, ihn };
+        ui_longpress(&ui, &lh);
+        ui_render(&ui, &c);
+        ui_apply(&ui, find_hit(&ui, HIT_MENU, MENU_GROUPS));
+        ui_render(&ui, &c);
+        ui_apply(&ui, find_hit(&ui, HIT_GROUP, GROUP_NEW));
+        snprintf(ui.gname, sizeof ui.gname, "MY DAY ");
+        ui_render(&ui, &c);
+        CHECK(ui_apply(&ui, find_hit(&ui, HIT_GROUP, GROUP_CREATE)) == UI_REDRAW && ui.ngroups == 2 && (ui.apps[ihn].grp & 2), "same name: joins My day");
+        // Back on the name screen cancels; search keeps its query
+        ui_set_mode(&ui, MODE_SEARCH);
+        snprintf(ui.query, sizeof ui.query, "chess");
+        ui_search(&ui);
+        int nres = ui.nview;
+        ui_longpress(&ui, &lp);
+        ui_render(&ui, &c);
+        ui_apply(&ui, find_hit(&ui, HIT_MENU, MENU_GROUPS));
+        ui_render(&ui, &c);
+        ui_apply(&ui, find_hit(&ui, HIT_GROUP, GROUP_NEW));
+        ui_render(&ui, &c);
+        const Hit *bn = find_hit(&ui, HIT_BACK, -999);
+        CHECK(bn && ui_apply(&ui, bn) == UI_REDRAW && ui.mode == MODE_SEARCH && !strcmp(ui.query, "chess") && ui.nview == nres && ui.ngroups == 2,
+              "Back from the name screen: the search again, nothing made");
+        // a group's last app leaving while you look at it: back to Home
+        ui_set_mode(&ui, MODE_APPS);
+        ui_set_cat(&ui, ui_find_cat(&ui, "@My day"));
+        CHECK(ui.nview == 2, "My day has 2 (%d)", ui.nview);
+        for (int k = 0; k < 2; k++) {
+            int ai = ui.view[0];
+            Hit la = { 0, 0, 1, 1, HIT_APP, ai };
+            ui_longpress(&ui, &la);
+            ui_render(&ui, &c);
+            ui_apply(&ui, find_hit(&ui, HIT_MENU, MENU_GROUPS));
+            ui_render(&ui, &c);
+            ui_apply(&ui, find_hit(&ui, HIT_GROUP, 1));
+            if (k == 0) CHECK(ui.mode == MODE_APPS && ui.nview == 1, "one left in the view (%d)", ui.nview);
+            ui.menu = ui.menu_groups = 0;
+        }
+        CHECK(ui.mode == MODE_HOME && ui.ngroups == 1, "the last one out: the group is gone, Home shows");
+        // the sheet with every group taken: no New group button
+        {
+            char many[2048] = "";
+            for (int g = 0; g < 8; g++) { char l[64]; snprintf(l, sizeof l, "Group %d|chess\n", g + 1); strcat(many, l); }
+            ui_set_groups(&ui, many);
+            Hit lc = { 0, 0, 1, 1, HIT_APP, ich };
+            for (int z = 0; z < 2; z++) {
+                Canvas cz = { z ? 758 : 1072, z ? 1024 : 1448, malloc((size_t)1072 * 1448 * CANVAS_BPP) };
+                ui_longpress(&ui, &lc);
+                ui.menu_groups = 1;
+                ui_render(&ui, &cz);
+                check_hits(&ui, &cz, "sheet with 8 groups");
+                CHECK(!find_hit(&ui, HIT_GROUP, GROUP_NEW) && find_hit(&ui, HIT_GROUP, 7), "8 groups: no New group");
+                ui_set_mode(&ui, MODE_HOME);
+                ui_render(&ui, &cz);
+                check_hits(&ui, &cz, "Home with 8 groups");
+                free(cz.px);
+            }
+        }
+        ui_set_groups(&ui, "Puzzles|sudoku,chess,hanoi\nDaily|weather\n");
+        ui.set.home = HOME_ALL;
+        ui.dirty_groups = 0;
+        ui.toast[0] = 0;
+        ui_set_mode(&ui, MODE_HOME);
+    }
 
     // every screen, theme, layout and two screen sizes: render, hits on screen and reachable
     int sizes[2][2] = { { 1072, 1448 }, { 758, 1024 } };
@@ -538,8 +832,8 @@ int main(int argc, char **argv)
         Canvas cz = { sizes[z][0], sizes[z][1], malloc((size_t)sizes[z][0] * sizes[z][1] * CANVAS_BPP) };
         for (int th = 0; th < NTHEMES; th++)
             for (int l = 0; l < NLAYOUTS; l++)
-                for (int m = MODE_HOME; m <= MODE_SETTINGS; m++) {
-                    ui.set.theme = th; ui.set.layout = l; ui.set.clock24 = th & 1; ui.set.descs = l != 1;
+                for (int m = MODE_HOME; m <= MODE_NAME; m++) {
+                    ui.set.theme = th; ui.set.layout = l; ui.set.clock24 = th & 1; ui.set.descs = l != 1; ui.set.large = (th + l + z) & 1;
                     ui.st.light = th & 1 ? 40 : -1;
                     ui_set_mode(&ui, m);
                     if (m == MODE_APPS) ui_set_cat(&ui, th % ui.ncats);
@@ -588,9 +882,20 @@ int main(int argc, char **argv)
             bad += memcmp(&sj, &back, sizeof sj) != 0;
             ui_set_uses(&ui, junk);
             for (int i = 0; i < ui.napps; i++) bad += ui.apps[i].uses < 0;
+            for (char *q = junk; *q; q++) if (*q == '=' || *q == ' ') { *q = (r >> 3) & 1 ? '|' : ','; r = r * 1103515245u + 12345u; }
+            ui_set_groups(&ui, junk);
+            static char gt[65536];
+            ui_groups_format(&ui, gt, sizeof gt);
+            unsigned gkeep[MAX_APPS];
+            int ngk = ui.ngroups;
+            for (int i = 0; i < ui.napps; i++) gkeep[i] = ui.apps[i].grp;
+            ui_set_groups(&ui, gt);
+            bad += ngk > MAX_GROUPS || ui.ngroups != ngk;
+            for (int i = 0; i < ui.napps; i++) bad += gkeep[i] != ui.apps[i].grp;
         }
-        CHECK(!bad, "junk settings and usage files: %d problems", bad);
+        CHECK(!bad, "junk settings, usage and groups files: %d problems", bad);
         ui_set_uses(&ui, "");
+        ui_set_groups(&ui, "Puzzles|sudoku,chess,hanoi\nDaily|weather\n");
         checks += 3000;
     }
 
@@ -601,7 +906,7 @@ int main(int argc, char **argv)
     {
         int steps = getenv("KT_FUZZ") ? atoi(getenv("KT_FUZZ")) : 4000;
         unsigned r = 2463534242u;
-        int launches = 0, exits = 0, insane = 0, kinds[HIT_MENU + 1] = { 0 };
+        int launches = 0, exits = 0, insane = 0, kinds[HIT_GROUP + 1] = { 0 };
         for (int z = 0; z < 2; z++) {
             Canvas cz = { sizes[z][0], sizes[z][1], malloc((size_t)sizes[z][0] * sizes[z][1] * CANVAS_BPP) };
             ui_set_mode(&ui, MODE_HOME);
@@ -609,7 +914,7 @@ int main(int argc, char **argv)
                 r ^= r << 13; r ^= r >> 17; r ^= r << 5;
                 if (i % 997 == 0) { // now and then: other settings, battery, clock, light
                     ui.set.theme = r % NTHEMES; ui.set.layout = (r >> 4) % NLAYOUTS; ui.set.night_auto = (r >> 8) & 1;
-                    ui.set.home = (r >> 9) & HOME_ALL; ui.set.sort = (r >> 15) & 1; ui.set.try_today = (r >> 16) & 1;
+                    ui.set.home = (r >> 9) & HOME_ALL; ui.set.sort = (r >> 15) & 1; ui.set.try_today = (r >> 16) & 1; ui.set.large = (r >> 25) & 1;
                     ui.st.batt = (int)((r >> 17) % 101); ui.st.charging = (r >> 24) & 1;
                     ui.st.now.tm_hour = (int)((r >> 3) % 24); ui.st.light = (r >> 20) & 1 ? (int)((r >> 11) % 101) : -1;
                     ui_pick_tries(&ui, (int)(r % 5000));
@@ -617,26 +922,48 @@ int main(int argc, char **argv)
                 ui_render(&ui, &cz);
                 int x = (int)(r % (unsigned)cz.w), y = (int)((r >> 11) % (unsigned)cz.h);
                 const Hit *h = ui_hit(&ui, x, y);
-                if (h && h->kind <= HIT_MENU) kinds[h->kind]++;
+                if (h && h->kind <= HIT_GROUP) kinds[h->kind]++;
                 int what = (r >> 27) & 7;
                 int res = what == 0 ? ui_longpress(&ui, h) : ui_apply(&ui, h);
                 if (res == UI_LAUNCH) { launches++; if (ui_launch_index(&ui, h) < 0) insane++; ui_set_mode(&ui, MODE_HOME); }
                 if (res == UI_EXIT) { exits++; ui_set_mode(&ui, MODE_HOME); }
-                ui.dirty_settings = ui.dirty_favs = ui.light_req = 0;
+                ui.dirty_settings = ui.dirty_favs = ui.light_req = ui.dirty_groups = 0;
+                if (ui.menu && !ui.menu_groups && (r >> 5) % 3 == 0) ui.menu_groups = 1; // as if Groups… was tapped
                 if (what == 1) { ui_apply(&ui, &(Hit){ 0, 0, 0, 0, HIT_NEXT, 0 }); }
                 if (what == 2) { ui_apply(&ui, &(Hit){ 0, 0, 0, 0, HIT_PREV, 0 }); }
-                if (ui.mode < MODE_HOME || ui.mode > MODE_SETTINGS || ui.cat < 0 || ui.cat >= ui.ncats || ui.page < 0 ||
+                if (ui.mode < MODE_HOME || ui.mode > MODE_NAME || ui.cat < 0 || ui.cat >= ui.ncats || ui.page < 0 ||
                     (ui.mode == MODE_APPS && ui.page >= ui_pages(&ui) && ui.nview > 0) || ui.nhits > MAX_HITS ||
-                    ui.nview < 0 || ui.nview > ui.napps || strlen(ui.query) >= sizeof ui.query || ui.menu < 0 || ui.menu > ui.napps) insane++;
+                    ui.nview < 0 || ui.nview > ui.napps || strlen(ui.query) >= sizeof ui.query || ui.menu < 0 || ui.menu > ui.napps ||
+                    strlen(ui.gname) >= sizeof ui.gname || (ui.menu_groups && !ui.menu) || ui.ngroups < 0 || ui.ngroups > MAX_GROUPS) insane++;
             }
             free(cz.px);
         }
         int reached = 0;
-        for (int k = 1; k <= HIT_MENU; k++) reached += kinds[k] > 0;
+        for (int k = 1; k <= HIT_GROUP; k++) reached += kinds[k] > 0;
         CHECK(!insane, "fuzz: state stays sane (%d bad states)", insane);
         CHECK(launches > 0 && exits > 0, "fuzz reached launches (%d) and the power button (%d)", launches, exits);
         CHECK(reached >= 15, "fuzz touched %d kinds of buttons", reached);
         CHECK(kinds[HIT_MENU] > 0, "fuzz used the app menu (%d taps)", kinds[HIT_MENU]);
+        CHECK(kinds[HIT_GROUP] > 0, "fuzz used the group sheet (%d taps)", kinds[HIT_GROUP]);
+        { // whatever the fuzz did to the groups: at most 8, each with an app, names clean, saved and read back the same
+            static char gt[65536];
+            int bad = ui.ngroups > MAX_GROUPS;
+            for (int g = 0; g < ui.ngroups; g++) {
+                int m = 0;
+                for (int i = 0; i < ui.napps; i++) m += ui.apps[i].grp >> g & 1;
+                bad += !m || !ui.groups[g][0] || strchr(ui.groups[g], '|') != NULL;
+            }
+            for (int i = 0; i < ui.napps; i++) bad += (ui.apps[i].grp >> ui.ngroups) != 0;
+            ui_groups_format(&ui, gt, sizeof gt);
+            unsigned keep[MAX_APPS];
+            for (int i = 0; i < ui.napps; i++) keep[i] = ui.apps[i].grp;
+            int ng = ui.ngroups;
+            ui_set_groups(&ui, gt);
+            bad += ui.ngroups != ng;
+            for (int i = 0; i < ui.napps; i++) bad += keep[i] != ui.apps[i].grp;
+            CHECK(!bad, "fuzz: %d groups sane and survive a save and load (%d problems)", ng, bad);
+            printf("fuzz: %d group sheet taps, %d groups at the end\n", kinds[HIT_GROUP], ng);
+        }
         { // whatever the fuzz hid: All lists exactly the apps that are not hidden
             int nh = 0;
             for (int i = 0; i < ui.napps; i++) nh += ui.apps[i].hidden;

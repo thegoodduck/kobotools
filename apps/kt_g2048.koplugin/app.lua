@@ -404,10 +404,13 @@ local __kt_app = function(on_close)
         { text = "New Game", callback = function()
             newGame(); updateStatus(); save(); root:refresh(true)
         end },
+        -- takes back the last move, once (also the move that ended the game)
         { text = "Undo", callback = function()
-            if S.prev and not S.over then
+            if S.prev then
+                local wasOver = S.over
                 S.grid, S.score, S.prev = S.prev.grid, S.prev.score, nil
-                updateStatus(); save(); root:refresh()
+                S.over = not canMove(S.grid)
+                updateStatus(); save(); root:refresh(wasOver)
             end
         end },
         { text = "Exit", callback = function() root:exit() end },

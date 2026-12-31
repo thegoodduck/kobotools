@@ -88,7 +88,7 @@ return function(on_close)
     })
     local function new(kind, num)
         byNumber = num
-        K.work("Drawing a new picture…", function() generate(kind) end, function() render(); G.set(num and "Colour by number: pick a colour, tap its areas" or "Pick a colour, tap an area"); G.redraw(true) end)
+        K.busy("Drawing a new picture…", function() generate(kind) end, function() render(); G.set(num and "Colour by number: pick a colour, tap its areas" or "Pick a colour, tap an area"); G.redraw(true) end)
     end
     G = K.game{ title = "Colouring Book", color = K.C.orange, board_widget = pad, on_close = on_close, rows = {
         { { text = "New mosaic", callback = function() new("random", false) end }, { text = "New spiral", callback = function() new("rings", false) end },

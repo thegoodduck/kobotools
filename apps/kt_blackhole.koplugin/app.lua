@@ -3,9 +3,14 @@ return function(on_close)
     local K = require("ktkit")
     K.seed()
     local st = K.settings("blackhole")
-    local stats = st:readSetting("stats", { games = 0, wins = 0 })
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    -- the tally survives a damaged file: unreadable counts restart at 0
+    local stats = st:readSetting("stats")
+    if type(stats) ~= "table" then stats = {} end
+    stats.games = okn(stats.games, 0, 1e9) and stats.games or 0
+    stats.wins = okn(stats.wins, 0, 1e9) and stats.wins or 0
     local wrap = st:readSetting("wrap")
-    if wrap == nil then wrap = true end
+    if type(wrap) ~= "boolean" then wrap = true end
     local fans, hole, hist, over, G
 
     local function deal()
@@ -113,8 +118,19 @@ return function(on_close)
             end
         end
     end
+    -- a damaged saved deal is replaced by a new one instead of stopping the app from opening
+    local function okCards(t, n0)
+        if type(t) ~= "table" or #t < n0 then return false end
+        for _, c in ipairs(t) do if type(c) ~= "table" or not okn(c.r, 1, 13) or not okn(c.s, 1, 4) then return false end end
+        return true
+    end
+    local function okSaved(t)
+        if type(t) ~= "table" or type(t.fans) ~= "table" or not okCards(t.hole, 1) then return false end
+        for i = 1, 17 do if not okCards(t.fans[i], 0) then return false end end
+        return true
+    end
     local saved = st:readSetting("game")
-    if type(saved) == "table" and type(saved.fans) == "table" and #saved.fans == 17 and type(saved.hole) == "table" and #saved.hole > 0 then
+    if okSaved(saved) then
         fans, hole, hist, over = saved.fans, saved.hole, {}, false
     else deal() end
     G = K.game{ title = "Black Hole", color = K.rgb(0x40, 0x30, 0x60), paint = paint, tap = tap, on_close = on_close, rows = {

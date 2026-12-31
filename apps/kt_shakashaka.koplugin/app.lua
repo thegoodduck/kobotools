@@ -7,8 +7,14 @@ return function(on_close)
     local st = K.settings("shakashaka")
     local SIZES = { 6, 7, 8 }
     local LEVELS = { "Easy 6×6", "Medium 7×7", "Hard 8×8" }
-    local level = st:readSetting("level") or 1
-    local solved = st:readSetting("solved") or { 0, 0, 0 }
+    -- a damaged file must not stop the app from opening: bad settings go back to defaults, the solved
+    -- counts keep every readable number, and a bad saved puzzle is dropped for a new one (checked below)
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    local level = st:readSetting("level")
+    if not okn(level, 1, #SIZES) then level = 1 end
+    local solved = st:readSetting("solved")
+    if type(solved) ~= "table" then solved = {} end
+    for i = 1, #SIZES do if not okn(solved[i], 0, 1e9) then solved[i] = 0 end end
     local N, black, sol, cur, undo, done, showErr
     local G
     local DOT = 5 -- cur: 0 empty, 1..4 triangle (black corner TL, TR, BR, BL), 5 dot (sure it's white)
@@ -25,7 +31,7 @@ return function(on_close)
     end
     local function newPuzzle(after)
         N = SIZES[level]
-        K.work("Making a " .. N .. "×" .. N .. " puzzle…", function()
+        K.busy("Making a " .. N .. "×" .. N .. " puzzle…", function()
             local p
             for _ = 1, 20 do p = E.generate(N) if p then break end end
             return p
@@ -154,11 +160,18 @@ return function(on_close)
         save(); status(); G.redraw(done)
     end
     local function fresh() newPuzzle(function() status(); G.redraw(true) end) end
+    local function okSaved(t)
+        if type(t) ~= "table" or t.N ~= SIZES[level] or type(t.cur) ~= "table" or type(t.sol) ~= "table" or type(t.black) ~= "table" then return false end
+        local n = t.N * t.N
+        for i = 1, n do if not okn(t.cur[i], 0, DOT) or not okn(t.sol[i], -1, 4) then return false end end
+        for _, q in ipairs(t.black) do if type(q) ~= "table" or not okn(q[1], 1, n) or not okn(q[2], -1, 4) then return false end end
+        return true
+    end
     local saved = st:readSetting("game")
-    if type(saved) == "table" and saved.N == SIZES[level] and type(saved.cur) == "table" and type(saved.sol) == "table" then
+    if okSaved(saved) then
         N, sol, cur = saved.N, saved.sol, saved.cur
         black = {}
-        for _, q in ipairs(saved.black or {}) do black[q[1]] = q[2] end
+        for _, q in ipairs(saved.black) do black[q[1]] = q[2] end
         undo, done, showErr = {}, false, false
     end
     G = K.game{ title = "Shakashaka", color = K.rgb(0x3A, 0x3A, 0x4A), paint = paint, tap = tap, on_close = on_close, rows = {

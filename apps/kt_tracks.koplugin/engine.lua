@@ -7,11 +7,12 @@ function E.cell(N, r, c) return (r - 1) * N + c end
 function E.sides(P, h, v, r, c)
     local N = P.N
     local i = (r - 1) * N + c
-    local up = r > 1 and v[i - N] or 0
-    local down = r < N and v[i] or ((c == P.B) and 1 or 0)
-    local left = c > 1 and h[i - 1] or ((r == P.A) and 1 or 0)
-    local right = c < N and h[i] or 0
-    return up or 0, down or 0, left or 0, right or 0
+    -- (v[i] or 0): a missing edge in a sparse table is no track, not the entrance or exit
+    local up = r > 1 and (v[i - N] or 0) or 0
+    local down = r < N and (v[i] or 0) or ((c == P.B) and 1 or 0)
+    local left = c > 1 and (h[i - 1] or 0) or ((r == P.A) and 1 or 0)
+    local right = c < N and (h[i] or 0) or 0
+    return up, down, left, right
 end
 -- count solutions up to limit; returns count, h, v of the first
 function E.solve(P, limit, budget)
@@ -178,8 +179,8 @@ function E.generate(N)
                     if i ~= ein and i ~= eout then
                         local g = P.given[i]
                         P.given[i] = nil
-                        local n = E.solve(P, 2, 400000)
-                        if n ~= 1 then P.given[i] = g end
+                        local n, _, _, steps = E.solve(P, 2, 400000)
+                        if n ~= 1 or steps > 400000 then P.given[i] = g end
                     end
                 end
                 P.h, P.v = h, v

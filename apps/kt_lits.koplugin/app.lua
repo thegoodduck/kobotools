@@ -25,7 +25,7 @@ return function(on_close)
     end
     local function newPuzzle(after)
         N = SIZES[level]
-        K.work("Making a " .. N .. "×" .. N .. " puzzle…", function() return E.generate(N, MAXR[level]) end, function(r, n, s)
+        K.busy("Making a " .. N .. "×" .. N .. " puzzle…", function() return E.generate(N, MAXR[level]) end, function(r, n, s)
             if not r then return K.info("Couldn't make a puzzle, try again.") end
             reg, nreg, sol = r, n, s
             cur, undo, done, showErr = {}, {}, false, false

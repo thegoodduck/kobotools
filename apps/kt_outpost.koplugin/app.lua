@@ -209,11 +209,9 @@ return function(on_close)
     G = K.game{ keep = { app = "outpost",
         get = function() if s.state ~= "play" then return nil end return s end,
         set = function(t)
-            if type(t.lots) ~= "table" or #t.lots ~= O.LOTS or type(t.sol) ~= "number" or t.state ~= "play" then return false end
-            t.techs = type(t.techs) == "table" and t.techs or {}
-            t.log = type(t.log) == "table" and t.log or {}
-            t.hist = type(t.hist) == "table" and t.hist or {}
-            s = t
+            local r = O.restore(t) -- nil: damaged, land a fresh colony
+            if not r then return false end
+            s = r
         end },
         title = "Outpost", color = C.navy, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "Next sol", callback = function()

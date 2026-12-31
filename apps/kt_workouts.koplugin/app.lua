@@ -1,4 +1,21 @@
 -- Workout Log: Log exercise sessions, minutes and weekly totals
+
+-- ENGINE START
+-- minutes in the last 7 days (today and the 6 before) and all time; today = day number,
+-- dayNum("YYYY-MM-DD") -> day number or nil. A workout dated in the future (a typo like 2027
+-- for 2026) used to count in "Last 7 days" forever.
+local function totals(recs, today, dayNum)
+    local week, total = 0, 0
+    for _, r in ipairs(recs) do
+        local m = tonumber(r.min) or 0
+        total = total + m
+        local d = dayNum(r.date)
+        if d and today - d >= 0 and today - d < 7 then week = week + m end
+    end
+    return week, total
+end
+-- ENGINE END
+
 return function(on_close)
     local K = require("ktkit")
     K.records{ app = "workouts", title = "Workout Log", noun = "workout", on_close = on_close,
@@ -8,10 +25,8 @@ return function(on_close)
         mandatory = function(r) return r.min .. " min" .. ((r.dist or 0) > 0 and (" · " .. r.dist .. " km") or "") end,
         sort = function(a, b) return (a.date or "") > (b.date or "") end,
         summary = function(recs)
-            local week, total = 0, 0
-            local today = K.dayNum(K.today())
-            for _, r in ipairs(recs) do total = total + (r.min or 0); if today - (K.dayNum(r.date) or 0) < 7 then week = week + (r.min or 0) end end
-            return string.format("Last 7 days: %d min   All time: %.1f h  (tap for chart)", week, total / 60)
+            local week, total = totals(recs, K.dayNum(K.today()), K.dayNum)
+            return string.format("Last 7 days: %s min   All time: %.1f h  (tap for chart)", K.fmt(week, 0), total / 60)
         end,
         on_summary = function(recs)
             local vals = {}

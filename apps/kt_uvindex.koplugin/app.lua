@@ -24,7 +24,7 @@ return function(on_close)
             local yy = y + 270 + (i - 1) * rh
             local u = tonumber(d.uv_index_max[i]) or 0
             local sun = (tonumber(d.sunshine_duration[i]) or 0) / 3600
-            K.drawTextL(bb, os.date("%a %d", K.dayNum(d.time[i]) * 86400 + 43200), 28, x, yy + 10, K.BLACK, true)
+            K.drawTextL(bb, K.dayDate("%a %d", K.dayNum(d.time[i])), 28, x, yy + 10, K.BLACK, true)
             K.fill(bb, x + 160, yy + 10, math.floor((w - 520) * math.min(1, u / 11)), rh - 20, uvCol(u))
             K.drawTextL(bb, string.format("UV %.1f  ☀ %.1f h  %s–%s", u, sun, (d.sunrise[i] or ""):sub(12, 16), (d.sunset[i] or ""):sub(12, 16)), 24, x + w - 350, yy + 12, K.BLACK)
         end

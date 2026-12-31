@@ -23,11 +23,24 @@ B.ENEMIES = {
 }
 
 -- small deterministic RNG so a game can be saved and replayed (state.seed advances)
+-- exact LCG: seed * 1103515245 can pass 2^53, where doubles drop low bits (the old one-line version
+-- fell into a shared 10466-step cycle), so the multiplier is split: 1103515245 = 16838 * 65536 + 20077
+local function lcg(x)
+    return ((x * 16838 % 32768) * 65536 + x * 20077 + 12345) % 2147483648
+end
+-- a new game's seed: nearby seeds (dates, clock times) would otherwise give games that differ by a
+-- fixed step in every draw (e.g. the first draw cycling over consecutive days); low half x high half breaks that
+local function mixSeed(x)
+    x = lcg(math.floor(x) % 2147483648)
+    x = (x + (x % 65536) * math.floor(x / 65536) + 1) % 2147483648
+    return lcg(lcg(x))
+end
 local function rnd(state, n)
-    state.seed = (state.seed * 1103515245 + 12345) % 2147483648
+    state.seed = lcg(state.seed % 2147483648)
     return math.floor(state.seed / 65536) % n + 1
 end
 B.rnd = rnd
+B.mixSeed = mixSeed
 
 -- road: down from a random top column, alternating with horizontal runs 2 rows apart
 function B.makePath(state)
@@ -49,7 +62,7 @@ function B.makePath(state)
 end
 
 function B.new(seed)
-    local s = { seed = seed or 1, gold = 40, lives = 20, wave = 0, turn = 0, towers = {}, enemies = {}, queue = {}, running = false, kills = 0, log = "" }
+    local s = { seed = mixSeed(seed or 1), gold = 40, lives = 20, wave = 0, turn = 0, towers = {}, enemies = {}, queue = {}, running = false, kills = 0, log = "" }
     s.path = B.makePath(s)
     s.onpath = {}
     for i, p in ipairs(s.path) do s.onpath[p.r * 100 + p.c] = i end

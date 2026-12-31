@@ -32,6 +32,21 @@ return function(on_close)
         if i == 5 then tie = { { true, false, false, false }, { false, true, false, false }, { true, false, false, false }, { false, true, false, false } } end
         return { th = th, tr = tr, tie = tie, pal = s and s.pal or 1, preset = i }
     end
+    -- a damaged draft is repaired in place: every readable thread, treadle and tie-up square is kept,
+    -- damaged ones take the twill's value
+    if type(s) == "table" then
+        local d = preset(1)
+        local function sh(v) return type(v) == "number" and v % 1 == 0 and v >= 1 and v <= 4 end
+        for _, f in ipairs{ "th", "tr", "tie" } do if type(s[f]) ~= "table" then s[f] = d[f] end end
+        for j = 1, WD do if not sh(s.th[j]) then s.th[j] = d.th[j] end end
+        for k = 1, HT do if not sh(s.tr[k]) then s.tr[k] = d.tr[k] end end
+        for t = 1, 4 do
+            if type(s.tie[t]) ~= "table" then s.tie[t] = d.tie[t] end
+            for q = 1, 4 do if type(s.tie[t][q]) ~= "boolean" then s.tie[t][q] = d.tie[t][q] end end
+        end
+        if not PALS[s.pal] then s.pal = 1 end
+        if not PRESETS[s.preset] then s.preset = nil end
+    else s = nil end
     s = s or preset(1)
     local G
     local function save() st:saveSetting("s", s); st:flush() end

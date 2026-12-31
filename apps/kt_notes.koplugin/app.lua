@@ -1,6 +1,12 @@
 -- kobotools: Notes (plain .txt files in /mnt/onboard/Notes)
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local plugin_dir = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or "."
+-- first n bytes of s, never ending inside a UTF-8 character
+local function ucut(s, n)
+    if #s <= n then return s end
+    while n > 0 and (s:byte(n + 1) or 0) >= 0x80 and (s:byte(n + 1) or 0) < 0xC0 do n = n - 1 end
+    return s:sub(1, n)
+end
 
 return function(on_close)
     local KT = package.loaded["kt_common"]
@@ -71,7 +77,7 @@ return function(on_close)
                     local body = readFile(p)
                     local name = f:gsub("%.[Tt][Xx][Tt]$", "")
                     if not q or name:lower():find(q, 1, true) or body:lower():find(q, 1, true) then
-                        local snippet = body:gsub("%s+", " "):sub(1, 90)
+                        local snippet = ucut((body:gsub("%s+", " ")), 90)
                         out[#out + 1] = { path = p, name = name, mtime = at.modification or 0, snippet = snippet, size = at.size }
                     end
                 end
@@ -192,7 +198,7 @@ return function(on_close)
             table.insert(rows, UI.vcol({
                 UI.hrow({
                     UI.tappable(label, inner - 140, row_h - 6, function() edit(n) end, function() noteSheet(n) end),
-                    UI.btn{ text = "...", w = 110, h = 76, size = 30, cb = function() noteSheet(n) end },
+                    UI.btn{ text = "...", w = 110, h = 84, size = 30, cb = function() noteSheet(n) end },
                 }, 0),
                 UI.hline(inner),
             }, 0))

@@ -3,7 +3,9 @@ return function(on_close)
     local K = require("ktkit")
     K.seed()
     local st = K.settings("picslide")
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
     local level = st:readSetting("level", 1)
+    if not okn(level, 1, 1e6) then level = 1 end -- a damaged level starts again at 1
     local N, tiles, blank, moves, pic, G, won
     local PICS = {
         function(u, v) if (u - 0.7) ^ 2 + (v - 0.3) ^ 2 < 0.02 then return 250, 220, 60 end if v > 0.62 + 0.06 * math.sin(u * 10) then return 40, 120 + math.floor(v * 60), 60 end return math.floor(120 + 120 * v), math.floor(170 + 60 * v), 245 end,
@@ -81,7 +83,15 @@ return function(on_close)
     setup()
     G = K.game{ keep = { app = "picslide",
         get = function() if won then return nil end return { level = level, N = N, tiles = tiles, blank = blank, moves = moves } end,
-        set = function(t) if t.level ~= level or type(t.tiles) ~= "table" or #t.tiles ~= t.N * t.N then return false end N, tiles, blank, moves, won = t.N, t.tiles, t.blank, t.moves or 0, false end },
+        set = function(t)
+            -- a damaged saved puzzle is checked whole before use (ktkit then makes a new one): the tiles
+            -- must be each number once, with the blank where it says
+            if t.level ~= level or t.N ~= math.min(6, 2 + math.ceil(level / 2)) or type(t.tiles) ~= "table" or #t.tiles ~= t.N * t.N then return false end
+            local n, seen = t.N * t.N, {}
+            for i = 1, n do local v = t.tiles[i] if not okn(v, 1, n) or seen[v] then return false end seen[v] = true end
+            if not okn(t.blank, 1, n) or t.tiles[t.blank] ~= n then return false end
+            N, tiles, blank, moves, won = t.N, t.tiles, t.blank, okn(t.moves, 0, 1e9) and t.moves or 0, false
+        end },
         title = "Picture Slide", color = K.C.teal, paint = paint, tap = tap, square = true, on_close = on_close, rows = {
         { { text = "Next ▶", callback = function() if won then level = level + 1 end setup(); U.reset(); status(); G.redraw(true) end },
           { text = "↶ Undo", callback = function()

@@ -5,10 +5,10 @@ return function(on_close)
     local notes = st:readSetting("notes") or {}
     local cur = K.dayNum(K.today())
     local G
-    local function md(dn) return os.date("%m-%d", dn * 86400 + 43200) end
-    local function yr(dn) return tonumber(os.date("%Y", dn * 86400 + 43200)) end
+    local function md(dn) return K.dayDate("%m-%d", dn) end
+    local function yr(dn) return tonumber(K.dayDate("%Y", dn)) end
     local function paint(bb, x, y, w, h)
-        K.drawText(bb, os.date("%A %d %B", cur * 86400 + 43200), 40, x, y + 6, w, 56, K.C.teal, true)
+        K.drawText(bb, K.dayDate("%A %d %B", cur), 40, x, y + 6, w, 56, K.C.teal, true)
         local y0 = yr(cur)
         local bh = math.floor((h - 90) / 5)
         for i = 0, 4 do

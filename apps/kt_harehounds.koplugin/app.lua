@@ -1,6 +1,7 @@
 -- Hare and Hounds: three hounds that can't step back try to trap the hare; the hare tries to slip past them
 return function(on_close)
     local K = require("ktkit")
+    -- ENGINE START
     local D = require("ktduel")
     -- points: 1 = left end, 2..10 = the 3×3 middle (column-major), 11 = right end
     -- column x (0..4), row y (0..2)
@@ -69,6 +70,8 @@ return function(on_close)
         for _, h in ipairs(s.hounds) do adv = adv + P[h][1] end
         return (P[s.hare][1] - minHound(s)) * 40 - free * 25 + adv * 5 - s.stall * 8
     end
+    local function newState() return { hounds = { 1, id(1, 0), id(1, 2) }, hare = 11, turn = 1, ply = 0, stall = 0 } end
+    -- ENGINE END
     local function geom(w, h)
         local gap = math.floor(math.min((w - 120) / 4, (h - 120) / 2))
         local ox = math.floor((w - gap * 4) / 2)
@@ -80,7 +83,7 @@ return function(on_close)
         app = "harehounds", title = "Hare and Hounds", color = K.rgb(0x7A, 0x55, 0x2E), on_close = on_close, square = false,
         names = { "Hounds", "Hare" }, ai = "ab", ai_time = { 0.3, 1, 2.5 }, ai_depth = { 2, 40, 40 }, noise = 40,
         rules = "Three hounds (blue) hunt one hare (red) on an 11-point board. The hounds move first; then the players take turns, one piece one step along a line to an empty point.\n\n• The hounds may move forwards (to the right) or up and down, never back to the left.\n• The hare may move in any direction.\n\nThe hounds win by trapping the hare so it can't move.\nThe hare wins by slipping past the hounds: being further left than all three of them. The hare also wins if the hounds make 10 up-and-down moves in a row (stalling), or after 120 moves.\n\nSetup… chooses who plays which side: \"you start\" makes you the hounds, \"computer starts\" makes you the hare. Tap a piece, then a point next to it.",
-        new = function() return { hounds = { 1, id(1, 0), id(1, 2) }, hare = 11, turn = 1, ply = 0, stall = 0 } end,
+        new = newState,
         moves = moves, play = play, over = over, eval = eval,
         status = function(s)
             local t = string.format("hare at column %d", P[s.hare][1] + 1)

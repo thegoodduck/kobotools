@@ -6,6 +6,9 @@ return function(on_close)
     local st = K.settings("ohhell")
     local stats = st:readSetting("stats", { games = 0, wins = 0 })
     local long = st:readSetting("long") == true
+    -- damaged counts read as 0; readable ones are kept
+    if type(stats) ~= "table" then stats = {} end
+    for _, k in ipairs{ "games", "wins" } do if type(stats[k]) ~= "number" or stats[k] < 0 then stats[k] = 0 end end
     -- players clockwise: 1 You (south), 2 West, 3 North, 4 East. Suits: 1 ♠ 2 ♥ 3 ♦ 4 ♣
     local NAMES = { "You", "West", "North", "East" }
     local SUITCH = { "♠", "♥", "♦", "♣" }
@@ -390,6 +393,21 @@ return function(on_close)
             set = function(t)
                 if type(t.hands) ~= "table" or #t.hands ~= 4 or type(t.scores) ~= "table" or type(t.taken) ~= "table" then return false end
                 if (t.phase ~= "bid" and t.phase ~= "play") or type(t.trump) ~= "table" then return false end
+                -- a damaged saved game is dropped for a new one: check it all before anything is restored
+                local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+                local function okCard(c) return type(c) == "table" and okn(c.r, 1, 13) and okn(c.s, 1, 4) end
+                if not okCard(t.trump) or not okn(t.dealer, 1, 4) or (t.trick ~= nil and type(t.trick) ~= "table") then return false end
+                if t.bids ~= nil and type(t.bids) ~= "table" then return false end
+                local top = t.long == true and 10 or 7
+                if not okn(t.handno, 1, 2 * top - 1) then return false end
+                for p = 1, 4 do
+                    if type(t.hands[p]) ~= "table" or not okn(t.taken[p], 0, top) or type(t.scores[p]) ~= "number" then return false end
+                    for _, c in ipairs(t.hands[p]) do if not okCard(c) then return false end end
+                    local b = t.bids and t.bids[p]
+                    if (b ~= nil or t.phase == "play") and not okn(b, 0, top) then return false end
+                end
+                for _, e in ipairs(t.trick or {}) do if type(e) ~= "table" or not okn(e.p, 1, 4) or not okCard(e.c) then return false end end
+                if #(t.trick or {}) >= 4 then return false end
                 long = t.long == true; PLAN = plan()
                 handno = tonumber(t.handno) or 1
                 if not PLAN[handno] then return false end

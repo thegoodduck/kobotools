@@ -1,6 +1,17 @@
 -- Times Tables: A colour multiplication grid to 12×12: tap any square for the fact; quiz mode with streaks
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     K.seed()
     local st = K.settings("timestable")
     local best = st:readSetting("best", 0)
@@ -46,7 +57,8 @@ return function(on_close)
         { { text = "Quiz me", callback = function() streak = 0; ask() end },
           { text = "Answer…", callback = function() if not quiz then return end K.input(quiz[1] .. " × " .. quiz[2] .. " =", "", function(t)
               if not quiz then return end -- back to Explore while the dialog was open
-              if tonumber(t) == quiz[1] * quiz[2] then streak = streak + 1; if streak > best then best = streak; st:saveSetting("best", best); st:flush() end G.set("✓ Correct! " .. quiz[1] .. " × " .. quiz[2] .. " = " .. quiz[1] * quiz[2]); ask()
+              local a = typed(t, "Answer", true); if not a then return end -- blank or unreadable: not counted
+              if a == quiz[1] * quiz[2] then streak = streak + 1; if streak > best then best = streak; st:saveSetting("best", best); st:flush() end G.set("✓ Correct! " .. quiz[1] .. " × " .. quiz[2] .. " = " .. quiz[1] * quiz[2]); ask()
               else G.set("✗ " .. quiz[1] .. " × " .. quiz[2] .. " = " .. quiz[1] * quiz[2] .. " — streak reset"); streak = 0; ask() end
           end, "", true) end },
           { text = "Explore", callback = function() quiz = nil; G.set("Tap any square"); G.redraw() end } } } }

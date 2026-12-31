@@ -49,6 +49,40 @@ return function(on_close)
         end
         return e - s.filled * 1.5
     end
+    -- a damaged saved file must not stop the app from opening: ktduel resumes whatever it reads, so a bad
+    -- saved game is dropped here for a new one, bad settings go back to defaults, the score keeps its readable counts
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    local function okGrid(b, R, C, okv)
+        if type(b) ~= "table" then return false end
+        for r = 1, R do
+            if type(b[r]) ~= "table" then return false end
+            for c = 1, C do if not okv(b[r][c]) then return false end end
+        end
+        return true
+    end
+    local function fixSave(app, okGame)
+        local st, bad = K.settings(app), false
+        local function chk(k, ok) local v = st:readSetting(k) if v ~= nil and not ok(v) then st:delSetting(k); bad = true end end
+        chk("mode", function(v) return okn(v, 1, 3) end)
+        chk("level", function(v) return okn(v, 1, 3) end)
+        for _, k in ipairs({ "score_cpu", "score_2p" }) do
+            local v = st:readSetting(k)
+            if v ~= nil then
+                local t = type(v) == "table" and v or {}
+                local f = { 0, 0, 0 }
+                for i = 1, 3 do if okn(t[i], 0, 1e9) then f[i] = t[i] end end
+                if type(v) ~= "table" or f[1] ~= v[1] or f[2] ~= v[2] or f[3] ~= v[3] then st:saveSetting(k, f); bad = true end
+            end
+        end
+        chk("game", function(v) if type(v) ~= "table" or type(v.S) ~= "table" then return false end local ok, r = pcall(okGame, v.S) return ok and r end)
+        if bad then st:flush() end
+    end
+    fixSave("orderchaos", function(s)
+        local function cell(v) return v == nil or v == 1 or v == 2 end
+        if not okGrid(s.b, N, N, cell) or not okn(s.turn, 1, 2) or not okn(s.filled, 0, N * N) then return false end
+        local l = s.last
+        return l == nil or (type(l) == "table" and okn(l[1], 1, N) and okn(l[2], 1, N))
+    end)
     D.run{
         app = "orderchaos", title = "Order & Chaos", color = K.C.purple, on_close = on_close,
         names = { "Order", "Chaos" }, ai = "ab", ai_time = { 0.3, 1.2, 3 }, ai_depth = { 1, 30, 30 }, noise = 30,

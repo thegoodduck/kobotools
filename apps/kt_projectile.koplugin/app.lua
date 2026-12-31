@@ -1,6 +1,17 @@
 -- Projectile: Plot a throw or launch: range, height and flight time on Earth, the Moon, Mars or Jupiter
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     local st = K.settings("projectile")
     local s = st:readSetting("s") or { v = 25, ang = 45, h0 = 0, planet = 1 }
     local PL = { { "Earth", 9.81, K.C.blue }, { "Moon", 1.62, K.GRAY }, { "Mars", 3.71, K.C.red }, { "Jupiter", 24.79, K.C.orange }, { "Venus", 8.87, K.C.yellow } }
@@ -46,8 +57,8 @@ return function(on_close)
     end
     G = K.game{ title = "Projectile", color = K.C.blue, paint = paint, on_close = on_close, rows = {
         { { text = "Angle −5", callback = function() s.ang = math.max(5, s.ang - 5); save(); G.redraw() end }, { text = "Angle +5", callback = function() s.ang = math.min(85, s.ang + 5); save(); G.redraw() end },
-          { text = "Speed…", callback = function() K.input("Launch speed (m/s)", "a good throw is ~25", function(t) local v = tonumber(t); if v and v > 0 then s.v = v; save(); G.redraw() end end, tostring(s.v), true) end },
-          { text = "Height…", callback = function() K.input("Launch height (m)", "0 = ground", function(t) local v = tonumber(t); if v and v >= 0 then s.h0 = v; save(); G.redraw() end end, tostring(s.h0), true) end } },
+          { text = "Speed…", callback = function() K.input("Launch speed (m/s)", "a good throw is ~25", function(t) local v = typed(t, "Launch speed (m/s)"); if v and v > 0 then s.v = v; save(); G.redraw() end end, tostring(s.v), true) end },
+          { text = "Height…", callback = function() K.input("Launch height (m)", "0 = ground", function(t) local v = typed(t, "Launch height (m)"); if v and v >= 0 then s.h0 = v; save(); G.redraw() end end, tostring(s.h0), true) end } },
         { { text = "Planet…", callback = function() local o = {} for i, p in ipairs(PL) do o[i] = p[1] .. " (" .. p[2] .. " m/s²)" end K.choose("Gravity", o, function(i) s.planet = i; save(); G.redraw(true) end) end } } } }
     G.set("Ideal projectile motion"); G.show()
 end

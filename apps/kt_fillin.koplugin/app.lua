@@ -7,8 +7,14 @@ return function(on_close)
     local st = K.settings("fillin")
     local SIZES = { { 7, 9 }, { 8, 11 }, { 9, 13 } }
     local LEVELS = { "Small 9×7", "Medium 11×8", "Large 13×9" }
-    local level = st:readSetting("level") or 2
-    local solved = st:readSetting("solved") or { 0, 0, 0 }
+    -- a damaged file must not stop the app from opening: a bad level goes back to the default, the counts
+    -- keep every readable number, and a bad saved puzzle is dropped for a new one (checked in keep.set)
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    local level = st:readSetting("level")
+    if not okn(level, 1, #SIZES) then level = 2 end
+    local solved = st:readSetting("solved")
+    if type(solved) ~= "table" then solved = {} end
+    for i = 1, #SIZES do if not okn(solved[i], 0, 1e9) then solved[i] = 0 end end
     local WORDS
     local R, C, slots, given, put, cur, dir, wrongSlots, done, helped, undo
     local G
@@ -247,7 +253,15 @@ return function(on_close)
                 return { level = level, words = ws, put = pl, given = gv, helped = helped }
             end,
             set = function(t)
-                if type(t.words) ~= "table" or #t.words == 0 or not SIZES[t.level or 0] then return false end
+                if type(t.words) ~= "table" or #t.words == 0 or not okn(t.level, 1, #SIZES) then return false end
+                if (t.put ~= nil and type(t.put) ~= "table") or (t.given ~= nil and type(t.given) ~= "table") then return false end
+                local R2, C2 = SIZES[t.level][1], SIZES[t.level][2]
+                for i, e in ipairs(t.words) do
+                    if type(e) ~= "table" or type(e.w) ~= "string" or #e.w < 1 or (e.d ~= 0 and e.d ~= 1) then return false end
+                    if not okn(e.r, 1, R2) or not okn(e.c, 1, C2) then return false end
+                    if (e.d == 0 and e.c + #e.w - 1 > C2) or (e.d == 1 and e.r + #e.w - 1 > R2) then return false end
+                    if t.put and t.put[i] ~= nil and type(t.put[i]) ~= "string" then return false end
+                end
                 level = t.level
                 R, C = SIZES[level][1], SIZES[level][2]
                 slots, given, put = {}, {}, {}

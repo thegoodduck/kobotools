@@ -9,6 +9,13 @@ return function(on_close)
     local LEVELS = { "Easy", "Medium", "Hard" }
     local level = st:readSetting("level") or 2
     local stats = st:readSetting("stats") or { won = { 0, 0, 0 }, lost = { 0, 0, 0 } }
+    -- damaged settings: a bad level goes back to Medium, bad counts read as 0 (readable ones are kept)
+    if not LEVELS[level] then level = 2 end
+    if type(stats) ~= "table" then stats = {} end
+    for _, k in ipairs{ "won", "lost" } do
+        if type(stats[k]) ~= "table" then stats[k] = {} end
+        for i = 1, #LEVELS do if type(stats[k][i]) ~= "number" or stats[k][i] < 0 then stats[k][i] = 0 end end
+    end
     local S, pending, sel, busy, note
     local G
     local W -- words: { set, prep }
@@ -248,6 +255,17 @@ return function(on_close)
             end,
             set = function(t)
                 if type(t.board) ~= "table" or type(t.racks) ~= "table" or type(t.bag) ~= "table" then return false end
+                -- a damaged saved game is dropped for a new one: check it all before anything is restored
+                local function okTiles(l, max)
+                    if type(l) ~= "table" or #l > max then return false end
+                    for _, ch in ipairs(l) do if type(ch) ~= "string" or not R.COUNT[ch] then return false end end
+                    return true
+                end
+                if not okTiles(t.bag, 200) or not okTiles(t.racks[1], R.RACK) or not okTiles(t.racks[2], R.RACK) then return false end
+                if t.scores ~= nil and (type(t.scores) ~= "table" or type(t.scores[1]) ~= "number" or type(t.scores[2]) ~= "number") then return false end
+                if (t.scoreless ~= nil and type(t.scoreless) ~= "number") or (t.moves ~= nil and type(t.moves) ~= "number") then return false end
+                if t.level ~= nil and not LEVELS[t.level] then return false end
+                for r = 1, R.N do if t.board[r] ~= nil and type(t.board[r]) ~= "string" then return false end end
                 S = { bag = t.bag, racks = t.racks, scores = t.scores or { 0, 0 }, turn = t.turn == 2 and 2 or 1, scoreless = t.scoreless or 0,
                     moves = t.moves or 0, over = false, board = {} }
                 for r = 1, R.N do

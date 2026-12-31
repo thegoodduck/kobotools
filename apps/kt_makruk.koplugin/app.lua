@@ -1,6 +1,7 @@
 -- Makruk: Thai chess, with short-stepping queens and bishops, pawns on the third row that promote early. AI or 2 players
 return function(on_close)
     local K = require("ktkit")
+    -- ENGINE START
     local D = require("ktduel")
     local N = 8
     -- pieces: side * 10 + kind. Side 1 = White (bottom, moves first), 2 = Black (top). Row 1 is the top.
@@ -182,6 +183,8 @@ return function(on_close)
         end
         return b
     end
+    local function newState() return { b = setup(), turn = 1, ply = 0, quiet = 0 } end
+    -- ENGINE END
 
     local glyphs
     local function hasGlyphs()
@@ -212,7 +215,7 @@ return function(on_close)
         options = { { key = "look", label = "Pieces", choices = { "Chess symbols", "Letters" }, values = { "sym", "abc" }, default = 1 } },
         order = function(s, m) return (m.cap or 0) + (m.promo and 150 or 0) end,
         rules = "Thai chess. Checkmate the enemy Khun (king) to win. White moves first. A player who can't move but isn't in check (stalemate) draws.\n\n• Khun ♔ (K): one step any direction, like a chess king.\n• Met ♕ (M): ONE step diagonally — much weaker than a chess queen.\n• Khon ♗ (S): one step diagonally, or one step straight forward (five directions).\n• Ma ♘ (N): jumps like a chess knight.\n• Ruea ♖ (R): any distance along a row or column, like a rook.\n• Bia ♙ (P): one step forward, captures one step diagonally forward. Pawns start on the third row, never move two steps, and turn into a Met as soon as they reach the sixth row (the enemy pawns' starting row).\n\nNo castling, no en passant. The two Khuns start on different files (d1 and e8).\n\nThe game is drawn when only the kings are left, or after 64 moves by each side without a capture or a pawn move (a simple form of the Thai counting rule).\n\nTap a piece, then tap where it goes.",
-        new = function() return { b = setup(), turn = 1, ply = 0, quiet = 0 } end,
+        new = newState,
         moves = moves, play = play, over = over, eval = eval,
         result_text = function(s, r) if r == 0 then return "Draw" end end,
         status = function(s) if inCheck(s.b, s.turn) then return "Check!" end end,

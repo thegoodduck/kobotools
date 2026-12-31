@@ -6,7 +6,10 @@ return function(on_close)
     local R = dofile(here .. "/rules.lua")
     K.seed()
     local st = K.settings("spite")
-    local tally = st:readSetting("tally") or { w = 0, l = 0, d = 0 }
+    local tally = st:readSetting("tally")
+    -- a damaged tally keeps what is readable; the rest restarts at 0
+    if type(tally) ~= "table" then tally = {} end
+    for _, k in ipairs{ "w", "l", "d" } do if type(tally[k]) ~= "number" or tally[k] < 0 then tally[k] = 0 end end
     local MAXTURNS = 400
     local G, sel, busy, over, msg, turns
     local GB
@@ -31,8 +34,19 @@ return function(on_close)
         msg = nil
         status(); GB.redraw(true)
     end
-    local cpuTurn
-    local function startTurn(p)
+    local cpuTurn, startTurn, cpuIdle
+    -- with an empty hand and nothing left to draw you can't discard to end the turn: once nothing
+    -- else can be played either, the turn passes (and when neither side can do anything, it's a draw)
+    local function passIfStuck()
+        if over or G.turn ~= 1 or #G.p[1].hand > 0 then return false end
+        for _, src in ipairs(R.sources(G, 1)) do
+            local c = R.cardAt(G, 1, src)
+            for b = 1, R.NB do if c and R.fits(c, G.build[b]) then return false end end
+        end
+        if cpuIdle then finish(0) else msg = "No cards left to draw or play: your turn passes"; startTurn(2) end
+        return true
+    end
+    function startTurn(p)
         G.turn = p
         turns = turns + 1
         if turns > MAXTURNS then return finish(0) end
@@ -40,23 +54,27 @@ return function(on_close)
         sel = nil
         if p == 2 then return cpuTurn() end
         msg = "Your turn: play cards onto the centre, then discard one to end the turn"
+        if passIfStuck() then return end
         status(); GB.redraw(turns % 8 == 1)
     end
     function cpuTurn()
         busy = true
         status(); GB.redraw()
+        local played = 0
         local function stepPlay()
             if not busy or over then return end
             local src, b = R.nextPlay(G, 2)
             if src then
                 local c = R.cardAt(G, 2, src)
                 R.build(G, 2, src, b)
+                played = played + 1
                 msg = "The computer plays " .. RN[c.r] .. K.SUITS[c.s] .. (src.kind == "pay" and " from its pay-off pile" or "")
                 if R.won(G, 2) then busy = false; return finish(2) end
                 GB.redraw()
                 UIManager:scheduleIn(0.9, stepPlay)
                 return
             end
+            cpuIdle = played == 0 and #G.p[2].hand == 0
             if #G.p[2].hand > 0 then
                 local i, d = R.chooseDiscard(G, 2)
                 R.discard(G, 2, i, d)
@@ -178,6 +196,7 @@ return function(on_close)
                         msg = nil
                         sel = nil
                         if R.won(G, 1) then return finish(1) end
+                        if passIfStuck() then return end
                         status(); return GB.redraw()
                     end
                     msg = "That pile needs " .. RN[#G.build[b] + 1] .. " (or a K)" .. (c and (", not " .. RN[c.r]) or "")
@@ -239,4 +258,5 @@ return function(on_close)
     status()
     GB.show()
     if G and G.turn == 2 and not busy and not over then cpuTurn() end
+    if G and G.turn == 1 and not busy and not over then passIfStuck() end
 end

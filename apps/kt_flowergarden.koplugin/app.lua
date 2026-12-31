@@ -4,6 +4,23 @@ return function(on_close)
     K.seed()
     local st = K.settings("flowergarden")
     local stats = st:readSetting("stats", { games = 0, wins = 0 })
+    -- a damaged tally keeps what is readable
+    if type(stats) ~= "table" then stats = {} end
+    if type(stats.games) ~= "number" then stats.games = 0 end
+    if type(stats.wins) ~= "number" then stats.wins = 0 end
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    local function okPile(p)
+        if type(p) ~= "table" then return false end
+        for _, c in ipairs(p) do if type(c) ~= "table" or not okn(c.r, 1, 13) or not okn(c.s, 1, 4) then return false end end
+        return true
+    end
+    -- a damaged saved deal is replaced by a new one instead of stopping the app from opening
+    local function okSaved(t)
+        if type(t) ~= "table" or type(t.beds) ~= "table" or #t.beds ~= 6 or not okPile(t.bouquet) or type(t.found) ~= "table" or not okn(t.moves, 0, math.huge) then return false end
+        for i = 1, 6 do if not okPile(t.beds[i]) then return false end end
+        for i = 1, 4 do if not okn(t.found[i], 0, 13) then return false end end
+        return true
+    end
     local beds, bouquet, found, sel, hist, moves, over, G
 
     local function deal()
@@ -212,7 +229,7 @@ return function(on_close)
     end
     local saved = st:readSetting("game")
     local ok = false
-    if type(saved) == "table" and type(saved.beds) == "table" and type(saved.bouquet) == "table" and type(saved.found) == "table" then
+    if okSaved(saved) then
         ok = pcall(restore, saved)
         ok = ok and #beds == 6
     end

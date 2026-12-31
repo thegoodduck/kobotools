@@ -1,6 +1,17 @@
 -- Meter Readings: Log electricity, gas and water meter readings; see daily use and costs as colour charts
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     local st = K.settings("meters")
     local s = st:readSetting("s") or { kind = 1, logs = { {}, {}, {} }, price = { 0.15, 0.40, 2.5 } }
     local KINDS = { { "Electricity", "kWh", K.C.orange }, { "Gas", "m³", K.C.red }, { "Water", "m³", K.C.blue } }
@@ -74,10 +85,10 @@ return function(on_close)
               K.viewer(k[1] .. " readings", #out > 0 and table.concat(out, "\n") or "No readings yet.")
           end },
           { text = "＋ Reading", callback = function() K.form(KINDS[s.kind][1] .. " reading", { { "Meter value", "", num = true }, { "Date", K.today() } }, function(v)
-              local val = tonumber(v[1]); if not val then return end
+              local val = typed(v[1], "Meter value"); if not val then return end
               table.insert(s.logs[s.kind], { v = val, d = K.dayNum(v[2]) and v[2] or K.today() }); save(); G.redraw()
           end) end },
-          { text = "Price…", callback = function() K.input("Price per " .. KINDS[s.kind][2], "", function(t) local p = tonumber(t); if p then s.price[s.kind] = p; save(); G.redraw() end end, tostring(s.price[s.kind]), true) end },
+          { text = "Price…", callback = function() K.input("Price per " .. KINDS[s.kind][2], "", function(t) local p = typed(t, "Price"); if p then s.price[s.kind] = p; save(); G.redraw() end end, tostring(s.price[s.kind]), true) end },
           { text = "Delete latest", callback = function()
               local log = s.logs[s.kind]
               if #log == 0 then return end

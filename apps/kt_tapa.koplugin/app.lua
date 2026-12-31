@@ -7,8 +7,14 @@ return function(on_close)
     local st = K.settings("tapa")
     local SIZES = { 6, 7, 8, 10 }
     local LEVELS = { "Easy 6×6", "Medium 7×7", "Hard 8×8", "Expert 10×10" }
-    local level = st:readSetting("level") or 1
-    local solved = st:readSetting("solved") or { 0, 0, 0, 0 }
+    -- a damaged file must not stop the app from opening: bad settings go back to defaults, the solved
+    -- counts keep every readable number, and a bad saved puzzle is dropped for a new one (checked below)
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    local level = st:readSetting("level")
+    if not okn(level, 1, #SIZES) then level = 1 end
+    local solved = st:readSetting("solved")
+    if type(solved) ~= "table" then solved = {} end
+    for i = 1, #SIZES do if not okn(solved[i], 0, 1e9) then solved[i] = 0 end end
     -- cur: 0 empty, 1 shaded, 2 dot (sure it is white)
     local N, clues, sol, cur, undo, done, showErr
     local G
@@ -27,7 +33,7 @@ return function(on_close)
     end
     local function newPuzzle(after)
         N = SIZES[level]
-        K.work("Making a " .. N .. "×" .. N .. " puzzle…", function() return E.generate(N) end, function(c, s)
+        K.busy("Making a " .. N .. "×" .. N .. " puzzle…", function() return E.generate(N) end, function(c, s)
             if not c then return K.info("Couldn't make a puzzle, try again.") end
             clues, sol = c, s
             cur, undo, done, showErr = {}, {}, false, false
@@ -153,8 +159,18 @@ return function(on_close)
         save(); status(); G.redraw(done)
     end
     local function fresh() newPuzzle(function() status(); G.redraw(true) end) end
+    local function okSaved(t)
+        if type(t) ~= "table" or t.N ~= SIZES[level] or type(t.clues) ~= "table" or type(t.cur) ~= "table" or type(t.sol) ~= "table" then return false end
+        local n = t.N * t.N
+        for i = 1, n do if not okn(t.cur[i], 0, 2) or not okn(t.sol[i], 0, 1) then return false end end
+        for _, p in ipairs(t.clues) do
+            if type(p) ~= "table" or not okn(p[1], 1, n) or type(p[2]) ~= "table" or #p[2] < 1 or #p[2] > 4 then return false end
+            for _, v in ipairs(p[2]) do if not okn(v, 0, 8) then return false end end
+        end
+        return true
+    end
     local saved = st:readSetting("game")
-    if type(saved) == "table" and saved.N == SIZES[level] and type(saved.clues) == "table" and type(saved.cur) == "table" and type(saved.sol) == "table" then
+    if okSaved(saved) then
         N, sol, cur = saved.N, saved.sol, saved.cur
         clues = {}
         for _, p in ipairs(saved.clues) do clues[p[1]] = p[2] end

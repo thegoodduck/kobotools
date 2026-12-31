@@ -1,6 +1,17 @@
 -- Star Chart: A colourful weekly reward chart for kids: tap to give stars, set a goal and see the totals
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     local st = K.settings("starchart")
     local kids = st:readSetting("kids") or { "Alex", "Sam" }
     local stars = st:readSetting("stars") or {}
@@ -11,7 +22,7 @@ return function(on_close)
     local function save() st:saveSetting("kids", kids); st:saveSetting("stars", stars); st:saveSetting("goal", goal); st:flush() end
     local function monday()
         local today = K.dayNum(K.today())
-        local wd = (tonumber(os.date("%w", today * 86400 + 43200)) + 6) % 7
+        local wd = (tonumber(K.dayDate("%w", today)) + 6) % 7
         return today - wd + week * 7
     end
     local function starPoly(bb, cx, cy, r, col)
@@ -23,8 +34,8 @@ return function(on_close)
     local function paint(bb, x, y, w, h)
         local m = monday()
         local cw, rh = geom(w, h)
-        K.drawText(bb, "Week of " .. os.date("%d %b %Y", m * 86400 + 43200), 30, x, y + 4, w, 40, K.C.navy, true)
-        for d = 0, 6 do K.drawText(bb, os.date("%a", (m + d) * 86400 + 43200), 22, x + 150 + d * cw, y + 46, cw, 30, K.DARK, true) end
+        K.drawText(bb, "Week of " .. K.dayDate("%d %b %Y", m), 30, x, y + 4, w, 40, K.C.navy, true)
+        for d = 0, 6 do K.drawText(bb, K.dayDate("%a", (m + d)), 22, x + 150 + d * cw, y + 46, cw, 30, K.DARK, true) end
         for i, kname in ipairs(kids) do
             local ky = y + 80 + (i - 1) * rh
             local col = KC[(i - 1) % #KC + 1]
@@ -61,6 +72,6 @@ return function(on_close)
     G = K.game{ title = "Star Chart", color = K.C.orange, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "◀ Week", callback = function() week = week - 1; G.redraw() end }, { text = "This week", callback = function() week = 0; G.redraw() end }, { text = "Week ▶", callback = function() week = week + 1; G.redraw() end } },
         { { text = "Children…", callback = function() K.input("Names, separated by commas (up to 6)", "", function(t) local n = {} for p in t:gmatch("[^,]+") do p = p:gsub("^%s+", ""):gsub("%s+$", ""); if p ~= "" and #n < 6 then n[#n + 1] = p end end if #n > 0 then kids = n; save(); G.redraw(true) end end, table.concat(kids, ", ")) end },
-          { text = "Weekly goal", callback = function() K.input("Stars needed for the weekly reward", "", function(t) local v = tonumber(t); if v and v > 0 then goal = math.floor(v); save(); G.redraw() end end, tostring(goal), true) end } } } }
+          { text = "Weekly goal", callback = function() K.input("Stars needed for the weekly reward", "", function(t) local v = typed(t, "Weekly goal", true); if v and v > 0 then goal = math.floor(v); save(); G.redraw() end end, tostring(goal), true) end } } } }
     G.set("Tap a day to add a star (up to 3; a 4th tap clears)"); G.show()
 end

@@ -404,3 +404,111 @@ Five helpers worked in parallel on separate parts; their branches were merged in
   fail to open on a damaged saved file; Checklists and Budget keep every readable entry. Kakuro's generator
   can no longer loop forever. About 45 more apps still fail on deliberately damaged saves (listed in the notes).
 - Nothing in this round was tested on a real Kobo.
+
+## Round 32 — five more helpers (Dec 30)
+- **Damaged saves, 95 more apps**: a saved file that was cut short, lost fields or had wrong types no
+  longer locks these apps with an error (games, solitaires, puzzles, duel games, and everyday apps such as
+  Baby Log, Net Worth, Pet Care, Routines, Home Upkeep, Recipe Cost, Pocket Pet, Grapher, Tournament
+  Bracket). A damaged saved game is replaced by a new one; what the user typed is repaired in place,
+  keeping every readable entry. Tests: every app × seeds 11, 42, 99 × 400 taps, then each of 3 kinds of
+  damage and reopen: 0 errors (over 1,100 runs); good saves still resume unchanged.
+- **Lumen** (new game): a duel of lamps against the computer on a 7×7 board with rocks. Lamps light their
+  row and column, the side shining more lamps on a square owns it, and a rival lamp caught between two of
+  yours turns. Three levels, Hint, Undo, records. Tests: 55 checks plus 1,500 random games and level matches.
+- **Numbers Round**: Declare finds the best answer about 140× faster (3.3 ms average instead of 470 ms;
+  the old worst case was 15 s), same answers on 3,000 compared rounds. Shown solutions now bracket a
+  divisor that is itself a product or quotient (one was being shown in a way that read as another number).
+- **Kakuro**: New makes a puzzle in tens of milliseconds instead of 1.2 s, and every puzzle now has exactly
+  one solution and can be solved by logic alone (the old generator rarely managed a unique one).
+- **Prowl**: heists are made about twice as fast (worst case 104 ms → about 40 ms), the same heists as before.
+- Full test run: 804 apps pass under ktmock, all test files pass. Nothing tested on a real Kobo.
+
+## Round 33 — ten helpers at once (Dec 30)
+**Bugs fixed that players would have seen**
+- **Yukon, Scorpion**: a win was counted again on every later tap (12 wins for one game in a test). Yukon's
+  Auto could leave a card picked after sending it home, and the next tap crashed the app.
+- **Pyramid**: "Pyramid cleared!" could appear with cards still on it (waste Kings and pairs were counted).
+- **Accordion**: the last 4 cards of the deal were not drawn (48 of 52 on screen).
+- **TriPeaks**: the stock and waste hung into the button row. **Yukon, La Belle Lucie**: long columns and fans
+  ran off the board. **La Belle Lucie**: a merci tap beside a fan used up the merci for nothing.
+- **Spite and Malice**: a turn could get stuck with an empty hand and nothing to draw.
+- **Forty Thieves**: "Too many cards to move at once" was overwritten before you could read it.
+- **Senet**: a pawn already borne off made a false wall with pawns on 29 and 30, blocking legal exits.
+- **Ataxx**: a game could go on forever (now the usual 50-move draw). **Capture Five**: draws were called with
+  free points left on the board.
+- **Star Battle, Light Up, Futoshiki, Kakurasu, Bimaru, Slitherlink**: most generated puzzles had more than
+  one answer (for example none of 300 Star Battle puzzles from 8×8 up were unique); every puzzle now has
+  exactly one. **Takuzu**: most answers repeated a row or column.
+- **Bills**: due days 29–31 silently became the 28th, "due today" read "due in 1d", and overdue bills showed
+  next month's date. **Birthdays**: a Feb 29 birthday showed an age one year too high on Mar 1.
+  **Habits**: streaks broke at daylight-saving changes in some time zones. **Calculator**: keys like π then e
+  gave errors, and Ans after a number was glued on as digits (2, Ans=5 gave 25). **Expenses**: 0.004 was saved
+  as $0.00 and totals now add in cents. **Year Progress**: off by up to 4% on DST days, "1 days left".
+  **Medication Log**: renaming a medicine reset today's doses (inviting a second dose). **Day Planner**: hour
+  rows were 60 px, now 120 px. **Sticky Notes**: deleting the last note left an empty page.
+- **Random numbers** in Bastion, Delve, Hamlet, Outpost, Vanguard, Lander and 8 art apps lost precision, so
+  almost every seed fell into one 10,466-step cycle and neighbouring days repeated patterns; now exact.
+  Daily runs are still the same for everyone on a date, but differ from before. **Word Guess**: the daily
+  word list no longer repeats after 62 days (each word once per 397-day round).
+**Shared kit**: a damaged saved file no longer crashes any of the 46 two-player duel games, the 121 apps that
+resume a game, or the 18 record-list apps (bad mode or level falls back to defaults; a failed restore goes
+back to a fresh game).
+**New**
+- **Leadlight** (new game): solitaire stained glass from dice: draft a colour and a row or column each
+  round, fill panels to their rule (one colour, all different, exact sum) in 18 rounds. Daily window, ribbons,
+  Hint, Undo.
+- **Launcher**: your own named Groups of apps (up to 8), each a row on Home (press and hold an app, Groups…).
+  A Text size setting (Normal / Large) for bigger names and tiles. Search matches initials ("gol" finds Game
+  of Life) and puts the apps you open most first among equal matches.
+- **Tests**: new rules tests for 59 more games (Shogi, Xiangqi, Makruk perft all match published counts;
+  Amazons 2,176 first moves; Ataxx perft matches) and 7 everyday apps. ktmock now taps the real board, keeps
+  timers, and has an opt-in moving clock.
+Nothing in this round was tested on a real Kobo.
+
+## Round 34 — five helpers (Dec 30)
+**Bugs fixed that players would have seen**
+- **Masyu**: when making a puzzle took long (more often on the slower Kobo), it handed out puzzles with 2 or
+  more loops, and Hint would then call a valid loop "wrong". Every puzzle now has exactly one loop, and 8×8
+  is made in about 0.15 s instead of 2.3 s. **Train Tracks**: two generator slips fixed.
+- **Yukon, Scorpion, Beleaguered Castle, TriPeaks, Canfield**: Undo after a win now takes the win back, so a
+  deal counts as won once. **Bisley**: long columns no longer run into the lower band.
+- **Euchre, Spades, Kuromasu, Outpost**: a damaged saved game now gives a fresh game instead of errors.
+- **Everyday apps**: Chore Rota repeated last week's chores at New Year (ISO week 53 → 1); Gratitude's
+  streak read 0 every morning; Trip Itinerary sorted 10:00 before 9:00 and crashed on a text date;
+  Subscriptions counted yearly ones as monthly (12× too high); Money Jars hid cents and drifted; Goals said
+  "-3 days left"; Time Tracker stopped the timer on any Adjust and Reset didn't reset; Sleep Log read
+  "23h30"/"11pm" as 0 h; Workout Log counted future workouts; Exam Countdown showed unreadable dates as TODAY;
+  Book Log re-dated finished books; Car Log, Water, Reading Plan, Math Drill, Periodic Table (f-block labels,
+  bohrium), Priority Matrix and Mood Tracker fixes too.
+- **Decimal commas**: number fields in record apps (bills, fuel, weight, subscriptions…) and the 58
+  calculator apps now read "12,50" as 12.5. Before, it was silently saved as 0. Unreadable numbers are
+  refused with a message. The calculator apps no longer crash on a damaged inputs file.
+- **Dates**: day numbers in the shared kit now use calendar arithmetic (they were a day off at UTC±12), and 19
+  apps that draw dates use the kit's new date helper, so dates stay right from UTC−12 to UTC+14.
+- **Tests**: puzzle-uniqueness tests with independent solvers for 12 more logic puzzles (all pass);
+  scripted UI tests now close dialogs like a user would; 17 new everyday-app tests.
+Nothing in this round was tested on a real Kobo.
+
+## Round 35 — last round, five helpers (Dec 30)
+- **No Wi-Fi prompt for offline work**: 25 puzzle and drawing apps (Creek, Moon or Sun, Tapa, Easy as ABC,
+  Yin-Yang, Heyawake, Codeword, Numbrix, Country Road, Nurimisaki, Yajilin, Palisade, Killer Sudoku, Tracks,
+  Shakashaka, Ulam spiral, LITS, Hidoku, Slant, Takuzu, Generative art, L-system, Tartan, Harmonograph,
+  Colouring book) no longer go through KOReader's network check when making a puzzle or drawing, so they
+  never ask to turn Wi-Fi on. Tests: 0 network calls in 100 mock runs (Creek made 7 before).
+- **Decimal commas in 45 more apps**: money and measures typed as "12,50" are read as 12.5 (Lift Log, Debt
+  Payoff, Price Book, Split Bills, Budget, Money Jars and 14 more); whole-number fields read "1,000" as 1000
+  (25 apps). Unreadable text now gets a message naming the field instead of being ignored or saved as 0.
+  21 new scripted UI tests, all failing on the old code.
+- **Weight Log**: kg/lb setting and an optional height that shows BMI (its description promised BMI).
+  **Subscriptions**: shows the next renewal on or after today (a March monthly renewal no longer reads March in
+  December). **Daily Log**: Feb 29 memories show on Feb 28 in other years. **Plant Care**: an unreadable
+  "last watered" date is flagged, not treated as today. **Goals**: pages of full-size rows, so every goal is
+  reachable.
+- **Real KOReader colours**: Expenses, Kanban, Ruler and Pipes used grey names KOReader doesn't have
+  (COLOR_GRAY_C, COLOR_GRAY_8), which are nil on the Kobo; now real names (checked against koreader-base).
+- **Rules**: Ninuki's first stone must go in the centre for a human too, as its rules say; Lines of Action
+  passes when blocked instead of losing (standard rule); FreeCell's random deals skip #11982, the one
+  unsolvable deal; 2048 allows one Undo after game over; Book Cover shapes stay on the cover.
+- **Docs**: a new user guide, docs/guide.md (launcher, Updates, System Monitor, the 8 new games, what is
+  tested), linked from the README.
+Nothing in this round was tested on a real Kobo.

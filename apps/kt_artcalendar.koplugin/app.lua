@@ -6,10 +6,19 @@ return function(on_close)
     local month = K.dayNum(K.today())
     local seed = st:readSetting("seed", 7)
     local G
-    local function ym(dn) local t = os.date("*t", dn * 86400 + 43200); return t.year, t.month end
+    -- start state from the seed: an exact LCG step (1103515245 split in 16-bit halves), then low half x high
+    -- half, so seeds next to each other (Next, months) do not give pictures that step through the same pattern
+    local function mixSeed(x)
+        local function lcg(v) return ((v * 16838 % 32768) * 65536 + v * 20077 + 12345) % 2147483648 end
+        x = lcg(math.floor(x) % 2147483648)
+        x = (x + (x % 65536) * math.floor(x / 65536) + 1) % 2147483648
+        return lcg(lcg(x))
+    end
+    local function ym(dn) local t = K.dayDate("*t", dn); return t.year, t.month end
     local function art(bb, x, y, w, h, m)
-        local state = seed + m * 97
-        local function rnd() state = (state * 1103515245 + 12345) % 2147483648; return state / 2147483648 end
+        local state = mixSeed(seed + m * 97)
+        -- exact LCG: 1103515245 split in 16-bit halves (a plain multiply passes 2^53 and loses bits)
+        local function rnd() state = ((state * 16838 % 32768) * 65536 + state * 20077 + 12345) % 2147483648; return state / 2147483648 end
         local seasons = { { 150, 190, 230 }, { 170, 200, 240 }, { 180, 230, 180 }, { 200, 240, 170 }, { 230, 240, 150 }, { 250, 220, 120 }, { 250, 200, 110 }, { 250, 180, 100 }, { 240, 160, 90 }, { 220, 120, 70 }, { 170, 140, 130 }, { 160, 180, 220 } }
         local c = seasons[m]
         for py = 0, h - 1, 6 do local t = py / h; K.fill(bb, x, y + py, w, 6, K.rgb(math.floor(c[1] * (1 - t * 0.3)), math.floor(c[2] * (1 - t * 0.3)), math.floor(c[3]))) end
@@ -30,8 +39,8 @@ return function(on_close)
         K.fill(bb, x, y + ah, w, h - ah, K.WHITE)
         local first = K.dayNum(string.format("%04d-%02d-01", yr, mo))
         local nextm = K.dayNum(string.format("%04d-%02d-01", mo == 12 and yr + 1 or yr, mo == 12 and 1 or mo + 1))
-        local wd = (tonumber(os.date("%w", first * 86400 + 43200)) + 6) % 7
-        K.drawText(bb, os.date("%B %Y", first * 86400 + 43200):upper(), 44, x, y + ah + 10, w, 60, K.BLACK, true)
+        local wd = (tonumber(K.dayDate("%w", first)) + 6) % 7
+        K.drawText(bb, K.dayDate("%B %Y", first):upper(), 44, x, y + ah + 10, w, 60, K.BLACK, true)
         local cw = math.floor((w - 20) / 7)
         local ch = math.floor((h - ah - 120) / 6)
         for i, n in ipairs({ "MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN" }) do K.drawText(bb, n, 20, x + 10 + (i - 1) * cw, y + ah + 74, cw, 30, i >= 6 and K.C.red or K.DARK, true) end

@@ -7,8 +7,14 @@ return function(on_close)
     local st = K.settings("tracks")
     local SIZES = { 6, 8, 10 }
     local LEVELS = { "Easy 6×6", "Medium 8×8", "Hard 10×10" }
-    local level = st:readSetting("level") or 1
-    local solved = st:readSetting("solved") or { 0, 0, 0 }
+    -- a damaged file must not stop the app from opening: bad settings go back to defaults, the solved
+    -- counts keep every readable number, and a bad saved puzzle is dropped for a new one (checked below)
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    local level = st:readSetting("level")
+    if not okn(level, 1, #SIZES) then level = 1 end
+    local solved = st:readSetting("solved")
+    if type(solved) ~= "table" then solved = {} end
+    for i = 1, #SIZES do if not okn(solved[i], 0, 1e9) then solved[i] = 0 end end
     local N, P, uh, uv, cross, undo, done, showErr
     local G
 
@@ -39,7 +45,7 @@ return function(on_close)
     end
     local function newPuzzle(after)
         N = SIZES[level]
-        K.work("Laying out a " .. N .. "×" .. N .. " track…", function() return E.generate(N) end, function(p)
+        K.busy("Laying out a " .. N .. "×" .. N .. " track…", function() return E.generate(N) end, function(p)
             P = p
             P.h, P.v = full(p.h), full(p.v)
             uh, uv, cross = full(), full(), {}
@@ -178,13 +184,32 @@ return function(on_close)
         save(); status(); G.redraw(done)
     end
     local function fresh() newPuzzle(function() status(); G.redraw(true) end) end
+    local function okSaved(t)
+        if type(t) ~= "table" or t.N ~= SIZES[level] or not okn(t.A, 1, t.N) or not okn(t.B, 1, t.N) then return false end
+        local n = t.N * t.N
+        for _, k in ipairs({ "sh", "sv", "uh", "uv" }) do
+            if type(t[k]) ~= "table" then return false end
+            for i = 1, n do if t[k][i] ~= 0 and t[k][i] ~= 1 then return false end end
+        end
+        for _, k in ipairs({ "rows", "cols" }) do
+            if type(t[k]) ~= "table" then return false end
+            for i = 1, t.N do if not okn(t[k][i], 0, t.N) then return false end end
+        end
+        if type(t.given) ~= "table" or type(t.cross) ~= "table" then return false end
+        for _, g in ipairs(t.given) do
+            if type(g) ~= "table" or not okn(g[1], 1, n) or type(g[2]) ~= "table" then return false end
+            for s = 1, 4 do if g[2][s] ~= 0 and g[2][s] ~= 1 then return false end end
+        end
+        for _, i in ipairs(t.cross) do if not okn(i, 1, n) then return false end end
+        return true
+    end
     local saved = st:readSetting("game")
-    if type(saved) == "table" and saved.N == SIZES[level] and type(saved.uh) == "table" and type(saved.sh) == "table" then
+    if okSaved(saved) then
         N = saved.N
         P = { N = N, A = saved.A, B = saved.B, rows = saved.rows, cols = saved.cols, given = {}, h = saved.sh, v = saved.sv }
-        for _, g in ipairs(saved.given or {}) do P.given[g[1]] = g[2] end
+        for _, g in ipairs(saved.given) do P.given[g[1]] = g[2] end
         uh, uv, cross = saved.uh, saved.uv, {}
-        for _, i in ipairs(saved.cross or {}) do cross[i] = true end
+        for _, i in ipairs(saved.cross) do cross[i] = true end
         undo, done, showErr = {}, false, false
     end
     G = K.game{ title = "Train Tracks", color = K.rgb(0x5A, 0x4A, 0x2A), paint = paint, tap = tap, on_close = on_close, rows = {

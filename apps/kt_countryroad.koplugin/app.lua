@@ -8,8 +8,14 @@ return function(on_close)
     local st = K.settings("countryroad")
     local SIZES = { 6, 8, 10 }
     local LEVELS = { "Easy 6×6", "Medium 8×8", "Hard 10×10" }
-    local level = st:readSetting("level") or 1
-    local solved = st:readSetting("solved") or { 0, 0, 0 }
+    -- a damaged file must not stop the app from opening: bad settings go back to defaults, the solved
+    -- counts keep every readable number, and a bad saved puzzle is dropped for a new one (checked below)
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    local level = st:readSetting("level")
+    if not okn(level, 1, #SIZES) then level = 1 end
+    local solved = st:readSetting("solved")
+    if type(solved) ~= "table" then solved = {} end
+    for i = 1, #SIZES do if not okn(solved[i], 0, 1e9) then solved[i] = 0 end end
     local N, P, ux, uh, uv, undo, done, showErr, numAt
     local stepNo = 0
     local G
@@ -33,7 +39,7 @@ return function(on_close)
     end
     local function newPuzzle(after)
         N = SIZES[level]
-        K.work("Drawing up a " .. N .. "×" .. N .. " map…", function()
+        K.busy("Drawing up a " .. N .. "×" .. N .. " map…", function()
             local p
             for _ = 1, 20 do p = E.generate(N, Y.randomLoop) if p then break end end
             return p
@@ -178,11 +184,24 @@ return function(on_close)
         save(); status(); G.redraw(done)
     end
     local function fresh() newPuzzle(function() status(); G.redraw(true) end) end
+    local function okSaved(t)
+        if type(t) ~= "table" or t.N ~= SIZES[level] or not okn(t.nreg, 1, t.N * t.N) then return false end
+        local n = t.N * t.N
+        for _, k in ipairs({ "h", "v", "ux", "uh", "uv" }) do
+            if type(t[k]) ~= "table" then return false end
+            for i = 1, n do if t[k][i] ~= 0 and t[k][i] ~= 1 then return false end end
+        end
+        if type(t.reg) ~= "table" then return false end
+        for i = 1, n do if not okn(t.reg[i], 1, t.nreg) then return false end end
+        if type(t.num) ~= "table" then return false end
+        for _, q in ipairs(t.num) do if type(q) ~= "table" or not okn(q[1], 1, t.nreg) or not okn(q[2], 0, n) then return false end end
+        return true
+    end
     local saved = st:readSetting("game")
-    if type(saved) == "table" and saved.N == SIZES[level] and type(saved.ux) == "table" and type(saved.reg) == "table" then
+    if okSaved(saved) then
         N = saved.N
         P = { N = N, reg = saved.reg, nreg = saved.nreg, num = {}, h = saved.h, v = saved.v }
-        for _, q in ipairs(saved.num or {}) do P.num[q[1]] = q[2] end
+        for _, q in ipairs(saved.num) do P.num[q[1]] = q[2] end
         prep()
         ux, uh, uv = saved.ux, saved.uh, saved.uv
         undo, done, showErr = {}, false, false

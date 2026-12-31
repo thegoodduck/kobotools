@@ -1,6 +1,17 @@
 -- Reading Challenge: Yearly book goal with a colour shelf of finished books and pace tracking
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     local st = K.settings("readchallenge")
     local year = tostring(os.date("%Y"))
     local data = st:readSetting("data") or {}
@@ -35,7 +46,7 @@ return function(on_close)
     G = K.game{ title = "Reading Challenge " .. year, color = K.C.blue, paint = paint, on_close = on_close, rows = {
         { { text = "＋ Finished a book", bg = K.C.lgreen, callback = function() K.form("Finished book", { { "Title", "" }, { "Author", "" } }, function(v)
             if v[1] ~= "" then table.insert(D().books, { t = v[1], a = v[2], d = K.today() }); save(); G.redraw() end end) end },
-          { text = "Goal…", callback = function() K.input("Books this year", "", function(t) D().goal = math.max(1, math.floor(tonumber(t) or D().goal)); save(); G.redraw(true) end, tostring(D().goal), true) end },
+          { text = "Goal…", callback = function() K.input("Books this year", "", function(t) local n = typed(t, "Books this year", true); if n then D().goal = math.max(1, n); save(); G.redraw(true) end end, tostring(D().goal), true) end },
           { text = "List", callback = function()
             local t = {} for i, b in ipairs(D().books) do t[i] = i .. ". " .. b.t .. (b.a ~= "" and (" — " .. b.a) or "") .. "  (" .. b.d .. ")" end
             K.viewer("Books " .. year, #t > 0 and table.concat(t, "\n") or "None yet") end },

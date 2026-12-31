@@ -31,7 +31,7 @@ return function(on_close)
     end
     pad = K.drawpad(W, H, K.WHITE, {})
     local function describe() local t = {} for _, s in ipairs(sett) do t[#t + 1] = ({ "R", "Nv", "G", "Y", "K", "W", "B", "Br", "P", "O" })[s.c] .. s.w end return table.concat(t, " ") end
-    local function redo() K.work("Weaving…", weave, function() G.set("Sett: " .. describe()); G.redraw(true) end) end
+    local function redo() K.busy("Weaving…", weave, function() G.set("Sett: " .. describe()); G.redraw(true) end) end
     G = K.game{ title = "Tartan Maker", color = K.C.red, board_widget = pad, on_close = on_close, rows = {
         { { text = "New tartan", bg = K.C.lred, callback = function() randomSett(); redo() end },
           { text = "Swap colours", callback = function() for _, s in ipairs(sett) do s.c = math.random(#PAL) end redo() end },

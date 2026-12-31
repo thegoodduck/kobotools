@@ -2,6 +2,12 @@
 -- State lives in KT.dataDir("kanban")/state.lua.
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local plugin_dir = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or "."
+-- first n bytes of s, never ending inside a UTF-8 character
+local function ucut(s, n)
+    if #s <= n then return s end
+    while n > 0 and (s:byte(n + 1) or 0) >= 0x80 and (s:byte(n + 1) or 0) < 0xC0 do n = n - 1 end
+    return s:sub(1, n)
+end
 
 return function(on_close)
     local KT = package.loaded["kt_common"]
@@ -93,7 +99,7 @@ return function(on_close)
                 save(); app:rebuild()
             end)
         end }
-        UI.sheet(card.text:sub(1, 60), items)
+        UI.sheet(ucut(card.text, 60), items)
     end
 
     local function newBoard()
@@ -212,9 +218,9 @@ return function(on_close)
                     UI.tappable(label, inner - 140, row_h - 8, function()
                         current = i; view = "board"; col = 1; page = 1; save(); app:rebuild() end,
                         function() boardSheet(i) end),
-                    UI.btn{ text = "...", w = 110, h = 76, size = 30, cb = function() boardSheet(i) end },
+                    UI.btn{ text = "...", w = 110, h = 84, size = 30, cb = function() boardSheet(i) end },
                 }, 0),
-                UI.hline(inner, Blitbuffer.COLOR_GRAY_C),
+                UI.hline(inner, Blitbuffer.COLOR_LIGHT_GRAY),
             }, 0)
         end
         local area = UI.fixed(UI.vcol(rows, 0), inner, per * row_h + 10)

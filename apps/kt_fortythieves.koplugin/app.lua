@@ -4,6 +4,9 @@ return function(on_close)
     K.seed()
     local st = K.settings("fortythieves")
     local stats = st:readSetting("stats", { games = 0, wins = 0 })
+    -- damaged counts read as 0; readable ones are kept
+    if type(stats) ~= "table" then stats = {} end
+    for _, k in ipairs{ "games", "wins" } do if type(stats[k]) ~= "number" or stats[k] < 0 then stats[k] = 0 end end
     local NC = 10
     local cols, found, stock, waste, sel, hist, moves, over, G
     -- found[f] = { s = suit, r = top rank } or nil; cards { r = 1..13, s = 1..4 }
@@ -192,7 +195,12 @@ return function(on_close)
             if t.found or t.col then
                 local r = moveTo(t.found and { found = true } or { col = t.col })
                 if r == true then return after() end
-                if r == "cap" then G.set("Too many cards to move at once: free a column first") end
+                if r == "cap" then
+                    -- say why, rather than picking up the tapped column (which hid this message)
+                    sel = nil
+                    G.set("Too many cards to move at once: free a column first")
+                    return G.redraw()
+                end
             end
             sel = nil
             G.redraw()
@@ -234,7 +242,18 @@ return function(on_close)
     end
 
     local saved = st:readSetting("game")
-    if type(saved) == "table" and type(saved.cols) == "table" and type(saved.stock) == "table" and type(saved.found) == "table" then
+    -- a damaged saved deal is replaced by a new one instead of stopping the app from opening
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    local function okCard(c) return type(c) == "table" and okn(c.r, 1, 13) and okn(c.s, 1, 4) end
+    local function okPile(p) if type(p) ~= "table" then return false end for _, c in ipairs(p) do if not okCard(c) then return false end end return true end
+    local function okSaved(t)
+        if type(t) ~= "table" or type(t.cols) ~= "table" or type(t.found) ~= "table" or type(t.moves) ~= "number" then return false end
+        if not okPile(t.stock) or not okPile(t.waste) then return false end
+        for i = 1, NC do if not okPile(t.cols[i]) then return false end end
+        for i = 1, 8 do if t.found[i] ~= nil and not okCard(t.found[i]) then return false end end
+        return true
+    end
+    if okSaved(saved) then
         local ok = pcall(function() restore(saved) end)
         if ok then sel, hist, over = nil, {}, false else deal() end
     else

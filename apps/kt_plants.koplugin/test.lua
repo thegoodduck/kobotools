@@ -1,0 +1,40 @@
+-- Plant Care: due days, unreadable dates, order. Run from the repo root: luajit apps/kt_plants.koplugin/test.lua
+local E = dofile("tools/lib/engine.lua")("apps/kt_plants.koplugin/app.lua", { "dayNum", "due", "before", "label", "summary" })
+local n, bad = 0, 0
+local function eq(a, b, what) n = n + 1; if a ~= b then bad = bad + 1; print("FAIL " .. what .. ": got " .. tostring(a) .. ", want " .. tostring(b)) end end
+local T = E.dayNum("2026-12-30")
+eq(T, math.floor(os.time{ year = 2026, month = 12, day = 30, hour = 12 } / 86400), "day number matches the calendar")
+eq(E.dayNum("2027-01-01") - T, 2, "over the year end")
+eq(E.dayNum("2028-02-29") - E.dayNum("2028-02-28"), 1, "Feb 29 2028")
+eq(E.dayNum("2026-02-29"), nil, "no Feb 29 in 2026")
+eq(E.dayNum("2026-13-01"), nil, "month 13")
+eq(E.dayNum("2026-12-32"), nil, "Dec 32")
+eq(E.dayNum("yesterday"), nil, "words")
+eq(E.dayNum(""), nil, "empty")
+eq(E.dayNum("2026-1-5"), E.dayNum("2026-01-05"), "one-digit month and day")
+eq(E.dayNum("2026-12-25 evening"), E.dayNum("2026-12-25"), "a note after the date")
+eq(E.dayNum("2026-12-255"), nil, "three-digit day")
+-- due
+eq(E.due({ last = "2026-12-28", every = 7 }, T), 5, "in 5 days")
+eq(E.due({ last = "2026-12-23", every = 7 }, T), 0, "today")
+eq(E.due({ last = "2026-12-20", every = 7 }, T), -3, "3 days overdue")
+eq(E.due({ last = "2026-12-30" }, T), 7, "every defaults to 7")
+eq(E.due({ last = "2026-12-29", every = 3 }, E.dayNum("2027-01-01")), 0, "over the year end")
+eq(E.due({ last = "last week", every = 7 }, T), nil, "unreadable date is unknown (was: watered today)")
+eq(E.due({ last = "", every = 7 }, T), nil, "blank date is unknown")
+eq(E.due({ every = 7 }, T), nil, "no date")
+eq(E.label(nil), "date?", "unknown shows date?")
+eq(E.label(-3), "3 d overdue", "overdue label")
+eq(E.label(0), "water today", "today label")
+eq(E.label(4), "in 4 d", "later label")
+-- order: unknown first, then most overdue
+local recs = { { name = "a", last = "2026-12-29" }, { name = "b", last = "??" }, { name = "c", last = "2026-12-01" }, { name = "d", last = "" }, { name = "e", last = "2026-12-23" } }
+table.sort(recs, function(x, y) return E.before(x, y, T) end)
+local names = {} for i, r in ipairs(recs) do names[i] = r.name end
+local s = table.concat(names)
+eq(s == "bdcea" or s == "dbcea", true, "unknown dates first, then most overdue (got " .. s .. ")")
+eq(E.summary(recs, T), "2 plant(s) need water today · 2 with an unreadable date", "summary counts both")
+eq(E.summary({ { last = "2026-12-29" } }, T), "All plants are happy", "happy")
+eq(E.summary({ { last = "x" } }, T), "1 with an unreadable date", "only unknown")
+print(n .. " checks, " .. bad .. " failed")
+os.exit(bad == 0 and 0 or 1)

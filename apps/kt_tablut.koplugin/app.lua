@@ -1,6 +1,7 @@
 -- Tablut: Lapland Viking chess on 9×9: the Swedes get their king to the board's edge, the Muscovites try to trap him. AI or 2 players
 return function(on_close)
     local K = require("ktkit")
+    -- ENGINE START
     local D = require("ktduel")
     local N, MID = 9, 5
     -- squares: nil empty, 1 attacker (Muscovite, player 1, moves first), 2 defender (Swede, player 2), 3 king (player 2)
@@ -139,6 +140,8 @@ return function(on_close)
         end
         return e
     end
+    local function newState() return { b = setup(), turn = 1, ply = 0 } end
+    -- ENGINE END
 
     local function geom(w, h)
         local cell = math.floor(math.min((w - 10) / N, (h - 10) / N))
@@ -152,7 +155,7 @@ return function(on_close)
         names = { "Muscovites", "Swedes" }, ai = "ab", ai_time = { 0.5, 1.5, 4 }, ai_depth = { 2, 30, 30 }, noise = 40,
         order = function(s, m) return (m.esc and 1000 or 0) + (m.cap or 0) * 100 end,
         rules = "Lapland Viking chess, 9×9.\n\nThe Swedes (white, with the king ♚ in the middle) win when the king reaches any square on the edge of the board. The Muscovites (black, 16 pieces at the edges) win by capturing the king. The Muscovites move first.\n\nEvery piece moves like a chess rook: any distance in a straight line, without jumping. Only the king may stop on the throne (the centre square); others may pass over it when it is empty.\n\nCapture by sandwiching: an enemy piece is taken when you move a piece so that it lies between two of yours in a row or column. The empty throne counts as one of yours. Moving between two enemies yourself is safe. The king doesn't take part in captures.\n\nThe king is captured by Muscovites on all four sides — on the throne, or next to it where the throne counts as the fourth. Anywhere else two Muscovites on opposite sides are enough.\n\nThe game is a draw after 300 moves. A player who can't move loses.",
-        new = function() return { b = setup(), turn = 1, ply = 0 } end,
+        new = newState,
         moves = moves, play = play, over = over, eval = eval,
         status = function(s)
             local kr, kc = kingAt(s.b)

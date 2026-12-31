@@ -6,6 +6,18 @@ return function(on_close)
     local G
     local KINDS = { { "Blob", K.C.green }, { "Kitty", K.C.orange }, { "Bunny", K.C.pink }, { "Dragon", K.C.purple } }
     local function save() st:saveSetting("pet", p); st:flush() end
+    -- a damaged pet file is repaired in place: every readable detail is kept, damaged ones take a starting value
+    if type(p) ~= "table" then p = nil end
+    if p then
+        local now = os.time()
+        if not KINDS[p.kind] then p.kind = 1 end
+        if type(p.name) ~= "string" then p.name = KINDS[p.kind][1] end
+        for _, k in ipairs{ "born", "t" } do if type(p[k]) ~= "number" or p[k] ~= p[k] or math.abs(p[k]) == math.huge then p[k] = now end end
+        for _, k in ipairs{ "food", "fun", "clean", "energy" } do
+            if type(p[k]) ~= "number" or p[k] ~= p[k] then p[k] = 80 else p[k] = math.min(100, math.max(0, p[k])) end
+        end
+        if p.asleep ~= nil and type(p.asleep) ~= "boolean" then p.asleep = nil end
+    end
     local function decay()
         local now = os.time()
         local hrs = (now - (p.t or now)) / 3600

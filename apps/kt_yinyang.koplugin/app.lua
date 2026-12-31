@@ -7,8 +7,13 @@ return function(on_close)
     local st = K.settings("yinyang")
     local SIZES = { 6, 7, 8, 9 }
     local LEVELS = { "Easy 6×6", "Medium 7×7", "Hard 8×8", "Expert 9×9" }
-    local level = st:readSetting("level") or 1
-    local solved = st:readSetting("solved") or { 0, 0, 0, 0 }
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    local level = st:readSetting("level")
+    if not okn(level, 1, #SIZES) then level = 1 end
+    -- a damaged tally keeps what is readable
+    local solved = st:readSetting("solved")
+    if type(solved) ~= "table" then solved = {} end
+    for i = 1, #SIZES do if not okn(solved[i], 0, math.huge) then solved[i] = 0 end end
     local N, giv, sol, cur, undo, done, showErr
     local G
 
@@ -20,7 +25,7 @@ return function(on_close)
     end
     local function newPuzzle(after)
         N = SIZES[level]
-        K.work("Making a " .. N .. "×" .. N .. " puzzle…", function() return E.generate(N) end, function(g, s)
+        K.busy("Making a " .. N .. "×" .. N .. " puzzle…", function() return E.generate(N) end, function(g, s)
             giv, sol = g, s
             cur, undo, done, showErr = {}, {}, false, false
             for i = 1, N * N do cur[i] = giv[i] end
@@ -111,7 +116,15 @@ return function(on_close)
     end
     local function fresh() newPuzzle(function() status(); G.redraw(true) end) end
     local saved = st:readSetting("game")
-    if type(saved) == "table" and saved.N == SIZES[level] and type(saved.giv) == "table" and type(saved.cur) == "table" and type(saved.sol) == "table" then
+    -- a damaged saved puzzle is replaced by a new one instead of stopping the app from opening
+    local function okSaved(t)
+        if type(t) ~= "table" or t.N ~= SIZES[level] or type(t.giv) ~= "table" or type(t.cur) ~= "table" or type(t.sol) ~= "table" then return false end
+        for i = 1, t.N * t.N do
+            if not okn(t.giv[i], 0, 2) or not okn(t.cur[i], 0, 2) or not okn(t.sol[i], 1, 2) then return false end
+        end
+        return true
+    end
+    if okSaved(saved) then
         N, giv, sol, cur = saved.N, saved.giv, saved.sol, saved.cur
         undo, done, showErr = {}, false, false
     end

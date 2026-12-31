@@ -1,6 +1,17 @@
 -- Cycle Tracker: Log period start days; predicts the next period and fertile window on a colour calendar
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     local st = K.settings("cycle")
     local starts = st:readSetting("starts") or {}
     local plen = st:readSetting("plen", 5)
@@ -27,13 +38,13 @@ return function(on_close)
         if dn >= ov - 5 and dn <= ov + 1 then return "fertile" end
         return nil
     end
-    local function ymOf(dn) local t = os.date("*t", dn * 86400 + 43200); return t.year, t.month end
+    local function ymOf(dn) local t = K.dayDate("*t", dn); return t.year, t.month end
     local function paint(bb, x, y, w, h)
         local yr, mo = ymOf(month)
         local first = K.dayNum(string.format("%04d-%02d-01", yr, mo))
         local nextm = K.dayNum(string.format("%04d-%02d-01", mo == 12 and yr + 1 or yr, mo == 12 and 1 or mo + 1))
-        local wd = tonumber(os.date("%w", first * 86400 + 43200)) -- 0 = Sunday
-        K.drawText(bb, os.date("%B %Y", first * 86400 + 43200), 38, x, y + 4, w, 52, K.C.pink, true)
+        local wd = tonumber(K.dayDate("%w", first)) -- 0 = Sunday
+        K.drawText(bb, K.dayDate("%B %Y", first), 38, x, y + 4, w, 52, K.C.pink, true)
         local cw = math.floor((w - 20) / 7)
         local chh = math.floor((h * 0.62 - 100) / 6)
         for i, n in ipairs({ "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" }) do K.drawText(bb, n, 22, x + 10 + (i - 1) * cw, y + 60, cw, 30, K.DARK, true) end
@@ -59,7 +70,7 @@ return function(on_close)
             local last = K.dayNum(starts[#starts])
             local nxt = last + avgLen()
             while nxt < today do nxt = nxt + avgLen() end
-            info = info .. " Next period expected " .. os.date("%a %d %b", nxt * 86400 + 43200) .. " (in " .. (nxt - today) .. " days). Day " .. ((today - last) % avgLen() + 1) .. " of the cycle."
+            info = info .. " Next period expected " .. K.dayDate("%a %d %b", nxt) .. " (in " .. (nxt - today) .. " days). Day " .. ((today - last) % avgLen() + 1) .. " of the cycle."
         else info = info .. " Tap a day and choose \"Period started\" to begin." end
         K.drawWrapped(bb, info, 24, x + 20, ly + 90, w - 40, K.DARK)
         K.drawWrapped(bb, "Predictions are estimates only and are not a method of contraception.", 20, x + 20, y + h - 34, w - 40, K.GRAY)
@@ -67,7 +78,7 @@ return function(on_close)
     local function tap(tx, ty)
         local yr, mo = ymOf(month)
         local first = K.dayNum(string.format("%04d-%02d-01", yr, mo))
-        local wd = tonumber(os.date("%w", first * 86400 + 43200))
+        local wd = tonumber(K.dayDate("%w", first))
         local cw = math.floor((G.bw - 20) / 7)
         local chh = math.floor((G.bh * 0.62 - 100) / 6)
         if ty < 96 then return end
@@ -77,7 +88,7 @@ return function(on_close)
         local ds = K.ymd(dn)
         local pos
         for i, s in ipairs(starts) do if s == ds then pos = i end end
-        K.choose(os.date("%A %d %B", dn * 86400 + 43200), { pos and "Remove period start" or "Period started this day" }, function()
+        K.choose(K.dayDate("%A %d %B", dn), { pos and "Remove period start" or "Period started this day" }, function()
             if pos then table.remove(starts, pos) else starts[#starts + 1] = ds; table.sort(starts) end
             save(); G.redraw()
         end)
@@ -86,6 +97,6 @@ return function(on_close)
         { { text = "◀ Month", callback = function() local yr, mo = ymOf(month); month = K.dayNum(string.format("%04d-%02d-15", mo == 1 and yr - 1 or yr, mo == 1 and 12 or mo - 1)); G.redraw() end },
           { text = "Today", callback = function() month = K.dayNum(K.today()); G.redraw() end },
           { text = "Month ▶", callback = function() local yr, mo = ymOf(month); month = K.dayNum(string.format("%04d-%02d-15", mo == 12 and yr + 1 or yr, mo == 12 and 1 or mo + 1)); G.redraw() end },
-          { text = "Period length", callback = function() K.input("Typical period length (days)", "", function(t) local n = tonumber(t); if n and n >= 1 and n <= 10 then plen = math.floor(n); save(); G.redraw() end end, tostring(plen), true) end } } } }
+          { text = "Period length", callback = function() K.input("Typical period length (days)", "", function(t) local n = typed(t, "Typical period length (days)", true); if n and n >= 1 and n <= 10 then plen = math.floor(n); save(); G.redraw() end end, tostring(plen), true) end } } } }
     G.set("Tap a day to log a period start"); G.show()
 end

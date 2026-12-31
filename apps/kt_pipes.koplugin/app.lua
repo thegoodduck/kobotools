@@ -292,7 +292,7 @@ function Pipes:drawGame(bb)
     local size = cell * n
     local bx = math.floor((self.W - size) / 2)
     local by = 200
-    local GREY = Blitbuffer.COLOR_GRAY_8 or Blitbuffer.COLOR_GRAY_7
+    local GREY = Blitbuffer.COLOR_DARK_GRAY
     for i = 1, n * n do
         local c, r = (i - 1) % n, math.floor((i - 1) / n)
         local x, y = bx + c * cell, by + r * cell

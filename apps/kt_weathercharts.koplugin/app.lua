@@ -58,7 +58,7 @@ return function(on_close)
         for i = 1, #dd.time do tmax = math.max(tmax, tonumber(dd.temperature_2m_max[i]) or 0); tmin = math.min(tmin, tonumber(dd.temperature_2m_min[i]) or 0) end
         for i = 1, math.min(7, #dd.time) do
             local cx = x + (i - 1) * cw
-            K.drawText(bb, i == 1 and "Today" or os.date("%a", K.dayNum(dd.time[i]) * 86400 + 43200), 24, cx, dy, cw, 36, K.BLACK, true)
+            K.drawText(bb, i == 1 and "Today" or K.dayDate("%a", K.dayNum(dd.time[i])), 24, cx, dy, cw, 36, K.BLACK, true)
             icon(bb, cx + cw / 2, dy + 90, math.floor(cw * 0.8), tonumber(dd.weather_code[i]) or 0)
             local mx, mn = tonumber(dd.temperature_2m_max[i]) or 0, tonumber(dd.temperature_2m_min[i]) or 0
             local barTop = dy + 160

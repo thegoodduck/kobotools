@@ -4,6 +4,21 @@ return function(on_close)
     K.seed()
     local st = K.settings("ginrummy")
     local scores = st:readSetting("scores") or { 0, 0 }
+    -- a damaged score keeps what is readable
+    if type(scores) ~= "table" then scores = {} end
+    for i = 1, 2 do if type(scores[i]) ~= "number" then scores[i] = 0 end end
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    local function okPile(p, lo, hi)
+        if type(p) ~= "table" or #p < lo or #p > hi then return false end
+        for _, c in ipairs(p) do if type(c) ~= "table" or not okn(c.r, 1, 13) or not okn(c.s, 1, 4) then return false end end
+        return true
+    end
+    -- a damaged saved hand is replaced by a new deal instead of stopping the app from opening
+    local function okSaved(t)
+        if type(t.hands) ~= "table" or not okPile(t.deck, 0, 52) or not okPile(t.discard, 0, 52) or (t.msg ~= nil and type(t.msg) ~= "string") then return false end
+        local n = t.phase == "discard" and 11 or 10
+        return okPile(t.hands[1], n, n) and okPile(t.hands[2], 10, 10)
+    end
     local deck, discard, hands, turn, phase, sel, msg, G
     local function val(c) return c.r > 10 and 10 or c.r end
     local function sortHand(h) table.sort(h, function(a, b) if a.s ~= b.s then return a.s < b.s end return a.r < b.r end) end
@@ -148,7 +163,7 @@ return function(on_close)
     deal()
     G = K.game{ keep = { app = "ginrummy",
         get = function() if turn ~= 1 then return false end return { deck = deck, discard = discard, hands = hands, phase = phase, msg = msg } end,
-        set = function(t) if type(t.hands) ~= "table" or #t.hands ~= 2 or type(t.deck) ~= "table" or type(t.discard) ~= "table" then return false end deck, discard, hands, turn, phase, sel, msg = t.deck, t.discard, t.hands, 1, t.phase == "discard" and "discard" or "draw", nil, t.msg end },
+        set = function(t) if not okSaved(t) then return false end deck, discard, hands, turn, phase, sel, msg = t.deck, t.discard, t.hands, 1, t.phase == "discard" and "discard" or "draw", nil, t.msg end },
         title = "Gin Rummy", color = K.C.felt, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "Knock", callback = function()
             if turn ~= 1 or phase ~= "discard" or not sel then K.info("Select the card to discard first, then Knock (deadwood ≤ 10 after discarding).") return end

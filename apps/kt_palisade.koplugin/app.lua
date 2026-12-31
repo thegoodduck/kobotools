@@ -10,6 +10,9 @@ return function(on_close)
     local level = st:readSetting("level") or 1
     if not CFG[level] then level = 1 end
     local solved = st:readSetting("solved") or { 0, 0, 0 }
+    -- damaged counts read as 0; readable ones are kept
+    if type(solved) ~= "table" then solved = {} end
+    for i = 1, #LEVELS do if type(solved[i]) ~= "number" or solved[i] < 0 then solved[i] = 0 end end
     -- edges: h[(r-1)*N+c] between (r,c) and (r+1,c); v[(r-1)*N+c] between (r,c) and (r,c+1). 0 blank, 1 wall, 2 no wall
     local N, RK, clue, sol, h, v, undo, done, showErr
     local G
@@ -28,7 +31,7 @@ return function(on_close)
     end
     local function newPuzzle(after)
         N, RK = CFG[level][1], CFG[level][2]
-        K.work("Making a " .. N .. "×" .. N .. " puzzle…", function() return E.generate(N, RK) end, function(c, s)
+        K.busy("Making a " .. N .. "×" .. N .. " puzzle…", function() return E.generate(N, RK) end, function(c, s)
             if not c then return K.info("Couldn't make a puzzle, try again.") end
             clue, sol = c, s
             h, v, undo, done, showErr = {}, {}, {}, false, false
@@ -186,8 +189,18 @@ return function(on_close)
     end
     local function fresh() newPuzzle(function() status(); G.redraw(true) end) end
     local saved = st:readSetting("game")
-    if type(saved) == "table" and tonumber(saved.N) == CFG[level][1] and tonumber(saved.RK) == CFG[level][2] and type(saved.clues) == "table"
-        and type(saved.sol) == "table" and type(saved.h) == "table" and type(saved.v) == "table" then
+    -- a damaged saved puzzle is replaced by a new one instead of stopping the app from opening
+    local function okSaved(t)
+        local function okn(x, lo, hi) return type(x) == "number" and x % 1 == 0 and x >= lo and x <= hi end
+        if type(t) ~= "table" or t.N ~= CFG[level][1] or t.RK ~= CFG[level][2] or type(t.clues) ~= "table" then return false end
+        if type(t.sol) ~= "table" or type(t.h) ~= "table" or type(t.v) ~= "table" then return false end
+        for i = 1, t.N * t.N do
+            if type(t.sol[i]) ~= "number" or not okn(t.h[i], 0, 2) or not okn(t.v[i], 0, 2) then return false end
+        end
+        for _, p in ipairs(t.clues) do if type(p) ~= "table" or not okn(p[1], 1, t.N * t.N) or not okn(p[2], 0, 4) then return false end end
+        return true
+    end
+    if okSaved(saved) then
         N, RK, sol, h, v = saved.N, saved.RK, saved.sol, saved.h, saved.v
         clue = {}
         for _, p in ipairs(saved.clues) do clue[p[1]] = p[2] end

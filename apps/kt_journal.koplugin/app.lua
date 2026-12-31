@@ -211,6 +211,12 @@ local TextViewer = require("ui/widget/textviewer")
 local TextBoxWidget = require("ui/widget/textboxwidget")
 local lfs = require("libs/libkoreader-lfs")
 local plugin_dir = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or "."
+-- first n bytes of s, never ending inside a UTF-8 character
+local function ucut(s, n)
+    if #s <= n then return s end
+    while n > 0 and (s:byte(n + 1) or 0) >= 0x80 and (s:byte(n + 1) or 0) < 0xC0 do n = n - 1 end
+    return s:sub(1, n)
+end
 
 local ROWS = 7
 local LIST_BTN = 104
@@ -285,7 +291,7 @@ local __kt_app = function(on_close)
     local function firstLine(text, n)
         local line = text:match("[^\n]+") or ""
         line = line:gsub("^%s+", "")
-        if #line > n then line = line:sub(1, n) .. "..." end
+        if #line > n then line = ucut(line, n) .. "..." end
         return line
     end
 
@@ -368,7 +374,7 @@ local __kt_app = function(on_close)
             local parts = {
                 { text = "Today's prompt", px = 28, bold = true },
                 { text = promptFor(today), px = 46, gap = 12 },
-                { text = (text and text:match("%S")) and text:sub(1, 220) or "Nothing written yet.", px = 30, gap = 50 },
+                { text = (text and text:match("%S")) and ucut(text, 220) or "Nothing written yet.", px = 30, gap = 50 },
             }
             local boxes, sum = {}, 0
             for i, pt in ipairs(parts) do
@@ -449,7 +455,7 @@ local __kt_app = function(on_close)
         local board = K.board(BW, BOARD_H, function(_, bb, x, y)
             local tb = TextBoxWidget:new{ text = dateLabel(date), face = Font:getFace("cfont", K.fs(44)),
                 bold = true, width = BW - 60, alignment = "center" }
-            local tp = TextBoxWidget:new{ text = text:sub(1, 260) .. (#text > 260 and " ..." or ""),
+            local tp = TextBoxWidget:new{ text = ucut(text, 260) .. (#text > 260 and " ..." or ""),
                 face = Font:getFace("cfont", K.fs(30)), width = BW - 60, alignment = "left" }
             local h1, h2 = tb:getSize().h, tp:getSize().h
             local top = y + math.floor((BOARD_H - h1 - h2 - 40) / 2)

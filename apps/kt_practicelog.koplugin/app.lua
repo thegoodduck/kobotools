@@ -1,6 +1,17 @@
 -- Practice Log: Minutes practised per day for an instrument, language or skill: streak, weekly totals and a colour chart
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     local st = K.settings("practicelog")
     local s = st:readSetting("s") or { skill = "Piano", goal = 20, log = {} }
     local G
@@ -22,7 +33,7 @@ return function(on_close)
         -- 8 weeks of squares, GitHub-style
         local cell = math.floor(math.min((w - 80) / 8, (h - 260) / 7))
         local start = today - 55
-        local wd0 = (tonumber(os.date("%w", start * 86400 + 43200)) + 6) % 7
+        local wd0 = (tonumber(K.dayDate("%w", start)) + 6) % 7
         start = start - wd0
         for k = 0, 55 + wd0 do
             local dn = start + k
@@ -37,7 +48,7 @@ return function(on_close)
     end
     G = K.game{ title = "Practice Log", color = K.C.purple, paint = paint, on_close = on_close, rows = {
         { { text = "+10 min", callback = function() s.log[K.today()] = (s.log[K.today()] or 0) + 10; save(); G.redraw() end },
-          { text = "+ Minutes…", callback = function() K.input("Minutes practised today", "", function(t) local v = tonumber(t); if v then s.log[K.today()] = math.max(0, (s.log[K.today()] or 0) + math.floor(v)); save(); G.redraw() end end, "", true) end },
-          { text = "Skill…", callback = function() K.form("Practice", { { "What are you practising?", s.skill }, { "Daily goal (minutes)", s.goal, num = true } }, function(v) s.skill = v[1]; s.goal = math.max(1, tonumber(v[2]) or 20); save(); G.redraw() end) end } } } }
+          { text = "+ Minutes…", callback = function() K.input("Minutes practised today", "", function(t) local v = typed(t, "Minutes practised today"); if v then s.log[K.today()] = math.max(0, (s.log[K.today()] or 0) + math.floor(v)); save(); G.redraw() end end, "", true) end },
+          { text = "Skill…", callback = function() K.form("Practice", { { "What are you practising?", s.skill }, { "Daily goal (minutes)", s.goal, num = true } }, function(v) local goal, bad = typed(v[2], "Daily goal (minutes)", true); if bad then return end s.skill = v[1]; s.goal = math.max(1, goal or 20); save(); G.redraw() end) end } } } }
     G.set("Little and often beats long and rare"); G.show()
 end

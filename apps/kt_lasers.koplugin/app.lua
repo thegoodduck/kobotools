@@ -3,7 +3,9 @@ return function(on_close)
     local K = require("ktkit")
     local seed = K.seed()
     local st = K.settings("lasers")
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
     local level = st:readSetting("level", 1)
+    if not okn(level, 1, 1e6) then level = 1 end -- a damaged level starts again at 1
     local N, mir, target, wall, startRow, moves, G, won
     local function setup()
         N = math.min(9, 5 + math.floor((level - 1) / 2))
@@ -151,7 +153,19 @@ return function(on_close)
     setup = (function(f) return function(...) U.reset(); return f(...) end end)(setup) -- new level: fresh history
     G = K.game{ keep = { app = "lasers",
         get = function() if won then return nil end return { level = level, N = N, mir = mir, target = target, wall = wall, startRow = startRow, moves = moves } end,
-        set = function(t) if t.level ~= level or type(t.mir) ~= "table" or type(t.target) ~= "table" then return false end N, mir, target, wall, startRow, moves, won = t.N, t.mir, t.target, t.wall or {}, t.startRow, t.moves or 0, false end },
+        set = function(t)
+            -- a damaged saved level is checked whole before use (ktkit then makes a new one)
+            if t.level ~= level or t.N ~= math.min(9, 5 + math.floor((level - 1) / 2)) or not okn(t.startRow, 1, t.N) then return false end
+            for _, k in ipairs({ "mir", "target", "wall" }) do
+                if type(t[k]) ~= "table" then return false end
+                for r = 1, t.N do if type(t[k][r]) ~= "table" then return false end end
+            end
+            for r = 1, t.N do for c = 1, t.N do
+                local m = t.mir[r][c]
+                if m ~= nil and (type(m) ~= "table" or (m.cur ~= "/" and m.cur ~= "\\")) then return false end
+            end end
+            N, mir, target, wall, startRow, moves, won = t.N, t.mir, t.target, t.wall, t.startRow, okn(t.moves, 0, 1e9) and t.moves or 0, false
+        end },
         title = "Laser Mirrors", color = K.C.red, paint = paint, tap = U.wrap(tap), square = true, on_close = on_close, rows = {
         { { text = "↶ Undo", callback = function() if U.pop() then local _, hit = trace(); status(hit); G.redraw() else G.set("Nothing to undo"); G.redraw() end end }, { text = "Next ▶", callback = function() if won then level = level + 1 end seed = K.seed(); setup(); scrambleCheck(); local _, hit = trace(); status(hit); G.redraw(true) end },
           { text = "Reset", callback = function() K.seed(seed); setup(); scrambleCheck(); local _, hit = trace(); status(hit); G.redraw(true) end },

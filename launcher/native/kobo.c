@@ -3,7 +3,8 @@
 // Prints the chosen app's name and exits 0; exits 1 on Exit, the power button or idle timeout.
 // Expects Nickel to be stopped already (claude-apps-kbmenu.sh does that).
 // Files next to apps.txt: recent.txt, opened.txt, favorites.txt (pinned apps), home.conf (settings),
-// usage.txt (how often each app was opened), hidden.txt (apps kept out of the lists).
+// usage.txt (how often each app was opened), hidden.txt (apps kept out of the lists), groups.txt
+// (the user's groups: "Name|app,app" per line).
 #include "fbink.h"
 #include "ui.h"
 #include <dirent.h>
@@ -322,7 +323,10 @@ static void save_state(const char *path, const UI *ui)
     if (!path) return;
     FILE *f = fopen(path, "w");
     if (!f) return;
-    fprintf(f, "%d %d %s %d\n", ui->cat, ui->page, ui->cats[ui->cat], ui->mode == MODE_APPS ? MODE_APPS : MODE_HOME);
+    char name[32]; // a group's name may have spaces: written with '+' (group names never have one)
+    snprintf(name, sizeof name, "%s", ui->cats[ui->cat]);
+    for (char *p = name; *p; p++) if (*p == ' ') *p = '+';
+    fprintf(f, "%d %d %s %d\n", ui->cat, ui->page, name, ui->mode == MODE_APPS ? MODE_APPS : MODE_HOME);
     fclose(f);
 }
 
@@ -335,6 +339,7 @@ static void load_state(const char *path, UI *ui)
         if (fscanf(f, "%d %d %31s %d", &cat, &page, name, &mode) < 2) cat = page = 0;
         fclose(f);
     }
+    for (char *p = name; *p; p++) if (*p == '+') *p = ' ';
     if (name[0]) { // a tab that is gone (no game in progress any more): back to All
         int i = ui_find_cat(ui, name);
         if (i < 0) cat = page = 0; else cat = i;
@@ -424,6 +429,13 @@ static void save_hidden(const UI *ui)
     save_text("hidden.txt", buf);
 }
 
+static void save_groups(const UI *ui)
+{
+    static char buf[MAX_GROUPS * (GROUP_NAME + MAX_APPS * 49)];
+    ui_groups_format(ui, buf, sizeof buf);
+    save_text("groups.txt", buf);
+}
+
 static void save_settings(const UI *ui)
 {
     char buf[512];
@@ -468,6 +480,13 @@ int main(int argc, char **argv)
         ui_set_hidden(&ui, favs, load_names("hidden.txt", favs, MAX_APPS)); // after the pins: hiding unpins
     }
     {
+        static char text[MAX_GROUPS * (GROUP_NAME + MAX_APPS * 49)];
+        char p[640];
+        sibling(p, sizeof p, "groups.txt");
+        FILE *f = fopen(p, "r");
+        if (f) { size_t n = fread(text, 1, sizeof text - 1, f); text[n] = 0; fclose(f); ui_set_groups(&ui, text); }
+    }
+    {
         static char text[MAX_APPS * 56];
         char p[640];
         sibling(p, sizeof p, "usage.txt");
@@ -496,8 +515,8 @@ int main(int argc, char **argv)
         Canvas t = { 1072, 1448, malloc((size_t)1072 * 1448 * CANVAS_BPP) };
         if (!t.px) return 3;
         int mode0 = ui.mode, timing = getenv("KT_TIMING") != NULL;
-        static const char *mn[] = { "home", "apps", "search", "settings" };
-        for (int m = MODE_HOME; m <= MODE_SETTINGS; m++) {
+        static const char *mn[] = { "home", "apps", "search", "settings", "name" };
+        for (int m = MODE_HOME; m <= MODE_NAME; m++) {
             ui_set_mode(&ui, m);
             for (int pass = 0; pass < (timing ? 2 : 1); pass++) { // KT_TIMING=1: cold and warm (glyphs cached) render times
                 long long t0 = now_ms();
@@ -633,7 +652,7 @@ int main(int argc, char **argv)
         else h = ui_hit(&ui, ax, ay);
         if (!h) continue;
 
-        if (h->kind == HIT_APP || h->kind == HIT_EXIT || h->kind == HIT_KEY || h->kind == HIT_MONITOR || h->kind == HIT_MENU) {
+        if (h->kind == HIT_APP || h->kind == HIT_EXIT || h->kind == HIT_KEY || h->kind == HIT_MONITOR || h->kind == HIT_MENU || h->kind == HIT_GROUP) {
             ui_press(&ui, &c, h); // flash the target so the tap feels registered
             blit(&c, h->x, h->y, h->w, h->h, 0);
         }
@@ -643,6 +662,7 @@ int main(int argc, char **argv)
         if (ui.dirty_settings) { save_settings(&ui); ui.dirty_settings = 0; }
         if (ui.dirty_favs) { save_favs(&ui); ui.dirty_favs = 0; }     // Pin / Unpin in the app menu
         if (ui.dirty_hidden) { save_hidden(&ui); ui.dirty_hidden = 0; } // Hide / Unhide
+        if (ui.dirty_groups) { save_groups(&ui); ui.dirty_groups = 0; } // Groups sheet, New group
         if (r == UI_KEY) { // search typing: redraw only the query and results
             int y0, y1;
             ui_render(&ui, &c);
@@ -670,7 +690,7 @@ int main(int argc, char **argv)
             printf("%s\n", ui.apps[ai].name);
             ret = 0;
             break;
-        } else if (h->kind == HIT_APP || h->kind == HIT_EXIT || h->kind == HIT_KEY || h->kind == HIT_MONITOR || h->kind == HIT_MENU) {
+        } else if (h->kind == HIT_APP || h->kind == HIT_EXIT || h->kind == HIT_KEY || h->kind == HIT_MONITOR || h->kind == HIT_MENU || h->kind == HIT_GROUP) {
             ui_render(&ui, &c); // ignored: undo the press highlight
             blit(&c, h->x, h->y, h->w, h->h, 0);
         }

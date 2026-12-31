@@ -7,8 +7,14 @@ return function(on_close)
     local st = K.settings("hidoku")
     local SIZES = { 5, 6, 7, 8 }
     local LEVELS = { "Easy 5×5", "Medium 6×6", "Hard 7×7", "Expert 8×8" }
-    local level = st:readSetting("level") or 1
-    local solved = st:readSetting("solved") or { 0, 0, 0, 0 }
+    -- a damaged file must not stop the app from opening: bad settings go back to defaults, the solved
+    -- counts keep every readable number, and a bad saved puzzle is dropped for a new one (checked below)
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    local level = st:readSetting("level")
+    if not okn(level, 1, #SIZES) then level = 1 end
+    local solved = st:readSetting("solved")
+    if type(solved) ~= "table" then solved = {} end
+    for i = 1, #SIZES do if not okn(solved[i], 0, 1e9) then solved[i] = 0 end end
     local N, given, sol, cur, undo, done, showErr, pen
     local G
     local function save()
@@ -37,7 +43,7 @@ return function(on_close)
     end
     local function newPuzzle(after)
         N = SIZES[level]
-        K.work("Making a " .. N .. "×" .. N .. " puzzle…", function() return E.generate(N) end, function(p)
+        K.busy("Making a " .. N .. "×" .. N .. " puzzle…", function() return E.generate(N) end, function(p)
             given, sol, cur = p.given, p.sol, {}
             for i = 1, N * N do cur[i] = given[i] or 0 end
             undo, done, showErr = {}, false, false
@@ -138,11 +144,19 @@ return function(on_close)
         save(); status(); G.redraw(done)
     end
     local function fresh() newPuzzle(function() status(); G.redraw(true) end) end
+    local function okSaved(t)
+        if type(t) ~= "table" or t.N ~= SIZES[level] or type(t.cur) ~= "table" or type(t.sol) ~= "table" or type(t.given) ~= "table" then return false end
+        local n = t.N * t.N
+        if t.pen ~= nil and not okn(t.pen, 1, n) then return false end
+        for i = 1, n do if not okn(t.cur[i], 0, n) or not okn(t.sol[i], 1, n) then return false end end
+        for _, q in ipairs(t.given) do if type(q) ~= "table" or not okn(q[1], 1, n) or not okn(q[2], 1, n) then return false end end
+        return true
+    end
     local saved = st:readSetting("game")
-    if type(saved) == "table" and saved.N == SIZES[level] and type(saved.cur) == "table" and type(saved.sol) == "table" then
+    if okSaved(saved) then
         N, sol, cur, pen = saved.N, saved.sol, saved.cur, saved.pen
         given = {}
-        for _, q in ipairs(saved.given or {}) do given[q[1]] = q[2] end
+        for _, q in ipairs(saved.given) do given[q[1]] = q[2] end
         undo, done, showErr = {}, false, false
     end
     G = K.game{ title = "Hidoku", color = K.rgb(0x6A, 0x3A, 0x3A), paint = paint, tap = tap, on_close = on_close, rows = {

@@ -8,8 +8,13 @@ return function(on_close)
     local st = K.settings("untangle")
     local LINES = { 5, 6, 7, 8 }
     local LEVELS = { "Easy · 10 points", "Medium · 15 points", "Hard · 21 points", "Expert · 28 points" }
-    local level = st:readSetting("level") or 1
-    local solved = st:readSetting("solved") or { 0, 0, 0, 0 }
+    local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+    local level = st:readSetting("level")
+    if not okn(level, 1, #LINES) then level = 1 end
+    -- a damaged tally keeps what is readable
+    local solved = st:readSetting("solved")
+    if type(solved) ~= "table" then solved = {} end
+    for i = 1, #LINES do if not okn(solved[i], 0, math.huge) then solved[i] = 0 end end
     local P, edges, sel, done, moves, bad, ncross, undo, best
     local G
     local function newPuzzle()
@@ -101,7 +106,15 @@ return function(on_close)
     end
     local saved = st:readSetting("game")
     local resumed = false
-    if type(saved) == "table" and saved.level == level and type(saved.P) == "table" and type(saved.edges) == "table" then
+    -- a damaged saved puzzle is replaced by a new one instead of stopping the app from opening
+    local function okSaved(t)
+        if type(t) ~= "table" or t.level ~= level or type(t.P) ~= "table" or type(t.edges) ~= "table" or #t.P < 2 or #t.edges == 0 then return false end
+        local function okc(v) return type(v) == "number" and v >= -0.5 and v <= 1.5 end
+        for _, p in ipairs(t.P) do if type(p) ~= "table" or not okc(p[1]) or not okc(p[2]) then return false end end
+        for _, e in ipairs(t.edges) do if type(e) ~= "table" or not okn(e[1], 1, #t.P) or not okn(e[2], 1, #t.P) then return false end end
+        return true
+    end
+    if okSaved(saved) then
         P, edges, moves = saved.P, saved.edges, tonumber(saved.moves) or 0
         bad, ncross = E.crossings(P, edges)
         sel, done, undo = nil, false, {}

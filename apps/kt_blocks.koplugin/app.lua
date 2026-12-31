@@ -4,6 +4,7 @@ return function(on_close)
     K.seed()
     local st = K.settings("blocks")
     local best = st:readSetting("best", 0)
+    if type(best) ~= "number" or best < 0 then best = 0 end -- a damaged record reads as none
     local N = 10
     local PIECES = {
         { { 0, 0 } }, { { 0, 0 }, { 0, 1 } }, { { 0, 0 }, { 1, 0 } }, { { 0, 0 }, { 0, 1 }, { 0, 2 } }, { { 0, 0 }, { 1, 0 }, { 2, 0 } },
@@ -99,7 +100,26 @@ return function(on_close)
     setup()
     G = K.game{ keep = { app = "blocks",
         get = function() if over then return nil end return { g = g, hand = hand, score = score } end,
-        set = function(t) if type(t.g) ~= "table" or #t.g ~= N or type(t.hand) ~= "table" then return false end g, hand, score, sel, over = t.g, t.hand, t.score or 0, nil, false end },
+        set = function(t)
+            -- a damaged saved game (bad cells, pieces or score) is dropped for a new one
+            local function okn(v, lo, hi) return type(v) == "number" and v % 1 == 0 and v >= lo and v <= hi end
+            if type(t.g) ~= "table" or #t.g ~= N or type(t.hand) ~= "table" then return false end
+            if t.score ~= nil and not okn(t.score, 0, math.huge) then return false end
+            for r = 1, N do
+                if type(t.g[r]) ~= "table" then return false end
+                for c = 1, N do if not okn(t.g[r][c], 0, #K.SEQ) then return false end end
+            end
+            local any = false
+            for i = 1, 3 do
+                local h = t.hand[i]
+                if h ~= false then
+                    if type(h) ~= "table" or not okn(h.p, 1, #PIECES) or not okn(h.col, 1, #K.SEQ) then return false end
+                    any = true
+                end
+            end
+            if not any then return false end
+            g, hand, score, sel, over = t.g, t.hand, t.score or 0, nil, false
+        end },
         title = "Block Puzzle", color = K.C.orange, paint = paint, tap = tap, on_close = on_close, rows = {
         { { text = "↶ Undo", callback = function()
               if U.pop() then status() else G.set("Nothing to undo (up to 3 moves back).") end

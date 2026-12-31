@@ -1,6 +1,17 @@
 -- OKRs: Objectives and key results: set goals with measurable key results and watch the progress bars fill
 return function(on_close)
     local K = require("ktkit")
+    -- a number the user typed, read by K.num ("12,50", "1 234,50"); whole = a count, where "1,000" means 1000.
+    -- Blank gives nil; text that can't be read gives nil, true after a message naming the field.
+    local function typed(t, what, whole)
+        t = tostring(t or "")
+        if not t:find("%S") then return nil end
+        if whole and t:find("^%s*[+-]?%d%d?%d?[,.]%d%d%d%s*$") then t = t:gsub("[,.]", "") end
+        local n = K.num(t)
+        if n and (not whole or n == math.floor(n)) then return n end
+        K.info("“" .. what .. "” must be " .. (whole and "a whole number, like 12" or "a number, like 12.50 or 12,50") .. " (not “" .. t .. "”).", 6)
+        return nil, true
+    end
     local st = K.settings("okrs")
     local objs = st:readSetting("objs") or { { name = "Read more", krs = { { n = "Books finished", cur = 3, target = 12 }, { n = "Minutes per day", cur = 15, target = 30 } } } }
     local G
@@ -41,12 +52,14 @@ return function(on_close)
                 if l[4] then
                     local kr = o.krs[l[4]]
                     K.form(kr.n, { { "Current value", kr.cur, num = true }, { "Target", kr.target, num = true }, { "Name (blank = delete)", kr.n } }, function(v)
-                        if v[3] == "" then table.remove(o.krs, l[4]) else kr.cur, kr.target, kr.n = tonumber(v[1]) or kr.cur, tonumber(v[2]) or kr.target, v[3] end
+                        local cur, bad = typed(v[1], "Current value"); if bad then return end
+                        local target, bad2 = typed(v[2], "Target"); if bad2 then return end
+                        if v[3] == "" then table.remove(o.krs, l[4]) else kr.cur, kr.target, kr.n = cur or kr.cur, target or kr.target, v[3] end
                         save(); G.redraw()
                     end)
                 else
                     K.choose(o.name, { "＋ Add key result", "Rename", "Delete objective" }, function(j)
-                        if j == 1 then K.form("New key result", { { "Key result", "" }, { "Target", 10, num = true }, { "Current", 0, num = true } }, function(v) if v[1] ~= "" then o.krs[#o.krs + 1] = { n = v[1], target = tonumber(v[2]) or 10, cur = tonumber(v[3]) or 0 }; save(); G.redraw() end end)
+                        if j == 1 then K.form("New key result", { { "Key result", "" }, { "Target", 10, num = true }, { "Current", 0, num = true } }, function(v) local target, bad = typed(v[2], "Target"); if bad then return end local cur, bad2 = typed(v[3], "Current"); if bad2 then return end if v[1] ~= "" then o.krs[#o.krs + 1] = { n = v[1], target = target or 10, cur = cur or 0 }; save(); G.redraw() end end)
                         elseif j == 2 then K.input("Objective", "", function(t) if t ~= "" then o.name = t; save(); G.redraw() end end, o.name)
                         else K.confirm("Delete \"" .. o.name .. "\"?", function() table.remove(objs, l[3]); save(); G.redraw() end, "Delete") end
                     end)

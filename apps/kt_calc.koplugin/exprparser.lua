@@ -32,10 +32,18 @@ local function tokenize(s)
         elseif c:match("%a") then
             local w = s:match("^%a+", i)
             i = i + #w
-            if w == "pi" or w == "e" or w == "ans" or FUNCS[w] then
-                table.insert(toks, { t = "id", v = w })
-            else
-                return nil, "Unknown: " .. w
+            -- keys typed side by side run together ("πe", "π√(", "esin("): split the word into
+            -- known names, longest first
+            local k = 1
+            while k <= #w do
+                local hit
+                for len = math.min(4, #w - k + 1), 1, -1 do
+                    local part = w:sub(k, k + len - 1)
+                    if part == "pi" or part == "e" or part == "ans" or FUNCS[part] then hit = part break end
+                end
+                if not hit then return nil, "Unknown: " .. w end
+                table.insert(toks, { t = "id", v = hit })
+                k = k + #hit
             end
         elseif c:match("[%+%-%*/%^%%%(%)]") then
             table.insert(toks, { t = c })

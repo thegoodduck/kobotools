@@ -16,6 +16,17 @@ return function(on_close)
     local cur, genre = nil, nil
     local function pick(g) genre = g or genres[math.random(#genres)]; local l = P[genre]; cur = l[math.random(#l)] end
     pick()
+    -- the journal from a damaged file: keep every entry that still has readable words
+    local function journal(st)
+        local j = st:readSetting("journal")
+        local out = {}
+        for _, e in ipairs(type(j) == "table" and j or {}) do
+            if type(e) == "table" and (type(e.prompt) == "string" or type(e.text) == "string") then
+                out[#out + 1] = { date = type(e.date) == "string" and e.date or "?", prompt = type(e.prompt) == "string" and e.prompt or "", text = type(e.text) == "string" and e.text or "" }
+            end
+        end
+        return out
+    end
     G = K.game{ title = "Writing Prompts", color = K.C.blue, on_close = on_close, paint = function(bb, x, y, w, h)
         K.rbox(bb, x, y + 20, w, h - 40, K.C.lblue, K.C.blue, 4, 30)
         K.drawText(bb, genre, 40, x, y + 40, w, 60, K.C.blue, true)
@@ -24,10 +35,10 @@ return function(on_close)
         { { text = "Another", bg = K.C.lblue, callback = function() pick(genre); G.redraw(true) end }, { text = "Any genre", callback = function() pick(); G.redraw(true) end },
           { text = "Genre…", callback = function() K.choose("Genre", genres, function(_, g) pick(g); G.redraw(true) end) end } },
         { { text = "Write now", callback = function() K.input(cur, "", function(t)
-            local st = K.settings("prompts"); local j = st:readSetting("journal") or {}
+            local st = K.settings("prompts"); local j = journal(st)
             j[#j + 1] = { date = K.today(), prompt = cur, text = t }; st:saveSetting("journal", j); st:flush(); K.info("Saved to your journal", 2) end, "", false, true) end },
           { text = "Journal", callback = function()
-            local j = K.settings("prompts"):readSetting("journal") or {}
+            local j = journal(K.settings("prompts"))
             local t = {} for i = #j, 1, -1 do t[#t + 1] = j[i].date .. " — " .. j[i].prompt .. "\n\n" .. j[i].text end
             K.viewer("Prompt journal", #t > 0 and table.concat(t, "\n\n――――\n\n") or "Nothing written yet") end } } } }
     G.set("Tap Another for a new prompt"); G.show()

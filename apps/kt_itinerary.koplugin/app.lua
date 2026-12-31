@@ -1,4 +1,30 @@
 -- Trip Itinerary: Plan trips day by day: places, times, bookings and notes
+
+-- ENGINE START
+-- Sort keys for stops. Plain text order put "10:00" before "9:00" and "2027-1-5" after
+-- "2027-01-10"; these keys sort by the clock and the calendar. Stops without a time come
+-- first in their day, text that is not a date or a time goes last.
+local function dateKey(s)
+    local y, m, d = tostring(s or ""):match("^%s*(%d%d%d%d)-(%d%d?)-(%d%d?)")
+    if y then return string.format("%04d-%02d-%02d", tonumber(y), tonumber(m), tonumber(d)) end
+    return "~" .. tostring(s or "")
+end
+local function timeKey(t)
+    t = tostring(t or ""):lower()
+    if t:match("^%s*$") then return "" end
+    local h, m, ap = t:match("^%s*(%d%d?)[:%.h]?(%d?%d?)%s*([ap]?)")
+    if not h then return "~" .. t end
+    h, m = tonumber(h), tonumber(m) or 0
+    if ap == "p" and h < 12 then h = h + 12 elseif ap == "a" and h == 12 then h = 0 end
+    return string.format("%02d:%02d", h, m)
+end
+local function stopBefore(a, b)
+    local da, db = dateKey(a.date), dateKey(b.date)
+    if da ~= db then return da < db end
+    return timeKey(a.time) < timeKey(b.time)
+end
+-- ENGINE END
+
 return function(on_close)
     local K = require("ktkit")
     local st = K.settings("itinerary")
@@ -7,11 +33,12 @@ return function(on_close)
     local top
     local function save() st:saveSetting("trips", trips); st:flush() end
     local function openTrip(t)
-        table.sort(t.items, function(a, b) return (a.date .. (a.time or "")) < (b.date .. (b.time or "")) end)
+        table.sort(t.items, stopBefore)
         local items = {}
         local last
         for i, it in ipairs(t.items) do
-            items[#items + 1] = { text = (it.date ~= last and (os.date("%a %d %b", K.dayNum(it.date) * 86400 + 43200) .. "  ") or "      ") .. (it.time ~= "" and (it.time .. "  ") or "") .. it.what,
+            local dn = K.dayNum(it.date) -- a date typed as "tomorrow" used to crash the trip view
+            items[#items + 1] = { text = (it.date ~= last and ((dn and K.dayDate("%a %d %b", dn) or tostring(it.date)) .. "  ") or "      ") .. (it.time ~= "" and (it.time .. "  ") or "") .. it.what,
                 mandatory = it.ref ~= "" and it.ref or nil, callback = function()
                     K.choose(it.what, { "Delete" }, function() table.remove(t.items, i); save(); openTrip(t) end) end }
             last = it.date
