@@ -134,6 +134,31 @@ E.MODES = {
 E.BY_KEY = {}
 for i, m in ipairs(E.MODES) do m.index = i; E.BY_KEY[m.key] = m end
 
+-- Native engine, Settings > "Dither on the Kobo's CPU" (nat_cpu_dither): ktvdec dithers the grey picture
+-- itself (ordered dither with hysteresis, the mode's brightness / contrast folded in) and the panel gets it
+-- with its own dither off. The format for a mode: "y8d" (2 levels) for the black & white modes on A2 / DU,
+-- "y8d16" (16 levels) for the grey modes on GLR16; nil for the others (colour, and modes that redraw
+-- settled parts with another waveform, which need the undithered grey).
+function E.preDitherFmt(mode)
+    if type(mode) ~= "table" or not mode.grey or mode.cfa or mode.still then return nil end
+    if mode.wfm == W.A2 or mode.wfm == W.DU then return "y8d" end
+    if mode.wfm == W.GLR16 then return "y8d16" end
+    return nil
+end
+-- the same mode for frames that are already dithered: every update sent with the panel's dither off
+-- (flags 0, dither_mode 0); one table per mode, made once
+local PRE_MODES = setmetatable({}, { __mode = "k" })
+function E.preDithered(mode)
+    local m = PRE_MODES[mode]
+    if not m then
+        m = {}
+        for k, v in pairs(mode) do m[k] = v end
+        m.dither, m.predithered = nil, true
+        PRE_MODES[mode] = m
+    end
+    return m
+end
+
 local function isMTK()
     return Device.isMTK and Device:isMTK() and Screen.fd and Screen.mech_wait_update_complete ~= nil and true or false
 end

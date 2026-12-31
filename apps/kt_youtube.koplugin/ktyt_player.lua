@@ -1167,7 +1167,11 @@ function S:applyGeometry(geo, force)
     local same = self.geo and not force and self.geo.vw == geo.vw and self.geo.vh == geo.vh and self.geo.rot == geo.rot
         and self.geo.filter == geo.filter and self.geo.calsig == geo.calsig and self.geo.cap == geo.cap
     self.geo = geo
-    if not self.session then return end
+    if not self.session then
+        -- (no Chromium page: a fast start playing from the PC or saved addresses still follows the new size)
+        if self.nat and self.nat_size ~= self:natSizeKey() then self:natRestart() end
+        return
+    end
     local vw, vh = capSize(geo)
     if not same then
         self.cdp:send("Emulation.setDeviceMetricsOverride", { width = vw, height = vh, deviceScaleFactor = 1,
@@ -1185,7 +1189,7 @@ function S:applyGeometry(geo, force)
     self.lay = lay
     self.layout_json = rapidjson.encode(lay)
     if self.screencasting then self:startScreencast(self.sc_quality, true) end
-    if self.nat and self.nat_size ~= vw .. "x" .. vh .. ":" .. (geo.rot or 0) then self:natRestart() end
+    if self.nat and self.nat_size ~= self:natSizeKey() then self:natRestart() end
 end
 
 -- colour gains only (auto colour balance): no re-layout, no screencast restart
@@ -1401,14 +1405,38 @@ function P.nativeEngine()
 end
 function P.nativeAvailable() return P.nativeEngine() ~= nil end
 
--- picture format of the native engine: "y8" for the grey modes, else 32-bit in the framebuffer's order
-function S:setNativeLook(grey)
+-- picture format of the native engine: "y8" for the grey modes, else 32-bit in the framebuffer's order.
+-- pre (Settings > "Dither on the Kobo's CPU", see ktyt_eink E.preDitherFmt): { fmt = "y8d" | "y8d16",
+-- curve = { A, D } } makes ktvdec dither the grey picture itself, at the video rectangle's full size
+-- (no upscale here), with the mode's brightness / contrast v' = A v + D applied before the dither.
+P.PRE_FMT = { y8d = true, y8d16 = true, y1 = true }
+local function curveKey(c) return c and string.format("%.4f,%.4f", c[1], c[2]) or "" end
+function S:setNativeLook(grey, pre)
     local Screen = require("device").screen
     local fmt = grey and "y8" or ((Screen.isBGRFrameBuffer and Screen:isBGRFrameBuffer()) and "bgrx" or "rgbx")
-    if fmt ~= self.nat_fmt then
-        self.nat_fmt = fmt
+    local curve = nil
+    if type(pre) == "table" and P.PRE_FMT[pre.fmt or ""] then
+        fmt = pre.fmt
+        if type(pre.curve) == "table" and tonumber(pre.curve[1]) and tonumber(pre.curve[2]) then
+            curve = { tonumber(pre.curve[1]), tonumber(pre.curve[2]) }
+        end
+    end
+    if fmt ~= self.nat_fmt or curveKey(curve) ~= curveKey(self.nat_curve) then
+        self.nat_fmt, self.nat_curve = fmt, curve
         if self.nat then self:natRestart() end
     end
+end
+-- true when the native engine's frames are dithered by ktvdec (sent to the panel with its dither off)
+function S:natPredithered() return P.PRE_FMT[self.nat_fmt or ""] == true end
+-- ktvdec's picture size: the capture size (scaled up here), or the full video rectangle for pre-dithered
+-- frames (a dither pattern can't be scaled)
+function S:natSize()
+    if self:natPredithered() then return self.geo.vw, self.geo.vh end
+    return capSize(self.geo)
+end
+function S:natSizeKey()
+    local vw, vh = self:natSize()
+    return vw .. "x" .. vh .. ":" .. (self.geo.rot or 0)
 end
 
 function S:natStart(N, at)
@@ -1416,7 +1444,10 @@ function S:natStart(N, at)
     self:natStop()
     self.nat_seek, self.nat_keep = nil, nil
     if not V then return self:natFailed("engine missing", at) end
+    -- (the PC transcodes at the capture size either way: ktvdec's own scaler makes the full size of
+    -- pre-dithered frames, cheaper than decoding 4x the pixels)
     local vw, vh = capSize(self.geo)
+    local ow, oh = self:natSize()
     local AU = self.opts.audio and N.a ~= "" and require("ktyt_audio")
     local settings = self.opts.store
     local delay = settings and (settings:get("av_delay_ms", 200) or 200) / 1000 or 0.2
@@ -1446,16 +1477,17 @@ function S:natStart(N, at)
     if src ~= N then logger.info("kt_youtube native: via", src.via, (src.u or ""):sub(1, 60)) end
     local h, err = V.start{
         url = src.u, audio = AU and src.a ~= "" and src.a or nil, pcm = AU and AU.FIFO or nil,
-        start = math.max(0, (at or 0) - off), w = vw, h = vh, fmt = self.nat_fmt or "bgrx", rot = self.geo.rot or 0,
+        start = math.max(0, (at or 0) - off), w = ow, h = oh, fmt = self.nat_fmt or "bgrx", rot = self.geo.rot or 0,
+        curve = self:natPredithered() and self.nat_curve or nil,
         ua = WEB_UA, alat = 0.45 + delay, vol = self.vol or 100, timeout = 20,
         fps = 15, -- the panel shows ~8 a second: converting all 30 only takes CPU from the player
     }
     if not h then return self:natFailed(err, at) end
-    logger.info(string.format("kt_youtube native: itag %s %s %dx%d -> %dx%d rot %d at %.1f%s", tostring(N.itag),
-        tostring(N.m), N.w or 0, N.h or 0, vw, vh, self.geo.rot or 0, at or 0, AU and " +sound" or ""))
+    logger.info(string.format("kt_youtube native: itag %s %s %dx%d -> %dx%d rot %d at %.1f%s %s", tostring(N.itag),
+        tostring(N.m), N.w or 0, N.h or 0, ow, oh, self.geo.rot or 0, at or 0, AU and " +sound" or "", self.nat_fmt or "bgrx"))
     self.nat, self.nat_N, self.nat_pos, self.nat_t0 = h, N, at or 0, os.time()
     self.nat_src, self.nat_off = src, off
-    self.nat_size = vw .. "x" .. vh .. ":" .. (self.geo.rot or 0)
+    self.nat_size = self:natSizeKey()
     -- the screencast only costs CPU now; remembered for a fallback
     if self.screencasting then
         self.sc_want = self.sc_quality
@@ -1556,8 +1588,24 @@ function S:setting(k, d)
     if s then local v = s:get(k, d); if v ~= nil then return v end end
     return d
 end
+-- (without the Chromium bundle the Native engine's fast start is the only way to play, whatever the
+-- Engine setting says)
 function S:fastEnabled()
-    return self.opts.native and self.opts.direct ~= false and P.nativeAvailable()
+    return (self.opts.native or self.state == "missing") and self.opts.direct ~= false and P.nativeAvailable()
+end
+-- can video `id` start without Chromium (PC bridge, or saved addresses)? -> true, how | false, why not
+function S:canPlayWithoutChromium(id)
+    if not P.nativeAvailable() then return false, "the Native video engine (kt_video) is not installed" end
+    if self.opts.direct == false then return false, "Settings > Streams is set to the YouTube embed" end
+    local c = self:addrCache()
+    if c and type(id) == "string" and not self.nofast[id] and c:get(id, self:addrOpts(), os.time()) then return true, "cache" end
+    if not self:setting("yt_pc_transcode", false) then return false, "PC transcode (Native) is off" end
+    if not self:bridgeConf() then return false, "the PC bridge is not set up (run tools/cc-bridge.py --kobo on the PC)" end
+    if type(id) == "string" and (self.nofast[id] or self.nobridge[id]) then return false, "the PC could not play this video" end
+    local okc, Cache = pcall(require, "ktyt_cache")
+    local down = math.max(P.bridge_down_until or 0, okc and type(Cache) == "table" and tonumber(Cache.bridge_down_until) or 0)
+    if os.time() < down then return false, "the PC did not answer a moment ago" end
+    return true, "bridge"
 end
 -- the choices that decide which stream the page picks (kt.q, kt.codec, kt.sound)
 function S:addrOpts(q)
@@ -1702,6 +1750,7 @@ function S:fastStart(id, at)
                 return true
             end
             logger.info("kt_youtube: fast start (" .. via .. ") not possible:", tostring(self.fast.failed))
+            self.fast_why = self.fast.failed
             self.fast = nil
         end
     end
@@ -1716,6 +1765,7 @@ function S:fastFail(why, at, keep)
     if not f then return end
     at = at or self.nat_pos or f.at or 0
     logger.warn("kt_youtube: fast start (" .. f.via .. ") failed:", tostring(why), "-> Chromium from", at)
+    self.fast_why = tostring(why)
     if keep then self.nofast[f.id] = true else self:fastForget(f) end
     self.fast_fallbacks = (self.fast_fallbacks or 0) + 1
     self.want = { id = f.id, start = at }
@@ -1914,7 +1964,7 @@ end
 function S:load(id, start)
     if type(id) ~= "string" or not id:match("^[%w_%-]+$") or #id > 20 then return end
     self:natStop(); self.nat_n, self.cues, self.cues_n, self.nat_pos = nil, nil, nil, start or 0
-    self.fast, self.nat_seek = nil, nil
+    self.fast, self.nat_seek, self.fast_why = nil, nil, nil
     self.want = { id = id, start = start or 0 }
     self.status = { s = -1 }
     self.quality_set_for = nil

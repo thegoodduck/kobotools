@@ -93,7 +93,16 @@ end
 -- thumbnails: decoded + scaled BlitBuffers, cropped to fill (kept for the session)
 ---------------------------------------------------------------------------------------------------
 local Thumbs = { cache = {}, order = {}, queue = {}, pre = {}, dirty = nil, dirty_t = 0 }
-local function clockNow() return require("ffi/util").getTimestamp() end
+-- (a number always: a KOReader without ffi/util.getTimestamp, or a stand-in that returns nothing, gets the
+-- socket clock, else whole seconds; the thumbnail loader does arithmetic on it)
+local function clockNow()
+    local fu = require("ffi/util")
+    local t = type(fu.getTimestamp) == "function" and fu.getTimestamp() or nil
+    if type(t) == "number" then return t end
+    local oks, socket = pcall(require, "socket")
+    t = oks and type(socket) == "table" and type(socket.gettime) == "function" and socket.gettime() or nil
+    return type(t) == "number" and t or os.time()
+end
 function Thumbs.key(id, kind, w, h) return id .. "|" .. kind .. "|" .. w .. "x" .. h end
 function Thumbs.get(id, kind, w, h) return Thumbs.cache[Thumbs.key(id, kind, w, h)] end
 -- Small images on purpose: decoding is the slow part on the Kobo. Shorts: frame0 is a 268x480 portrait
@@ -278,7 +287,8 @@ function App.sysInfo()
     local hw = tonumber(readLine(CPU_SYS .. "/cpu0/cpufreq/cpuinfo_max_freq") or "")
     out[#out + 1] = string.format("mhz=%s/%s/%s", cur and math.floor(cur / 1000) or "?", max and math.floor(max / 1000) or "?", hw and math.floor(hw / 1000) or "?")
     out[#out + 1] = "online=" .. (readLine(CPU_SYS .. "/online") or "?")
-    local bat = Device.battery_sysfs or "/sys/class/power_supply/battery"
+    -- (the Kobo device's sysfs directory when it is a path; a stand-in Device may answer anything here)
+    local bat = type(Device.battery_sysfs) == "string" and Device.battery_sysfs or "/sys/class/power_supply/battery"
     out[#out + 1] = "bat=" .. (readLine(bat .. "/capacity") or "?") .. "% " .. (readLine(bat .. "/status") or "?")
     local t = tonumber(readLine(bat .. "/temp") or "")
     if t then out[#out + 1] = string.format("battemp=%.1fC", t / 10) end
@@ -1427,6 +1437,19 @@ function App.calTable(mode, gains)
     for i = 1, 3 do t[i] = { math.floor(m[i] * gains[i] * 1000 + 0.5) / 1000, ex } end
     return t
 end
+-- Settings > "Dither on the Kobo's CPU (Native, B&W modes)" (nat_cpu_dither, off by default): for the
+-- black & white / grey modes the Native engine's ktvdec dithers the picture itself, with the mode's
+-- brightness / contrast (and the calibration's) folded into its grey curve, at the video rectangle's size;
+-- nothing is upscaled, coloured or sharpened here and the panel's own dither is off for these frames.
+-- -> nil (setting off, or a mode it doesn't fit) or { fmt = "y8d" | "y8d16", curve = { A, D } }
+function App.natPre(mode)
+    if not App.store:get("nat_cpu_dither", false) then return nil end
+    local fmt = E.preDitherFmt(mode)
+    if not fmt then return nil end
+    -- the CSS chain as Chromium would get it (gamma as brightness / contrast), folded to v' = A v + D
+    local _, A, D = E.parseCSS((App.calibFilter(mode, nil, false)))
+    return { fmt = fmt, curve = { A, D } }
+end
 -- colour correction done on the Kobo (ktyt_eink applyFX) instead of by Chromium's CSS filters
 function App.colorOnKobo() return App.store:get("colorfx", true) end
 -- the unsharp mask for the chosen strength (nil = off); rebuilt only when the setting changes
@@ -1525,6 +1548,7 @@ function App.tune(view)
         App.store:flush()
         if view and App.session and view.geometry then
             view.geo = view:geometry()
+            if view.natLook then view:natLook() end
             App.session:applyGeometry(view.geo, true)
             if view.engine then view.engine:resetStats() end
             view.first_frame = true
@@ -1718,6 +1742,11 @@ function App.openSettings()
             { icon = "PC", icon_bg = K.C.navy or K.C.blue, text = "PC transcode (Native): " .. (s:get("yt_pc_transcode", false) and "on" or "off"),
               sub = "Needs the PC bridge (tools/cc-bridge.py) running with yt-dlp and ffmpeg installed on the PC. The PC makes the video at the screen's size: less work for the Kobo, and videos start without Chromium. If the PC doesn't answer, Chromium plays as usual", fn = function()
                 s:set("yt_pc_transcode", not s:get("yt_pc_transcode", false)); s:flush(); App.refreshTop() end },
+            { icon = "▒", icon_bg = K.C.teal, text = "Dither on the Kobo's CPU (Native, B&W modes): " .. (s:get("nat_cpu_dither", false) and "on" or "off"),
+              sub = "Experimental: in the Black & white and Greyscale modes the Native engine dithers the picture itself (a stable pattern, at full size) and the panel shows it as it is. Not used by Flow greyscale or the colour modes", fn = function()
+                s:set("nat_cpu_dither", not s:get("nat_cpu_dither", false)); s:flush()
+                if App.player and App.player.visible and App.player.item then App.player:natLook() end
+                App.refreshTop() end },
             { icon = "⇄", icon_bg = K.C.teal, text = "Frame requests (Chromium): " .. (({ auto = "automatic", early = "1 ahead", early2 = "2 ahead", classic = "classic" })[s:get("sc_ack", "auto")] or "automatic"),
               sub = "How many frames Chromium makes ahead (automatic: 2 when it is the bottleneck, else 1). Classic: the old timing", fn = function()
                 local n = ({ auto = "early", early = "early2", early2 = "classic", classic = "auto" })[s:get("sc_ack", "auto")] or "auto"
@@ -2050,7 +2079,7 @@ function PlayerView:open(it, list, idx)
     -- (S:load starts Chromium when it is needed: not for a Native fast start from the PC or saved addresses)
     if App.store:get("cpu_boost", true) then App.cpuBoost(true) end
     S:setQuality(App.store:get("quality", "small"))
-    S:setNativeLook(self:mode().grey)
+    self:natLook()
     S:applyGeometry(self.geo)
     local start = (not it.short) and App.store:resumePos(it.id) or 0
     S:load(it.id, start)
@@ -2068,9 +2097,14 @@ function PlayerView:open(it, list, idx)
     App.schedule(0.05)
 end
 
+-- the Native engine's picture format for the mode (and Settings > Dither on the Kobo's CPU)
+function PlayerView:natLook()
+    local mode = self:mode()
+    App.session:setNativeLook(mode.grey, App.natPre(mode))
+end
 function PlayerView:applyCapture()
     self.geo = self:geometry()
-    App.session:setNativeLook(self:mode().grey)
+    self:natLook()
     App.session:applyGeometry(self.geo, true)
     App.session:startScreencast(self:mode().jpeg, true)
 end
@@ -2182,6 +2216,9 @@ function PlayerView:frameTick()
         local t_dec = E.now()
         local bgr = Screen.isBGRFrameBuffer and Screen:isBGRFrameBuffer()
         local ok, img
+        -- frames ktvdec already dithered (Settings > Dither on the Kobo's CPU): at full size, curve applied,
+        -- so no colour pass, no sharpening (it would break the pattern) and no upscale here
+        local pre = nat_img and S.natPredithered and S:natPredithered()
         if nat_img then
             ok, img = true, nat_img
         else
@@ -2189,16 +2226,16 @@ function PlayerView:frameTick()
             local data = require("mime").unb64(f.data)
             ok, img = pcall(self.decoder.decode, self.decoder, data, not mode.grey, self.frame_bb)
         end
-        if ok and img and self.fx then
+        if ok and img and self.fx and not pre then
             local okfx, e = pcall(E.applyFX, img, self.fx, bgr)
             if not okfx then logger.warn("kt_youtube colour:", e); self.fx = nil end
         end
-        local sharp = ok and img and App.sharpener()
+        local sharp = ok and img and not pre and App.sharpener()
         if sharp then
             local oks, e = pcall(E.sharpen, img, sharp, bgr)
             if not oks then logger.warn("kt_youtube sharpen:", e); App.sharp_off = true end
         end
-        if ok and img and (img:getWidth() < w - 8 or img:getHeight() < h - 8) then
+        if ok and img and not pre and (img:getWidth() < w - 8 or img:getHeight() < h - 8) then
             -- reduced-size capture: back up to the video rectangle
             local ok2, up = pcall(E.upscale, img, w, h, self.upscaler, self.frame_bb)
             if ok2 then img = up else ok, img = false, up end
@@ -2208,7 +2245,7 @@ function PlayerView:frameTick()
             local cue = S:cueAt(nat_pts)
             if cue then pcall(self.drawCue, self, img, cue) end
         end
-        self.pending = (ok and img) and { img = img, dec = E.now() - t_dec } or nil
+        self.pending = (ok and img) and { img = img, dec = E.now() - t_dec, pre = pre } or nil
         if nat_img and self.pending then
             -- running average of the processing time: how early natLead() takes the next picture
             local d = self.pending.dec
@@ -2238,7 +2275,8 @@ function PlayerView:frameTick()
             self.first_frame = false
             local prev = self.frame_bb
             if prev and (prev:getType() ~= img:getType()) then prev = nil end
-            self.engine:present(img, prev, ox, oy, x, y, w, h, mode, { hq = hq })
+            -- (pre-dithered frames: the same mode with the panel's dither off)
+            self.engine:present(img, prev, ox, oy, x, y, w, h, pend.pre and E.preDithered(mode) or mode, { hq = hq })
             -- the progress / info line rides along with the frame (same waveform, sent right after it)
             -- instead of a separate refresh at a random moment that held up the next frame
             local ir = self.info_due
@@ -2527,6 +2565,8 @@ function PlayerView:paintTo(bb, x0, y0)
         local msg
         if S.fast then msg = S.fast.via == "bridge" and "Loading video from the PC…" or "Loading video…"
         elseif S.state == "ready" then msg = "Loading video…"
+        elseif S.state == "missing" and S.fast_why then
+            msg = "Couldn't play it from the PC (" .. tostring(S.fast_why) .. ") and the Chromium bundle is not installed.\nCheck cc-bridge.py on the PC, or install kobotools with ./install.sh."
         elseif S.state == "missing" then msg = "The Chromium bundle is not installed.\nInstall kobotools with ./install.sh (it copies .adds/chromium)."
         elseif (S.state == "dead" or S.state == "failed") and self.restarting then msg = S.stage .. "\nRestarting the player…"
         elseif S.state == "dead" or S.state == "failed" then
@@ -2841,8 +2881,13 @@ function PlayerView:onBack() self:close(); return true end
 function App.play(it, list, idx)
     if not it or not it.id then return end
     if App.session.state == "missing" then
-        K.info("Playing needs the Chromium bundle (.adds/chromium). Install kobotools with ./install.sh, it is copied together with the apps.", 8)
-        return
+        -- no Chromium: the Native engine can still play from the PC bridge (PC transcode) or saved addresses
+        local ok, why = App.session:canPlayWithoutChromium(it.id)
+        if not ok then
+            K.info("Can't play: the Chromium bundle (.adds/chromium) is not installed, and the PC can't play it instead ("
+                .. tostring(why) .. ").\nInstall kobotools with ./install.sh, or turn on Settings > PC transcode (Native) with tools/cc-bridge.py running on the PC.", 10)
+            return
+        end
     end
     if not App.player then App.player = PlayerView:new{} end
     local mem = PL.memAvailableMB()
@@ -3002,6 +3047,8 @@ function App.open(on_close)
     UIManager:scheduleIn(2, warm)
 end
 
+-- scripted UI tests under ktmock (KT_MOCK_SCRIPT, see uitest.lua) reach the app's tables
+if os.getenv("KT_MOCK_SCRIPT") then rawset(_G, "KT_YOUTUBE_APP", App) end
 _G.KT_APPS = rawget(_G, "KT_APPS") or {}
 _G.KT_APPS.youtube = function(on_close) App.open(on_close) end
 
