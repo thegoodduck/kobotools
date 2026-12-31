@@ -319,6 +319,12 @@ function App.tick()
             -- (due within 2 ms or overdue: come straight back, not a whole 20 ms later)
             if r < delay then delay = math.max(0.001, r) end
         end
+        -- screencast with early frame requests: also wake when an ack falls due or the asked-for frame
+        -- should be arriving (see PlayerView:scWakeIn)
+        if delay <= 0.02 and App.player.visible and not App.session.nat then
+            local w = App.player:scWakeIn()
+            if w and w < delay then delay = math.max(0.001, w) end
+        end
     elseif st == "starting" or st == "loading" then
         delay = 0.3
     end
@@ -810,6 +816,9 @@ function App.playReport()
                 r.fx == "Kobo" and "on the Kobo" or "in Chromium")
             out[#out + 1] = string.format("   per frame: decode %.1f ms, show %.1f ms (screen driver %.1f ms) · %d frames",
                 r.dec or 0, r.pres or 0, r.wait or 0, r.frames)
+            if r.ack then
+                out[#out + 1] = string.format("   frame requests %s · Chromium capture %.0f ms (ack to frame)", r.ack, r.cap or 0)
+            end
         end
         local b = r.breaks or {}
         local tail = r.ended and (" · " .. r.ended) or ""
@@ -1673,6 +1682,10 @@ function App.openSettings()
             { icon = "⏱", icon_bg = K.C.teal, text = "Wait for panel between frames: " .. (s:get("wait_panel", true) and "on" or "off"),
               sub = "Off = faster fast modes (A2/DU). Turn on if the picture smears or stutters", fn = function()
                 s:set("wait_panel", not s:get("wait_panel", true)); s:flush(); E.wait_complete = s:get("wait_panel", true) end },
+            { icon = "⇄", icon_bg = K.C.teal, text = "Frame requests (Chromium): " .. (({ auto = "automatic", early = "1 ahead", early2 = "2 ahead", classic = "classic" })[s:get("sc_ack", "auto")] or "automatic"),
+              sub = "How many frames Chromium makes ahead (automatic: 2 when it is the bottleneck, else 1). Classic: the old timing", fn = function()
+                local n = ({ auto = "early", early = "early2", early2 = "classic", classic = "auto" })[s:get("sc_ack", "auto")] or "auto"
+                s:set("sc_ack", n); s:flush(); App.refreshTop() end },
             { icon = "⚙", icon_bg = K.C.red or RED, text = "Full CPU speed while playing: " .. (s:get("cpu_boost", true) and "on" or "off"),
               sub = "Much smoother on battery; uses a little more battery", fn = function() s:set("cpu_boost", not s:get("cpu_boost", true)); s:flush() end },
             { icon = "⚡", icon_bg = K.C.teal, text = "Warm up player at start: " .. (s:get("prewarm", true) and "on" or "off"),
@@ -1965,6 +1978,7 @@ function PlayerView:endDiag()
         fps = d.fps_n > 0 and d.fps_s / d.fps_n or 0, dec = d.n > 0 and d.dec / d.n * 1000 or 0,
         pres = d.n > 0 and d.pres / d.n * 1000 or 0, wait = d.n > 0 and d.wait / d.n * 1000 or 0,
         frames = d.n, breaks = d.breaks, ended = d.ended,
+        ack = d.ack, cap = d.cap and d.cap * 1000 or nil,
     })
     while #log > 12 do table.remove(log) end
     App.store:set("playlog", log); App.store:flush()
@@ -2056,6 +2070,28 @@ function PlayerView:natLead()
     return math.min(0.15, math.max(0.012, d * 1.15 + 0.008))
 end
 
+-- the screencast flow control (see PL.newFlow); Settings > "Frame requests" picks its mode
+function PlayerView:scFlow()
+    local m = App.store:get("sc_ack", "auto")
+    if not self.flow then self.flow = PL.newFlow(m) else self.flow:setMode(m) end
+    return self.flow
+end
+-- early frame requests: seconds until the poll loop should run again for the screencast (an ack falls
+-- due, or the asked-for frame should be arriving), or nil
+function PlayerView:scWakeIn()
+    local S, flow = App.session, self.flow
+    if not flow or not flow.depth or S.nat then return nil end
+    local mode = self:mode()
+    local now = E.now()
+    local ri = self.engine:readyIn(mode)
+    local a = flow:ackIn(S, now, ri, ri + (now - self.engine.last_present), S.frame ~= nil or self.pending ~= nil, self.engine.frames)
+    local b = flow:arrivalIn(now)
+    -- once the frame is due, look every 8 ms (the 20 ms grid cost ~10 ms of every frame)
+    if b then b = math.max(b, 0.008) end
+    if a and b then return math.min(a, b) end
+    return a or b
+end
+
 -- Called by the poll loop: show the newest screencast frame when the panel can take it.
 function PlayerView:frameTick()
     local S = App.session
@@ -2063,37 +2099,19 @@ function PlayerView:frameTick()
     local f = S.frame
     local mode = self:mode()
     local st = self.status or {}
-    -- Screencast flow control. Chromium 150 keeps ~3 frames in flight and only captures again when one is
-    -- acked; frames we replace without acking keep their slot, so in steady state each ack buys exactly one
-    -- capture. We hold the newest frame unacked (S.held) and ack it once per shown frame, a little *before*
-    -- the panel is ready -- about one capture latency ahead (measured) -- so the next frame is captured
-    -- and encoded while the panel is still busy, and is fresh when it frees up. (Acking only when ready
-    -- put the whole capture+encode time in front of every frame.)
-    if f and f ~= self.seen_frame then
-        self.seen_frame = f
-        if self.ack_t and f.rt then
-            local lat = f.rt - self.ack_t
-            if lat > 0 and lat < 2 then
-                self.cap_lat = self.cap_lat and (self.cap_lat * 0.8 + lat * 0.2) or lat
-                -- slow-falling peak: Chromium's capture time spikes now and then (a keyframe, its GC);
-                -- an average-based lead let those frames arrive late = a visible hitch every few seconds
-                self.cap_hi = math.max(lat, (self.cap_hi or lat) * 0.97)
-            end
-        end
-        self.ack_t = nil
-        S.held = f
+    -- Screencast flow control (PL.newFlow, ktyt_player.lua): Chromium captures a new frame only when
+    -- we ack one, so the held frame (S.held) is acked about one capture latency before the panel can
+    -- show the frame that ack asks for (as soon as a frame arrives when Chromium is the bottleneck), and
+    -- a fixed number of frames is parked so Chromium works 1 or 2 frames ahead (Settings > Frame requests).
+    local flow = self:scFlow()
+    flow:observe(S, f, self.engine:readyIn(mode), self.pending ~= nil)
+    local function maybeAck()
+        if S.nat then return end
+        local ri = self.engine:readyIn(mode)
+        flow:maybeAck(S, E.now(), ri, ri + (E.now() - self.engine.last_present), S.frame ~= nil or self.pending ~= nil,
+            self.engine.frames, st.s == 1 and S.screencasting)
     end
-    -- never sit on a frame for long (a failed decode shows nothing, so no new shown frame would unlock it)
-    if S.held and S.held.rt and E.now() - S.held.rt > 1 then self.acked_at = nil end
-    if S.held and self.acked_at ~= self.engine.frames then
-        local lead = math.min(0.35, math.max((self.cap_lat or 0.1) * 1.25, (self.cap_hi or 0) * 1.1) + 0.03)
-        if self.engine:readyIn(mode) <= lead then
-            S:ackFrame(S.held)
-            S.held = nil
-            self.acked_at = self.engine.frames
-            self.ack_t = E.now()
-        end
-    end
+    maybeAck()
     -- Decode a frame as soon as it arrives, while the panel is still busy with the previous one, and
     -- present it the moment the panel is ready: decode / colour / sharpen / upscale then cost nothing
     -- in the frame period (they used to sit between "panel ready" and "frame sent", every frame).
@@ -2195,9 +2213,10 @@ function PlayerView:frameTick()
                     local f = self.engine:fps()
                     if f > 0 then d.fps_s, d.fps_n = d.fps_s + f, d.fps_n + 1 end
                     d.mode, d.size, d.fx = mode.key, iw .. "×" .. ih, self.fx and "Kobo" or "Chromium"
+                    if not S.nat and flow.cap_lat then d.ack, d.cap = flow.mode .. (flow:ahead() and (", " .. flow:ahead() .. " ahead") or ""), flow.cap_lat end
                 end
                 logger.info(string.format("kt_youtube perf: %s %dx%d decode %.1f ms, present %.1f ms (driver wait %.1f), %.2f fps",
-                    mode.key, iw, ih, pf.dec / pf.n * 1000, pf.pres / pf.n * 1000, (self.engine.sub_wait or 0) / pf.n * 1000, self.engine:fps()) .. string.format(", capture %.0f ms | ", (self.cap_lat or 0) * 1000) .. App.sysInfo())
+                    mode.key, iw, ih, pf.dec / pf.n * 1000, pf.pres / pf.n * 1000, (self.engine.sub_wait or 0) / pf.n * 1000, self.engine:fps()) .. string.format(", capture %.0f ms, requests %s/%s ahead | ", (flow.cap_lat or 0) * 1000, flow.mode, tostring(flow:ahead() or "?")) .. App.sysInfo())
                 self.perf = nil
                 self.engine.sub_wait = 0
             end
@@ -2224,6 +2243,8 @@ function PlayerView:frameTick()
             self.paused_hq = false
             self.last_frame_t = os.time()
         end
+        -- Chromium-bound: the ack can be due the moment a frame is shown, not one poll tick later
+        if flow.depth then maybeAck() end
     elseif st.s == 2 and not self.paused_hq and self.frame_bb and self.last_frame_t and os.time() - self.last_frame_t >= 1 then
         -- paused: redraw the still frame in full quality once
         self.paused_hq = true
