@@ -1414,7 +1414,7 @@ end
 function S:natStart(N, at)
     local V = P.nativeEngine()
     self:natStop()
-    self.nat_seek = nil
+    self.nat_seek, self.nat_keep = nil, nil
     if not V then return self:natFailed("engine missing", at) end
     local vw, vh = capSize(self.geo)
     local AU = self.opts.audio and N.a ~= "" and require("ktyt_audio")
@@ -1808,9 +1808,9 @@ function S:natUpdate(st)
     st.nat = nil
     if N and N.n ~= self.nat_n then
         self.nat_n = N.n
-        pcall(self.addrRemember, self, N, st.q)
         local at = (N.at or 0) >= 0 and N.at or (self.nat_pos or 0)
-        self:natStart(N, at)
+        -- saved for a fast start next time once ktvdec plays them (refused ones, e.g. visionos' 403s, are not)
+        if self:natStart(N, at) then self.nat_keep = { N = N, q = st.q } end
     elseif not N and self.nat then
         self:natStop() -- the page plays it itself now
     end
@@ -1846,6 +1846,11 @@ function S:natStatus(st)
     local off = self.nat_off or 0
     st.native = true
     st.s = NAT_S[ns.state] or 3
+    if ns.state == "playing" and self.nat_keep then
+        local k = self.nat_keep
+        self.nat_keep = nil
+        pcall(self.addrRemember, self, k.N, k.q)
+    end
     if ns.state ~= "opening" then
         st.t = (ns.pos or 0) + off
         self.nat_pos = st.t
@@ -1914,7 +1919,6 @@ function S:load(id, start)
     self.status = { s = -1 }
     self.quality_set_for = nil
     self.gen = (self.gen or 0) + 1
-    self.load_t = ffiutil.getTimestamp and ffiutil.getTimestamp() or nil
     -- Native engine: start at once from the PC bridge or saved addresses when possible (Chromium not needed)
     if self:fastStart(id, start or 0) then return end
     if self.state == "ready" then

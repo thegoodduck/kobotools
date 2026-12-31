@@ -165,6 +165,21 @@ do
     s.cdp = nil
 end
 do
+    -- addresses ktvdec never played (refused) are not saved
+    local f5 = tmpd .. "/refused.json"
+    V.state = "opening"
+    local s = session({ file = f5 })
+    s:natUpdate({ id = ID, q = "small", nat = { n = 1, id = ID, u = gv(ID), a = "" } })
+    V.state, V.err = "error", "HTTP 403"
+    s:natUpdate({ id = ID, q = "small", nat = { n = 1, id = ID, u = gv(ID), a = "" } })
+    check(hasEval(s, "kt.natFail("), "refused on the normal path: the page plays it")
+    V.state, V.err = "playing", nil
+    V.starts = {}
+    s = session({ file = f5 })
+    s:load(ID, 0)
+    check(#V.starts == 0 and not s.fast, "refused addresses were not saved")
+end
+do
     -- other choices: no hit
     V.starts = {}
     local s = session({ q = "medium" })
