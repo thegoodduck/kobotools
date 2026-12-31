@@ -10,7 +10,12 @@ and sends the precomputed update rectangles (reference decoder: native/ktvdec/kt
 
   ktv-prerender.py encode IN OUT.ktvr [--profile bw|bwfast|grey|color|colorhalf|fastcolor]
                    [--width 1072] [--fps F] [--seconds S] [--dither bayer|blue] [--hyst H] [--key SEC]
-                   [--thresh T] [--codec lz4|raw] [--rot 0|90|270]
+                   [--thresh T] [--codec lz4|raw] [--rot 0|90|270] [--stream] [--progress]
+      IN "-": raw RGB24 frames on stdin, --raw-size WxH (already at the output size and --fps; cc-bridge.py
+      pipes ffmpeg's frames in). --stream: header first with frame count 0 ("unknown"), each record written
+      and flushed at once, no index (a reader walks the records; the file can be played while it grows).
+      --progress: "t=<seconds>" on stdout after each frame.
+  ktv-prerender.py index STREAM.ktvr OUT.ktvr               (a --stream file with its frame count and index)
   ktv-prerender.py decode FILE.ktvr OUTDIR [--frames N]     (reference decoder in Python: PGM/PPM frames)
   ktv-prerender.py info FILE.ktvr                           (header + size statistics)
   ktv-prerender.py eval IN --ktvr F --profile P [--seconds S]  (picture quality: prerender vs the live path)
@@ -364,6 +369,16 @@ def frames(path, w, h, fps, seconds, scale_flags="area"):
         p.wait()
 
 
+def raw_frames(f, w, h):
+    """RGB24 frames of w x h read from a binary stream (stdin) until it ends"""
+    n = w * h * 3
+    while True:
+        b = f.read(n)
+        if len(b) < n:
+            break
+        yield np.frombuffer(b, np.uint8).reshape(h, w, 3)
+
+
 def fit(sw, sh, width):
     h = int(round(width * sh / sw / 2)) * 2
     return width, h
@@ -428,8 +443,18 @@ def rects_from_blocks(grid, blk, w, h, maxrects):
 
 def encode(args):
     prof = dict(PROFILES[args.profile])
-    sw, sh, dur = probe(args.input)
-    W, H = fit(sw, sh, args.width)
+    stream, progress = getattr(args, "stream", False), getattr(args, "progress", False)
+    if args.input == "-":
+        try:
+            sw, sh = (int(x) for x in (getattr(args, "raw_size", "") or "").lower().split("x"))
+        except ValueError:
+            sys.exit("ktv-prerender: input - needs --raw-size WxH")
+        W, H = sw, sh
+        src_frames = raw_frames(sys.stdin.buffer, W, H)
+    else:
+        sw, sh, dur = probe(args.input)
+        W, H = fit(sw, sh, args.width)
+        src_frames = None
     fps = args.fps or prof["fps"]
     pixfmt = prof["pixfmt"]
     half = prof["half"]
@@ -441,11 +466,20 @@ def encode(args):
     rot = args.rot
     PW, PH = (H, W) if rot in (90, 270) else (W, H)
     out = open(args.output, "wb")
-    out.write(b"\0" * HDR)
+    fpsn, fpsd = int(round(fps * 1000)), 1000
+
+    def header(count, idx_off):
+        return struct.pack("<4sHHHHBBBBIIIIBBHIIHH", MAGIC, 1, HDR, PW, PH, pixfmt, blk,
+                           1 if args.codec == "lz4" else 0, 1 if half else 0, fpsn, fpsd, count, idx_off, prof["wfm"],
+                           prof["full"], prof["dither"], prof["cfa"], key_every, sw, sh).ljust(HDR, b"\0")
+    # a stream: the real header first (frame count 0 = unknown, no index), so a reader can start at once
+    out.write(header(0, 0) if stream else b"\0" * HDR)
+    if stream:
+        out.flush()
     index = []
     shown = None
     stats = dict(frames=0, rects=0, raw=0, payload=0, stored=0, blocks_changed=0, blocks=0, t_lz4=0.0)
-    for n, rgb in enumerate(frames(args.input, W, H, fps, args.seconds, args.scale)):
+    for n, rgb in enumerate(src_frames or frames(args.input, W, H, fps, args.seconds, args.scale)):
         f = apply_fx(rgb.astype(np.float32), prof["css"])
         if pixfmt in (1, 4):
             img = dith(luma(f))
@@ -506,20 +540,22 @@ def encode(args):
                           len(payload)) + rect_bytes + data
         index.append(out.tell())
         out.write(rec)
+        if stream:
+            out.flush()
+        if progress:
+            sys.stdout.write("t=%.3f\n" % ((n + 1) / fps))
+            sys.stdout.flush()
         stats["frames"] += 1
         stats["rects"] += len(rects)
         stats["raw"] += len(payload)
         stats["payload"] += len(rec)
         stats["blocks_changed"] += int(grid.sum())
         stats["blocks"] += grid.size
-    idx_off = out.tell()
-    out.write(struct.pack("<%dI" % len(index), *index))
-    fpsn, fpsd = int(round(fps * 1000)), 1000
-    hdr = struct.pack("<4sHHHHBBBBIIIIBBHIIHH", MAGIC, 1, HDR, PW, PH, pixfmt, blk, 1 if args.codec == "lz4" else 0,
-                      1 if half else 0, fpsn, fpsd, len(index), idx_off, prof["wfm"], prof["full"], prof["dither"],
-                      prof["cfa"], key_every, sw, sh)
-    out.seek(0)
-    out.write(hdr.ljust(HDR, b"\0"))
+    if not stream:
+        idx_off = out.tell()
+        out.write(struct.pack("<%dI" % len(index), *index))
+        out.seek(0)
+        out.write(header(len(index), idx_off))
     out.close()
     size = os.path.getsize(args.output)
     secs = stats["frames"] / fps if stats["frames"] else 0
@@ -547,7 +583,11 @@ class Reader:
             raise ValueError("not a KTVR v1 file")
         self.fps = fn / fd
         self.half = bool(self.flags & 1)
-        self.index = struct.unpack_from("<%dI" % self.n, self.buf, idx)
+        if self.n == 0 and idx == 0:  # a stream (--stream): walk the records
+            self.index = walk_records(self.buf, hsz)
+            self.n = len(self.index)
+        else:
+            self.index = struct.unpack_from("<%dI" % self.n, self.buf, idx)
 
     def frame(self, i):
         o = self.index[i]
@@ -584,6 +624,34 @@ class Reader:
                 p += 2 * sw * sh
         if p != len(data):
             raise ValueError("payload size mismatch %d != %d" % (p, len(data)))
+
+
+def walk_records(buf, at=HDR):
+    """offsets of the whole records of a stream (a partly written last record is left out)"""
+    out = []
+    while at + 16 <= len(buf):
+        size = struct.unpack_from("<I", buf, at)[0]
+        if size < 16 or at + size > len(buf):
+            break
+        out.append(at)
+        at += size
+    return out
+
+
+def cmd_index(args):
+    """a --stream file -> the same records with the frame count and index (seekable; what the bridge keeps)"""
+    buf = open(args.file, "rb").read()
+    if buf[:4] != MAGIC or len(buf) < HDR:
+        sys.exit("ktv-prerender: not a KTVR file")
+    hsz = struct.unpack_from("<H", buf, 6)[0]
+    n, idx = struct.unpack_from("<II", buf, 24)
+    offs = walk_records(buf, hsz) if not (n and idx) else list(struct.unpack_from("<%dI" % n, buf, idx))
+    end = offs[-1] + struct.unpack_from("<I", buf, offs[-1])[0] if offs else hsz
+    hdr = bytearray(buf[:hsz])
+    struct.pack_into("<II", hdr, 24, len(offs), end)
+    with open(args.output, "wb") as f:
+        f.write(bytes(hdr) + buf[hsz:end] + struct.pack("<%dI" % len(offs), *offs))
+    print(json.dumps(dict(frames=len(offs), bytes=end + 4 * len(offs))))
 
 
 def decode_all(path):
@@ -764,6 +832,48 @@ def cmd_selftest(args):
                 body = data[data.index(b"255\n") + 4:]
                 ok = body == np.ascontiguousarray(last).tobytes()
             check(ok, "%s %d ktv_raw.c picture == Python decoder" % (prof, width))
+    # --stream: raw RGB frames on stdin (as cc-bridge.py pipes them), header first, no index; `index` adds it
+    W, H = 320, 180
+    raw = subprocess.run([tool("ffmpeg"), "-v", "error", "-nostdin", "-i", src, "-vf",
+                          "fps=8,scale=%d:%d:flags=area,format=rgb24" % (W, H), "-f", "rawvideo", "-"],
+                         capture_output=True, check=True).stdout
+    me = os.path.abspath(__file__)
+    st_out, ix_out, ref_out = (os.path.join(tmp, n) for n in ("s.ktvr", "s-indexed.ktvr", "ref.ktvr"))
+    r1 = subprocess.run([sys.executable, me, "encode", "-", st_out, "--stream", "--progress", "--profile", "bw",
+                         "--raw-size", "%dx%d" % (W, H), "--fps", "8", "--key", "1"], input=raw, capture_output=True)
+    ts = [ln for ln in r1.stdout.decode().splitlines() if ln.startswith("t=")]
+    nfr = len(raw) // (W * H * 3)
+    check(r1.returncode == 0 and len(ts) == nfr and ts[-1] == "t=%.3f" % (nfr / 8), "stream: one t= line per frame")
+    sb = open(st_out, "rb").read()
+    n0, i0 = struct.unpack_from("<II", sb, 24)
+    check(sb[:4] == MAGIC and n0 == 0 and i0 == 0, "stream: header first, frame count 0, no index")
+    rs = Reader(st_out)
+    check(rs.n == nfr and rs.w == W and rs.h == H, "stream: a reader walks %d records (%d)" % (nfr, rs.n))
+    check(len(walk_records(sb[:len(sb) - 5])) == nfr - 1, "stream cut inside the last record: that record waits")
+    r2 = subprocess.run([sys.executable, me, "index", st_out, ix_out], capture_output=True)
+    ri = Reader(ix_out)
+    check(r2.returncode == 0 and ri.n == nfr, "index: frame count and index written")
+    check(open(ix_out, "rb").read()[64:64 + len(sb) - 64] == sb[64:], "index: the same records, byte for byte")
+    with open(os.path.join(tmp, "src.rgb"), "wb") as f:
+        f.write(raw)
+    rr = subprocess.run([sys.executable, me, "encode", "-", ref_out, "--profile", "bw", "--raw-size", "%dx%d" % (W, H),
+                         "--fps", "8", "--key", "1"], stdin=open(os.path.join(tmp, "src.rgb"), "rb"), capture_output=True)
+    check(rr.returncode == 0 and open(ref_out, "rb").read() == open(ix_out, "rb").read(),
+          "stream + index == the same frames encoded as a whole file")
+    last_s = last_i = None
+    for _i, _p, _r, cv in decode_all(st_out):
+        last_s = cv.copy()
+    for _i, _p, _r, cv in decode_all(ix_out):
+        last_i = cv.copy()
+    check(last_s is not None and np.array_equal(last_s, last_i), "stream and indexed file: same last picture")
+    if cc and os.path.exists(exe):
+        pnm = os.path.join(tmp, "s.pnm")
+        rr = subprocess.run([exe, "--dump", ix_out, str(nfr - 1), pnm])
+        ok = rr.returncode == 0 and os.path.exists(pnm)
+        if ok:
+            data = open(pnm, "rb").read()
+            ok = data[data.index(b"255\n") + 4:] == np.ascontiguousarray(last_i).tobytes()
+        check(ok, "indexed stream: ktv_raw.c picture == Python decoder")
     shutil.rmtree(tmp, ignore_errors=True)
     print("%d checks, %d failed" % (checks, fails))
     sys.exit(1 if fails else 0)
@@ -787,6 +897,12 @@ def main():
     e.add_argument("--maxrects", type=int, default=40)
     e.add_argument("--scale", default="area", help="ffmpeg scale flags (area, lanczos, bilinear)")
     e.add_argument("--rot", type=int, default=0, choices=[0, 90, 180, 270])
+    e.add_argument("--raw-size", default="", help="input -: size of the raw RGB24 frames on stdin, WxH")
+    e.add_argument("--stream", action="store_true", help="header first, no index (playable while written)")
+    e.add_argument("--progress", action="store_true", help='"t=<seconds>" on stdout after each frame')
+    x = sub.add_parser("index")
+    x.add_argument("file")
+    x.add_argument("output")
     d = sub.add_parser("decode")
     d.add_argument("file")
     d.add_argument("outdir")
@@ -808,6 +924,8 @@ def main():
         encode(a)
     elif a.cmd == "decode":
         cmd_decode(a)
+    elif a.cmd == "index":
+        cmd_index(a)
     elif a.cmd == "info":
         cmd_info(a)
     elif a.cmd == "eval":

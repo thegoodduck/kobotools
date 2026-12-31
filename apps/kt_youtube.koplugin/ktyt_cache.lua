@@ -26,6 +26,8 @@
 --
 -- KOReader side: C.forNative(N, o) (the hook in ktyt_player.lua's S:natStart) returns a copy of the stream
 -- description N with u / a replaced, or nil to play YouTube's own addresses as before.
+-- C.startBridge / C.stopBridge / C.bridgeCaptions: the PC bridge's session (start, replace on a seek, stop,
+-- captions as cues) for a player that talks to the bridge itself.
 -- Settings (the player's LuaSettings): yt_pc_transcode (bool), yt_cache ("off" | "ahead"; default "off"),
 -- yt_cache_mb (2048), yt_cache_ahead_s (180).
 
@@ -967,34 +969,159 @@ function C.bridgeConfig(dir)
     if got.host and got.token then return { host = got.host, port = tonumber(got.port) or 8765, token = got.token } end
 end
 
-C.bridge_down_until = 0
--- ask the bridge to prepare N.id at the player's size; returns {u, a} or nil (quickly when the PC is off)
-function C.startBridge(N, o)
-    local b = o.bridge or C.bridgeConfig()
-    if not b or not N.id or os.time() < C.bridge_down_until then return nil end
+-- HTTP for the bridge: -> code, body (o.http with the same arguments replaces it in tests)
+function C.http(url, method, headers, body, timeout)
     local okh, http = pcall(require, "socket.http")
     local okl, ltn12 = pcall(require, "ltn12")
-    local okj, json = pcall(require, "rapidjson")
-    if not (okh and okl and okj) then return nil end
-    local body = json.encode({ id = N.id, w = o.w, h = o.h, fps = o.fps or 10, t = o.at or 0,
-                               sound = (N.a and N.a ~= "") and 1 or 0, wait = 0 })
+    if not (okh and okl) then return nil, "no socket.http" end
+    local h = {}
+    for k, v in pairs(headers or {}) do h[k] = v end
+    if body then h["Content-Length"] = tostring(#body) end
     local out = {}
-    local base = string.format("http://%s:%d", b.host, b.port or 8765)
     local old = http.TIMEOUT
-    http.TIMEOUT = 2
-    local ok, code = pcall(http.request, {
-        url = base .. "/api/yt/start", method = "POST", sink = ltn12.sink.table(out),
-        source = ltn12.source.string(body),
-        headers = { ["Content-Type"] = "application/json", ["Content-Length"] = tostring(#body),
-                    ["Authorization"] = "Bearer " .. b.token } })
+    http.TIMEOUT = timeout or 2
+    local ok, r, code = pcall(http.request, { url = url, method = method or "GET", headers = h,
+        sink = ltn12.sink.table(out), source = body and ltn12.source.string(body) or nil })
     http.TIMEOUT = old
-    if not ok or code ~= 200 then
-        if not ok or type(code) ~= "number" then C.bridge_down_until = os.time() + 60 end
-        return nil
+    if not ok or not r then return nil, tostring(code or r) end
+    return code, table.concat(out)
+end
+
+local function bridgeOf(o)
+    local b = o.bridge
+    if b == nil then b = C.bridgeConfig() end
+    if type(b) ~= "table" or type(b.host) ~= "string" or not b.host:match("^[%w%.%-:%[%]]+$") or type(b.token) ~= "string"
+        or b.token == "" then return nil end
+    return b
+end
+local function jsonOf(o)
+    if o.json then return o.json end
+    local ok, j = pcall(require, "rapidjson")
+    if ok then return j end
+    ok, j = pcall(require, "json")
+    return ok and j or nil
+end
+local SID = "[%w_%-]+"
+local function sidOk(s) return type(s) == "string" and #s >= 16 and #s <= 64 and s:match("^" .. SID .. "$") ~= nil end
+local LANG = function(l) return type(l) == "string" and (l:match("^%a%a%a?$") or l:match("^%a%a%a?%-%w+$")) and #l <= 12 end
+C.langOk = LANG
+
+C.bridge_down_until = 0
+-- Ask the PC bridge (cc-bridge.py /api/yt/start) to prepare video N.id at the player's size.
+--  N: { id, a } (a ~= "": with sound)
+--  o: w, h, fps (default 10; 8 for ktvr-bw), at (start, s), bridge (else bridgeConfig(); false = none),
+--     replaces (sid of the session this one takes over, e.g. before a seek: the PC stops its ffmpeg at once),
+--     cc (caption language wanted, "en"; the PC fetches the track while it transcodes), format ("mp4" | "ktvr-bw"),
+--     timeout (s, default 2), http / json (tests)
+-- -> { u, a, bridge = true, via = "bridge", start (s where the picture starts), dur (s, or nil until yt-dlp has
+--      answered), growing (still being written: no seeking in it), sid, base, token, format, cc (path of the
+--      caption track, or nil), cc_lang, cc_auto } or nil, why. A PC that doesn't answer is not asked again for 60 s.
+function C.startBridge(N, o)
+    o = o or {}
+    local b = bridgeOf(o)
+    if not b then return nil, "not set up (run cc-bridge.py --kobo)" end
+    if not N or type(N.id) ~= "string" then return nil, "no video id" end
+    if os.time() < C.bridge_down_until then return nil, "the PC did not answer a moment ago" end
+    local json = jsonOf(o)
+    if not json then return nil, "no JSON" end
+    local sound = N.a ~= nil and N.a ~= ""
+    local fmt = o.format or "mp4"
+    local req = { id = N.id, w = o.w, h = o.h, fps = o.fps or (fmt == "ktvr-bw" and 8 or 10),
+                  t = math.floor((o.at or 0) * 10) / 10, sound = sound and 1 or 0, wait = 0 }
+    if fmt ~= "mp4" then req.format = fmt end
+    if sidOk(o.replaces) then req.replaces = o.replaces end
+    if LANG(o.cc) then req.cc = o.cc end
+    local base = string.format("http://%s:%d", b.host, tonumber(b.port) or 8765)
+    local code, text = (o.http or C.http)(base .. "/api/yt/start", "POST",
+        { ["Content-Type"] = "application/json", ["Authorization"] = "Bearer " .. b.token }, json.encode(req), o.timeout or 2)
+    if type(code) ~= "number" then C.bridge_down_until = os.time() + 60; return nil, "the PC does not answer" end
+    local ok, r = pcall(json.decode, text or "")
+    if not ok or type(r) ~= "table" then return nil, "HTTP " .. code end
+    if code ~= 200 or r.state == "error" then return nil, (type(r.error) == "string" and r.error or ("HTTP " .. code)) end
+    local vname = fmt == "ktvr-bw" and "v%.ktvr$" or "v%.mp4$"
+    local pre = "^/api/yt/s/" .. SID .. "/"
+    if type(r.video) ~= "string" or not r.video:match(pre .. vname) then return nil, "bad answer" end
+    local a = sound and type(r.audio) == "string" and r.audio:match(pre .. "a%.m4a$") and (base .. r.audio) or ""
+    local cc = type(r.cc) == "string" and r.cc:match(pre .. "cc%.vtt$") and r.cc or nil
+    return { u = base .. r.video, a = a, bridge = true, via = "bridge", start = tonumber(r.start) or 0,
+             growing = r.state ~= "done", dur = tonumber(r.duration), sid = sidOk(r.sid) and r.sid or nil,
+             base = base, token = b.token, format = fmt, cc = cc,
+             cc_lang = type(r.cc_lang) == "string" and r.cc_lang or nil, cc_auto = r.cc_auto == true }
+end
+
+-- The video is closed (or replaced without `replaces`): the PC stops working on it. -> true when the PC said so
+function C.stopBridge(src, o)
+    o = o or {}
+    if type(src) ~= "table" or not sidOk(src.sid) or type(src.base) ~= "string" then return false end
+    local json = jsonOf(o)
+    if not json then return false end
+    local code, text = (o.http or C.http)(src.base .. "/api/yt/stop", "POST",
+        { ["Content-Type"] = "application/json", ["Authorization"] = "Bearer " .. tostring(src.token) },
+        json.encode({ sid = src.sid }), o.timeout or 1)
+    if code ~= 200 then return false end
+    local ok, r = pcall(json.decode, text or "")
+    return ok and type(r) == "table" and r.stopped == true
+end
+
+-- WebVTT -> { {start, end, text}, ... } (the player's cue format): tags removed, entities decoded, cues of 50 ms
+-- or less dropped (YouTube's automatic captions repeat each line in a 10 ms cue). The same rules as the
+-- page's kt.parseVTT and cc-bridge.py's yt_vtt_cues.
+local ENT = { ["&lt;"] = "<", ["&gt;"] = ">", ["&#39;"] = "'", ["&quot;"] = '"', ["&nbsp;"] = " ", ["&amp;"] = "&" }
+local function vttTime(s)
+    local t = 0
+    for part in s:gmatch("[^:]+") do
+        local n = tonumber(part)
+        if not n then return nil end
+        t = t * 60 + n
     end
-    local okd, r = pcall(json.decode, table.concat(out))
-    if not okd or type(r) ~= "table" or r.state == "error" or not r.video then return nil end
-    return { u = base .. r.video, a = (N.a and N.a ~= "" and r.audio) and (base .. r.audio) or "", bridge = true }
+    return t
+end
+function C.parseVtt(s)
+    local out = {}
+    if type(s) ~= "string" then return out end
+    s = s:gsub("\r\n", "\n"):gsub("\r", "\n") .. "\n\n"
+    for block in s:gmatch("(.-)\n\n+") do
+        local lines = {}
+        for ln in (block .. "\n"):gmatch("(.-)\n") do lines[#lines + 1] = ln end
+        local i = 1
+        while i <= #lines and not lines[i]:find("-->", 1, true) do i = i + 1 end
+        local a, e = (lines[i] or ""):match("^%s*([%d:.]+)%s*%-%->%s*([%d:.]+)")
+        a, e = a and vttTime(a), e and vttTime(e)
+        if a and e then
+            local body = table.concat(lines, "\n", i + 1):gsub("<[^>]*>", "")
+            body = body:gsub("&%#?%w+;", function(x) return ENT[x] end)
+            local kept = {}
+            for ln in (body .. "\n"):gmatch("(.-)\n") do
+                ln = ln:match("^%s*(.-)%s*$")
+                if ln ~= "" then kept[#kept + 1] = ln end
+            end
+            local txt = table.concat(kept, "\n")
+            if txt ~= "" and e - a > 0.05 then
+                local last = out[#out]
+                if last and last[3] == txt and a - last[2] < 0.5 then last[2] = math.max(last[2], e)
+                else out[#out + 1] = { a, e, txt } end
+            end
+        end
+    end
+    return out
+end
+
+-- The caption track of a bridge session (src from startBridge): cues for the player, or nil, why.
+-- lang: another language than the one asked at start (nil: that one). The PC waits up to 20 s for the
+-- track itself; o.timeout (default 4 s) is how long the Kobo waits (ask once the video plays: it is ready then).
+function C.bridgeCaptions(src, lang, o)
+    o = o or {}
+    if type(src) ~= "table" or not sidOk(src.sid) or type(src.base) ~= "string" then return nil, "no session" end
+    local path = "/api/yt/s/" .. src.sid .. "/cc.vtt"
+    if lang ~= nil then
+        if not LANG(lang) then return nil, "bad language" end
+        path = path .. "?lang=" .. lang
+    end
+    local code, text = (o.http or C.http)(src.base .. path, "GET", {}, nil, o.timeout or 4)
+    if code ~= 200 then return nil, type(code) == "number" and ("HTTP " .. code) or "the PC does not answer" end
+    local cues = C.parseVtt(text)
+    if #cues == 0 then return nil, "no cues" end
+    return cues
 end
 
 -- the hook: N (the page's stream description) -> a copy with local / bridge addresses, or nil
