@@ -403,6 +403,142 @@ do
 end
 
 ---------------------------------------------------------------------------------------------------
+-- the PC bridge's session: captions, `replaces` on a restart, stop when the video is closed
+-- (ktyt_cache's real startBridge-side helpers: stopBridge, bridgeCaptions)
+---------------------------------------------------------------------------------------------------
+do
+    local RC = dofile(plugin .. "/ktyt_cache.lua")
+    local stub = package.loaded["ktyt_cache"]
+    stub.stopBridge, stub.bridgeCaptions = RC.stopBridge, RC.bridgeCaptions
+    local SID1, SID2, SID3 = "AAAAAAAAAAAAAAAAAAAA", "BBBBBBBBBBBBBBBBBBBB", "CCCCCCCCCCCCCCCCCCCC"
+    local bcalls, nextsid, vtt = {}, SID1, nil
+    local stopped = {}
+    local function bhttp(url, method, headers, body)
+        bcalls[#bcalls + 1] = { url = url, method = method, body = body }
+        if url:find("/api/yt/start", 1, true) then
+            local sid = nextsid
+            return 200, json.encode({ sid = sid, video = "/api/yt/s/" .. sid .. "/v.mp4", state = "transcoding",
+                start = json.decode(body).t or 0 })
+        elseif url:find("/api/yt/stop", 1, true) then
+            stopped[#stopped + 1] = json.decode(body).sid
+            return 200, '{"ok":true,"stopped":true}'
+        elseif url:find("/cc.vtt", 1, true) then
+            if vtt == "down" then return nil, "timeout" end
+            if not vtt then return 404, '{"error":"no captions"}' end
+            return 200, vtt
+        elseif url:find("/api/yt/status", 1, true) then return 200, '{"state":"transcoding","duration":300}' end
+        return 404, "{}"
+    end
+    local function starts() local t = {}; for _, c in ipairs(bcalls) do if c.url:find("/api/yt/start", 1, true) then t[#t + 1] = json.decode(c.body) end end; return t end
+    local function ccGets() local n = 0; for _, c in ipairs(bcalls) do if c.url:find("/cc.vtt", 1, true) then n = n + 1 end end; return n end
+    P.bridge_down_until, stub.bridge_down_until = 0, 0
+    V.starts, V.state, V.pos, V.err = {}, "playing", 0, nil
+    local f6 = tmpd .. "/bcc.json"
+    local nfile = 0
+    local function bs(o)
+        o = o or {}
+        nfile = nfile + 1 -- (a fresh address file each: no captions saved by the tests above)
+        local s = session({ settings = { yt_pc_transcode = true }, bridge = BR, http = bhttp, file = o.file or (tmpd .. "/bs" .. nfile .. ".json") })
+        s.cc = o.cc
+        return s
+    end
+    -- captions on: the start asks for the track; once playing, the PC's track is used without Chromium
+    vtt = "WEBVTT\n\n00:00:01.000 --> 00:00:03.500\n<c>Hello</c> &amp; welcome\n\n00:00:04.000 --> 00:00:04.010\nrepeat\n\n00:00:05.000 --> 00:00:07.000\nsecond line\n"
+    local s = bs({ cc = true, file = f6 })
+    s:load(ID, 0)
+    local st1 = starts()
+    check(#st1 == 1 and st1[1].cc == "en" and st1[1].replaces == nil, "bridge + captions on: the start asks for the English track, no replaces")
+    check(s.fast and s.fast.via == "bridge" and s.nat_src.sid == SID1, "bridge session kept")
+    V.state = "playing"; s.fast_t = nil; s:poll()
+    check(s.cues and #s.cues == 2 and s.cues[1][1] == 1 and s.cues[1][2] == 3.5 and s.cues[1][3] == "Hello & welcome"
+        and s.cues[2][3] == "second line", "captions from the PC bridge, cue shape {start, end, text}")
+    check(s.starts_n == 0 and not hasEval(s, "kt.capD"), "captions from the bridge: Chromium not started")
+    check(s:cueAt(2) == "Hello & welcome", "the bridge's cues are shown at their time")
+    local f = io.open(f6, "r"); local txt = f and f:read("*a") or ""; if f then f:close() end
+    check(txt:find("second line", 1, true) ~= nil, "the bridge's captions are saved like the page's")
+    -- a seek in the stream the PC is still writing: the new start replaces the old session, not stopped
+    local t = 2000
+    K.clock = function() return t end
+    nextsid = SID2
+    s:cmd("seek", 40)
+    t = t + 1; s:poll()
+    local st2 = starts()
+    check(#st2 == 2 and st2[2].replaces == SID1 and st2[2].cc == "en" and st2[2].t == 40, "seek: the restart sends replaces = the old sid")
+    check(#stopped == 0 and s.nat_src.sid == SID2, "seek: nothing stopped (the PC drops the replaced session itself)")
+    -- a restart at a new size (natRestart -> natStop + natStart): replaces, no stop
+    nextsid = SID3
+    s:natRestart()
+    local st3 = starts()
+    check(#st3 == 3 and st3[3].replaces == SID2 and #stopped == 0, "restart: replaces the old sid, natStop alone stops nothing on the PC")
+    s:natStop()
+    check(#stopped == 0, "natStop does not stop the bridge session")
+    K.clock = K.now
+    -- another video: the old session is stopped
+    nextsid = SID1
+    local other = "otherVideo3"
+    s:load(other, 0)
+    check(stopped[1] == SID3, "another video: the PC stops the old session")
+    local st4 = starts()
+    check(st4[#st4].id == other and st4[#st4].replaces == nil, "another video: its start replaces nothing")
+    -- the player closes the video: stopped, once
+    s:natClose()
+    check(stopped[2] == SID1 and not s.nat and not s.fast, "close: ktvdec and the PC's session stop")
+    s:natClose(); s:stop()
+    check(#stopped == 2, "stopped only once")
+    -- captions off: no cc asked, no track fetched
+    stopped, bcalls = {}, {}
+    s = bs({ cc = false })
+    s:load(ID, 0)
+    V.state = "playing"; s.fast_t = nil; s:poll()
+    check(starts()[1].cc == nil and ccGets() == 0 and s.starts_n == 0, "captions off: no track asked or fetched")
+    -- the PC has no captions (404): Chromium fetches them as before (asked once)
+    bcalls, vtt = {}, nil
+    s = bs({ cc = true })
+    s:load(ID, 0)
+    V.state = "playing"; s.fast_t = nil; s:poll()
+    check(ccGets() == 1 and s.starts_n == 1 and not s.cues, "PC has no captions: Chromium started for them")
+    s.fast_t = nil; s:poll()
+    check(ccGets() == 1, "the PC is not asked again")
+    -- the PC doesn't answer the caption request: asked again on later ticks (3 tries), then Chromium
+    bcalls, vtt = {}, "down"
+    s = bs({ cc = true })
+    s:load(ID, 0)
+    local tt = os.time()
+    for i = 1, 5 do
+        local now = tt + i
+        local ot = os.time
+        os.time = function() return now end
+        s.fast_t = nil; s:poll()
+        os.time = ot
+    end
+    check(ccGets() == 3 and s.starts_n == 1, "PC silent on captions: 3 tries, then Chromium")
+    -- a fast start that fails over to Chromium (ktvdec error): the PC's session stops
+    stopped, bcalls, vtt = {}, {}, nil
+    nextsid = SID2
+    s = bs({ cc = false })
+    s:load(ID, 0)
+    V.state, V.err = "error", "HTTP 502"
+    s.fast_t = nil; s:poll()
+    check(not s.fast and stopped[1] == SID2, "fast start fails: the PC's session stops")
+    V.state, V.err = "playing", nil
+    -- the Chromium shutdown (app closing) stops it too
+    stopped = {}
+    nextsid = SID3
+    s = bs({ cc = false })
+    s:load(ID, 0)
+    s:stop()
+    check(stopped[1] == SID3, "player stop: the PC's session stops")
+    -- an odd sid from the PC is never sent back
+    stopped = {}
+    nextsid = "short"
+    s = bs({ cc = false })
+    s:load(ID, 0)
+    s:natClose()
+    check(#stopped == 0, "a sid that is not one of the PC's is not sent back")
+    nextsid = SID1
+end
+
+---------------------------------------------------------------------------------------------------
 -- Settings: main.lua writes the keys that the hook / ktyt_cache read
 ---------------------------------------------------------------------------------------------------
 do
@@ -414,6 +550,9 @@ do
     check(m:find('addr_cache = K.dataDir("youtube")', 1, true), "the address cache lives in the app's data dir")
     check(c:find('get("yt_cache", "off") == "ahead"', 1, true) and c:find('get("yt_cache_mb", 2048)', 1, true), "ktyt_cache reads the same keys and defaults")
     check(m:find("Download ahead (Native)", 1, true) and m:find("PC transcode (Native)", 1, true), "menu rows")
+    check(m:find('s:set("flow_merge", s:get("flow_merge", "cost") == "legacy" and "cost" or "legacy")', 1, true)
+        and m:find("Flow rectangles: ", 1, true), "menu: Flow rectangles toggles flow_merge cost/legacy")
+    check(m:find("S:natClose()", 1, true) and m:find('S.cc = App.store:get("cc", true)', 1, true), "player close stops the bridge session; captions known before the load")
 end
 
 os.execute("rm -rf " .. tmpd)
