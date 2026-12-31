@@ -144,6 +144,262 @@ end
 local function now() return ffiutil.getTimestamp() end
 E.now = now
 
+---------------------------------------------------------------------------------------------------
+-- Opt-in experiments (round 38). Every one is off by default; with the defaults every update, every
+-- framebuffer byte and every wait is exactly what it was before (einkx_test.lua proves it). The app sets
+-- these from its settings with E.configure(get); each can be A/B-tested on the device with the latency
+-- log below.
+--   lat_log    "off" | "on" | "probe": per-update latency log (queue -> submit -> taken -> done) in a
+--              ring buffer, summarised by Engine:latText(). "probe" also waits for every 25th update to
+--              finish, which gives exact waveform durations but stalls that one frame.
+--   a2_prep    true: an A2 update of a region whose panel content is a settled 16-level picture (GLRC16,
+--              GLR16, GC16, a flash) goes out as DU instead (A2 is defined only from black/white;
+--              PineNote's prepare_prev_before_a2). Settled Flow blocks are also never bridged into a
+--              fast rectangle (that turned them back to 1-bit and re-settled them a moment later).
+--   sw_dither  "off" | "bluenoise" | "bayer": for the dithered 1-bit (Y8->Y1) updates, threshold the
+--              picture in software against a fixed mask (blue noise or 8x8 Bayer, fixed to the glass) and
+--              ask the hardware for quantise-only (0x300) instead of its own Floyd-Steinberg / Bayer.
+--              sw_dither_scope "color" (default: only CFA colour updates) | "all" (also the B&W modes,
+--              on luma). sw_dither_kind "threshold" (default: each channel becomes 0 or 255, robust to
+--              the CFA gain and to what "Q" does exactly) | "offset" (add the mask to the picture and
+--              let "Q" threshold, as in the research note; sw_dither_amp scales it).
+--              The framebuffer is restored right after the driver has taken the update, so a later
+--              flash, paused still or repaint never shows the pattern.
+--   flow_bbox  0 (off) or a share of blocks, e.g. 0.85: when at least that share of a Flow frame's
+--              blocks changed and none is busy, send their bounding box as one rectangle.
+-- Not done here: switching the kernel's global CFA pass off (HWTCON_SET_CFA_MODE 0 / sysfs cfa_mode) during
+-- the grey modes. It is a global panel state that outlives this process: a crash, a kill or a suspend
+-- between "off" and "restore" would leave Nickel without colour, and nothing in this file runs on those
+-- paths. It needs a reset in launcher/claude-apps-kbmenu.sh (after KOReader exits, before Nickel) plus the
+-- set/restore in the player's open/close; see the round 38 report.
+---------------------------------------------------------------------------------------------------
+E.lat_log = "off"
+E.a2_prep = false
+E.sw_dither = "off"
+E.sw_dither_scope = "color"
+E.sw_dither_kind = "threshold"
+E.sw_dither_amp = 1.0
+E.flow_bbox = 0
+-- the experiments that are on, for the Playback report ("" when all are off)
+function E.activeOptions()
+    local t = {}
+    if E.sw_dither ~= "off" then
+        t[#t + 1] = "dither " .. E.sw_dither .. (E.sw_dither_kind == "offset" and string.format(" offset %.2f", E.sw_dither_amp) or "")
+            .. (E.sw_dither_scope == "all" and " (all modes)" or "")
+    end
+    if E.a2_prep then t[#t + 1] = "DU before A2" end
+    if E.flow_bbox > 0 then t[#t + 1] = string.format("one rectangle at %d%%", math.floor(E.flow_bbox * 100 + 0.5)) end
+    if E.lat_log ~= "off" then t[#t + 1] = "latency log" .. (E.lat_log == "probe" and " (probe)" or "") end
+    return table.concat(t, ", ")
+end
+-- get(key, default) -> value, e.g. function(k, d) return store:get(k, d) end. Unknown values fall back
+-- to the defaults.
+function E.configure(get)
+    local function pick(k, d, ok) local v = get(k, d); if ok[v] then return v end return d end
+    E.lat_log = pick("lat_log", "off", { off = true, on = true, probe = true })
+    E.a2_prep = get("a2_prep", false) == true
+    E.sw_dither = pick("sw_dither", "off", { off = true, bluenoise = true, bayer = true })
+    E.sw_dither_scope = pick("sw_dither_scope", "color", { color = true, all = true })
+    E.sw_dither_kind = pick("sw_dither_kind", "threshold", { threshold = true, offset = true })
+    local amp = tonumber(get("sw_dither_amp", 1.0)) or 1.0
+    E.sw_dither_amp = math.max(0, math.min(1, amp))
+    local fb = tonumber(get("flow_bbox", 0)) or 0
+    E.flow_bbox = (fb > 0 and fb <= 1) and fb or 0
+end
+
+---------------------------------------------------------------------------------------------------
+-- dither masks: 64x64, levels 0..63, indexed [y % 64][x % 64] in physical framebuffer pixels
+---------------------------------------------------------------------------------------------------
+-- Blue noise: void-and-cluster (Ulichney; Gaussian sigma 1.5, 10 % initial points), ranks / 64.
+-- einkx_test.lua regenerates it and checks every value.
+local BLUE64 = {
+    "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",
+}
+local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+local masks = {}
+-- level 0..63 per pixel (uint8 [64*64]); "bluenoise" or "bayer"
+local function maskLevels(kind)
+    local key = "lv_" .. kind
+    if masks[key] then return masks[key] end
+    local L = ffi.new("uint8_t[4096]")
+    if kind == "bayer" then
+        local b = { [0] = { [0] = 0 } }
+        local n = 1
+        while n < 8 do -- recursive Bayer: M2n = [4M, 4M+2; 4M+3, 4M+1]
+            local nb = {}
+            for y = 0, 2 * n - 1 do
+                nb[y] = {}
+                for x = 0, 2 * n - 1 do
+                    local q = (y >= n and 2 or 0) + (x >= n and 1 or 0)
+                    nb[y][x] = 4 * b[y % n][x % n] + ({ [0] = 0, 2, 3, 1 })[q]
+                end
+            end
+            b, n = nb, n * 2
+        end
+        for y = 0, 63 do for x = 0, 63 do L[y * 64 + x] = b[y % 8][x % 8] end end
+    else
+        for y = 0, 63 do
+            local row = BLUE64[y + 1]
+            for x = 0, 63 do L[y * 64 + x] = B64:find(row:sub(x + 1, x + 1), 1, true) - 1 end
+        end
+    end
+    masks[key] = L
+    return L
+end
+E._maskLevels = maskLevels
+
+-- per-pixel words for the threshold loop: t7 * 0x010101 with t7 = 2 * level + 1 (1..127), so that a
+-- channel c is "on" exactly when (c >> 1) >= t7 (0 -> always off, 255 -> always on), and the offsets for
+-- the "offset" kind: round(amp * (128 - threshold)), threshold = (2 * level + 1) * 2 on the 0..255 scale
+local function maskWords(kind)
+    local key = "w_" .. kind
+    if masks[key] then return masks[key] end
+    local L = maskLevels(kind)
+    local T = ffi.new("int32_t[4096]")
+    for i = 0, 4095 do T[i] = (2 * L[i] + 1) * 0x010101 end
+    masks[key] = T
+    return T
+end
+local function maskOffsets(kind, amp)
+    local key = "o_" .. kind .. "_" .. amp
+    if masks[key] then return masks[key] end
+    local L = maskLevels(kind)
+    local O = ffi.new("int32_t[4096]")
+    for i = 0, 4095 do O[i] = math.floor(amp * (128 - (2 * L[i] + 1) * 2) + 0.5) + 256 end
+    masks[key] = O
+    return O
+end
+local CL768 = ffi.new("uint8_t[768]") -- clamp: CL768[v + 256] for v in -256..511
+for i = 0, 767 do local v = i - 256; CL768[i] = v < 0 and 0 or (v > 255 and 255 or v) end
+
+-- Dither the 32-bit pixels of rectangle (x0, y0, w, h) of a buffer in place (base: uint8_t*, stride in
+-- bytes; x0/y0 = physical coordinates, which also index the mask, so the pattern is fixed to the glass).
+-- luma = true: one threshold on Rec.709 luma (rs/bs: bit offsets of red/blue), written to all three
+-- channels (the B&W modes); else every channel on its own. The 4th byte is kept.
+--   kind "threshold": channels become 0 / 255. kind "offset": channels + mask offset, clamped.
+-- mx, my: mask coordinates of the rectangle's corner when they differ from (x0, y0) (a copied-out block).
+function E.ditherRect(base, stride, x0, y0, w, h, mask, kind, amp, luma, rs, bs, mx, my)
+    local band, bor, rshift = bit.band, bit.bor, bit.rshift
+    mx, my = mx or x0, my or y0
+    if kind == "offset" then
+        local O = maskOffsets(mask, amp or 1)
+        for y = 0, h - 1 do
+            local r32 = ffi.cast("uint32_t *", base + (y0 + y) * stride + x0 * 4)
+            local mrow = O + band(my + y, 63) * 64
+            for x = 0, w - 1 do
+                local v = r32[x]
+                local o = mrow[band(mx + x, 63)]
+                r32[x] = bor(band(v, 0xFF000000), CL768[band(v, 255) + o], bit.lshift(CL768[band(rshift(v, 8), 255) + o], 8),
+                    bit.lshift(CL768[band(rshift(v, 16), 255) + o], 16))
+            end
+        end
+        return
+    end
+    local T = maskWords(mask)
+    if luma then
+        rs, bs = rs or 16, bs or 0
+        for y = 0, h - 1 do
+            local r32 = ffi.cast("uint32_t *", base + (y0 + y) * stride + x0 * 4)
+            local mrow = T + band(my + y, 63) * 64
+            for x = 0, w - 1 do
+                local v = r32[x]
+                -- luma (0..255) >> 1 against t7, as a sign: (t7 - 1 - l7) < 0 <=> l7 >= t7
+                local l7 = rshift(54 * band(rshift(v, rs), 255) + 183 * band(rshift(v, 8), 255) + 19 * band(rshift(v, bs), 255), 9)
+                local on = band(bit.arshift(band(mrow[band(mx + x, 63)], 255) - 1 - l7, 31), 0xFFFFFF)
+                r32[x] = bor(band(v, 0xFF000000), on)
+            end
+        end
+        return
+    end
+    for y = 0, h - 1 do
+        local r32 = ffi.cast("uint32_t *", base + (y0 + y) * stride + x0 * 4)
+        local mrow = T + band(my + y, 63) * 64
+        for x = 0, w - 1 do
+            local v = r32[x]
+            -- per byte: ((c >> 1) | 0x80) - t7 keeps bit 7 exactly when c >> 1 >= t7 (t7 in 1..127: no
+            -- borrow into the next byte); bit 7 -> 0xFF
+            local r = band(bor(band(rshift(v, 1), 0x7F7F7F), 0x808080) - mrow[band(mx + x, 63)], 0x808080)
+            r32[x] = bor(band(v, 0xFF000000), rshift(r, 7) * 255)
+        end
+    end
+end
+
+---------------------------------------------------------------------------------------------------
+-- latency log: a ring of the last LAT_N updates
+---------------------------------------------------------------------------------------------------
+local LAT_N = 1024
+pcall(ffi.cdef, [[
+typedef struct { double tq, ts, te, tsub, tdone; int32_t wfm, area, flags, dmode, bits; } kt_lat_rec;
+]])
+-- bits: 1 = taken time is exact (the submission wait blocked), 2 = done time is exact (the completion wait
+-- blocked; else it is an upper bound), 4 = probe (we waited for completion right away), 8 = full update
+local WNAME = { [W.DU] = "DU", [W.GC16] = "GC16", [W.GL16] = "GL16", [W.GLR16] = "GLR16", [W.A2] = "A2",
+    [W.GCC16] = "GCC16", [W.GLRC16] = "GLRC16", [W.AUTO] = "AUTO" }
+E.WNAME = WNAME
+
 local Engine = {}
 Engine.__index = Engine
 
@@ -158,10 +414,173 @@ function E.new()
 end
 
 ---------------------------------------------------------------------------------------------------
+-- latency log (E.lat_log ~= "off")
+---------------------------------------------------------------------------------------------------
+function Engine:latReset()
+    self.lat = self.lat or ffi.new("kt_lat_rec[?]", LAT_N)
+    self.lat_n, self.lat_frames, self.lat_slot, self.lat_mk = 0, 0, {}, {}
+end
+
+-- one record per update; returns its slot
+function Engine:latBegin(wfm, area, flags, dmode, full)
+    if not self.lat then local f = self.lat_frames; self:latReset(); self.lat_frames = f or 0 end
+    local k = self.lat_n % LAT_N
+    local r = self.lat[k]
+    local om = self.lat_mk[k] -- the marker of the record this one overwrites: forget it
+    if om and self.lat_slot[om] == k then self.lat_slot[om] = nil end
+    self.lat_mk[k] = nil
+    r.tq = self.lat_tq or now()
+    r.ts, r.te, r.tsub, r.tdone = now(), 0, 0, 0
+    r.wfm, r.area, r.flags, r.dmode, r.bits = wfm, area, flags, dmode or 0, full and 8 or 0
+    self.lat_n = self.lat_n + 1
+    return k
+end
+
+local function median(t, q)
+    if #t == 0 then return nil end
+    table.sort(t)
+    return t[math.max(1, math.min(#t, math.floor(#t * (q or 0.5) + 0.5)))]
+end
+
+-- per waveform: n, area (median px), ioctl ms, queue ms (present() start -> ioctl), taken ms (ioctl ->
+-- the driver took it; "<=" when only an upper bound is known), done ms (median and p90 of the exact ones)
+function Engine:latStats()
+    local n = math.min(self.lat_n or 0, LAT_N)
+    if n == 0 then return nil end
+    local by, order = {}, {}
+    for k = 0, n - 1 do
+        local r = self.lat[k]
+        local key = (WNAME[r.wfm] or tostring(r.wfm)) .. (bit.band(r.dmode, 0xFF00) == 0x300 and ("/" .. ({ [0] = "Q", "B", "S" })[bit.band(r.dmode, 0xFF)] or "?") or "")
+        local s = by[key]
+        if not s then s = { key = key, n = 0, area = {}, ioctl = {}, queue = {}, sub = {}, sub_x = 0, done = {}, done_ub = {} }; by[key] = s; order[#order + 1] = s end
+        s.n = s.n + 1
+        s.area[#s.area + 1] = r.area
+        if r.te > 0 then s.ioctl[#s.ioctl + 1] = (r.te - r.ts) * 1000 end
+        s.queue[#s.queue + 1] = (r.ts - r.tq) * 1000
+        if r.tsub > 0 then
+            s.sub[#s.sub + 1] = (r.tsub - r.te) * 1000
+            if bit.band(r.bits, 1) ~= 0 then s.sub_x = s.sub_x + 1 end
+        end
+        if r.tdone > 0 then
+            if bit.band(r.bits, 2) ~= 0 then s.done[#s.done + 1] = (r.tdone - r.ts) * 1000
+            else s.done_ub[#s.done_ub + 1] = (r.tdone - r.ts) * 1000 end
+        end
+    end
+    table.sort(order, function(a, b) return a.n > b.n end)
+    local out = { updates = n, frames = self.lat_frames or 0, waveforms = {} }
+    for _, s in ipairs(order) do
+        out.waveforms[#out.waveforms + 1] = { wfm = s.key, n = s.n, area = median(s.area), ioctl = median(s.ioctl),
+            queue = median(s.queue), taken = median(s.sub), taken_exact = s.sub_x,
+            done = median(s.done), done90 = median(s.done, 0.9), done_n = #s.done, done_ub = median(s.done_ub) }
+    end
+    return out
+end
+
+-- a few short lines for the Playback report
+function Engine:latText()
+    local st = self:latStats()
+    if not st then return nil end
+    local lines = { string.format("updates %d (%.1f per frame)", st.updates, st.frames > 0 and st.updates / st.frames or 0) }
+    local function ms(v) return v and string.format("%.1f", v) or "–" end
+    for _, w in ipairs(st.waveforms) do
+        local done = w.done and string.format("done %s ms (p90 %s, %d exact)", ms(w.done), ms(w.done90), w.done_n)
+            or (w.done_ub and ("done ≤" .. ms(w.done_ub) .. " ms") or "done ?")
+        lines[#lines + 1] = string.format("%s ×%d: %.0f kpx, ioctl %s ms, queue %s ms, taken %s%s ms, %s",
+            w.wfm, w.n, (w.area or 0) / 1000, ms(w.ioctl), ms(w.queue), w.taken_exact > 0 and "" or "≤", ms(w.taken), done)
+    end
+    return table.concat(lines, "\n")
+end
+
+-- the ring as CSV (times in ms since the first record); returns true on success
+function Engine:latCSV(path)
+    local n = math.min(self.lat_n or 0, LAT_N)
+    if n == 0 then return false end
+    local f = io.open(path, "w")
+    if not f then return false end
+    local first = self.lat_n > LAT_N and self.lat_n % LAT_N or 0
+    local t0 = self.lat[first].tq
+    local function rel(v) return v > 0 and string.format("%.2f", (v - t0) * 1000) or "" end
+    f:write("i,wfm,area,flags,dither,full,queue_ms,submit_ms,ioctl_end_ms,taken_ms,taken_exact,done_ms,done_exact,probe\n")
+    for j = 0, n - 1 do
+        local r = self.lat[(first + j) % LAT_N]
+        f:write(string.format("%d,%s,%d,0x%x,0x%x,%d,%s,%s,%s,%s,%d,%s,%d,%d\n", j, WNAME[r.wfm] or tostring(r.wfm), r.area, r.flags, r.dmode,
+            bit.band(r.bits, 8) ~= 0 and 1 or 0, rel(r.tq), rel(r.ts), rel(r.te), rel(r.tsub), bit.band(r.bits, 1) ~= 0 and 1 or 0,
+            rel(r.tdone), bit.band(r.bits, 2) ~= 0 and 1 or 0, bit.band(r.bits, 4) ~= 0 and 1 or 0))
+    end
+    f:close()
+    return true
+end
+
+---------------------------------------------------------------------------------------------------
+-- software dither of the framebuffer, undone once the driver has taken the update
+---------------------------------------------------------------------------------------------------
+-- (px, py, pw, ph): physical rectangle of `bb` (the full framebuffer). Returns true when dithered.
+function Engine:swDither(bb, px, py, pw, ph, cfa)
+    if bb:getType() ~= require("ffi/blitbuffer").TYPE_BBRGB32 then return false end
+    local stride = tonumber(bb.stride)
+    local base = ffi.cast("uint8_t *", bb.data)
+    local rowb = pw * 4
+    local saved = self.sw_saved or {}
+    self.sw_saved = saved
+    local used = 0
+    for _, s in ipairs(saved) do used = used + s[4] * s[3] * 4 end
+    local need = used + rowb * ph
+    if not self.sw_buf or self.sw_cap < need then
+        local nb = ffi.new("uint8_t[?]", need)
+        if self.sw_buf and used > 0 then ffi.copy(nb, self.sw_buf, used) end
+        self.sw_buf, self.sw_cap = nb, need
+    end
+    local dst = self.sw_buf + used
+    for j = 0, ph - 1 do ffi.copy(dst + j * rowb, base + (py + j) * stride + px * 4, rowb) end
+    saved[#saved + 1] = { px, py, pw, ph, used, bb }
+    local bgr = Screen.isBGRFrameBuffer and Screen:isBGRFrameBuffer()
+    E.ditherRect(base, stride, px, py, pw, ph, E.sw_dither, E.sw_dither_kind, E.sw_dither_amp, not cfa,
+        bgr and 16 or 0, bgr and 0 or 16)
+    return true
+end
+
+-- put the original pixels back (newest first, in case two rectangles overlapped)
+function Engine:swRestore()
+    local saved = self.sw_saved
+    if not saved or #saved == 0 then return end
+    for k = #saved, 1, -1 do
+        local s = saved[k]
+        local px, py, pw, ph, off, bb = s[1], s[2], s[3], s[4], s[5], s[6]
+        local stride = tonumber(bb.stride)
+        local base = ffi.cast("uint8_t *", bb.data)
+        local rowb = pw * 4
+        for j = 0, ph - 1 do ffi.copy(base + (py + j) * stride + px * 4, self.sw_buf + off + j * rowb, rowb) end
+        saved[k] = nil
+    end
+end
+
+---------------------------------------------------------------------------------------------------
+-- a2_prep bookkeeping: which regions / Flow blocks show a settled 16-level picture
+---------------------------------------------------------------------------------------------------
+local function isFast(wfm) return wfm == W.A2 or wfm == W.DU end
+function Engine:markSettled(x, y, w, h, settled)
+    for _, r in ipairs(self.regions or {}) do
+        if r.x < x + w and x < r.x + r.w and r.y < y + h and y < r.y + r.h then r.settled = settled end
+    end
+    local g = self.grid
+    if g and g.settled then
+        local c0, c1 = math.max(0, math.floor((x - g.x) / g.B)), math.min(g.nc - 1, math.floor((x + w - 1 - g.x) / g.B))
+        local r0, r1 = math.max(0, math.floor((y - g.y) / g.B)), math.min(g.nr - 1, math.floor((y + h - 1 - g.y) / g.B))
+        for rr = r0, r1 do for cc = c0, c1 do g.settled[rr * g.nc + cc + 1] = settled end end
+    end
+end
+-- the waveform to use for a fast update of a region that is (not) settled
+local function prepWfm(wfm, settled)
+    if E.a2_prep and wfm == W.A2 and settled then return W.DU end
+    return wfm
+end
+
+---------------------------------------------------------------------------------------------------
 -- low level
 ---------------------------------------------------------------------------------------------------
 -- wfm, full, flags, dither_mode -> one update of (x, y, w, h); returns the marker (MTK) or nil.
 function Engine:rawSubmit(x, y, w, h, wfm, full, cfa, dmode)
+    if E.a2_prep then self:markSettled(x, y, w, h, not isFast(wfm)) end
     if self.mtk then
         local fb = Screen
         local d = self.data
@@ -173,6 +592,13 @@ function Engine:rawSubmit(x, y, w, h, wfm, full, cfa, dmode)
         local color = E.hasColor()
         if (wfm == W.GLRC16 or wfm == W.GCC16) and not color then wfm = (wfm == W.GCC16) and W.GC16 or W.GLR16 end
         dmode = ditherFor(dmode, cfa)
+        local swd = false
+        if dmode and E.sw_dither ~= "off" and bit.band(dmode, 0xFF00) == 0x300 and (cfa or E.sw_dither_scope == "all")
+            and fb.mech_wait_update_submission then
+            -- the restore needs the submission wait (flushSub), hence the check above
+            swd = self:swDither(bb, px, py, pw, ph, cfa and color)
+            if swd then dmode = 0x300 end -- HWTCON_FLAG_USE_DITHERING_Y8_Y1_Q: quantise only
+        end
         local flags = 0
         if dmode then flags = F_DITHER end
         if cfa and color then flags = bit.bor(flags, fb.CFA_PROCESSING_FLAG or CFA_G2) end
@@ -184,10 +610,27 @@ function Engine:rawSubmit(x, y, w, h, wfm, full, cfa, dmode)
         d.update_marker = marker
         d.flags = flags
         d.dither_mode = dmode or 0
+        local lk = E.lat_log ~= "off" and self:latBegin(wfm, pw * ph, flags, dmode, full) or nil
         if C.ioctl(fb.fd, C.HWTCON_SEND_UPDATE, d) == -1 then
             self.errors = (self.errors or 0) + 1
             if self.errors <= 5 then logger.warn("kt_youtube: HWTCON_SEND_UPDATE failed errno", ffi.errno()) end
+            if swd then self:swRestore() end
             return nil
+        end
+        if lk then
+            local r = self.lat[lk]
+            r.te = now()
+            self.lat_slot[marker] = lk
+            self.lat_mk[lk] = marker
+            if E.lat_log == "probe" and (self.lat_n - 1) % 25 == 0 then
+                -- exact waveform duration of this one update (stalls this frame by about that long)
+                r.bits = bit.bor(r.bits, 4)
+                if fb.mech_wait_update_submission then
+                    pcall(fb.mech_wait_update_submission, fb, marker); r.tsub = now(); r.bits = bit.bor(r.bits, 1)
+                end
+                pcall(fb.mech_wait_update_complete, fb, marker); r.tdone = now(); r.bits = bit.bor(r.bits, 2)
+                self.lat_slot[marker] = nil
+            end
         end
         -- The driver must have *taken* this update before we draw the next frame into the framebuffer
         -- (or a region could pick up half of the following frame). Waiting right here serialised us with
@@ -199,10 +642,12 @@ function Engine:rawSubmit(x, y, w, h, wfm, full, cfa, dmode)
         return marker
     end
     -- Generic KOReader path (other e-readers, desktop emulator)
+    local lk = E.lat_log ~= "off" and self:latBegin(wfm, w * h, 0, dmode, full) or nil
     if wfm == W.A2 then Screen:refreshA2(x, y, w, h)
     elseif wfm == W.DU then Screen:refreshFast(x, y, w, h, true)
     elseif wfm == W.GCC16 or wfm == W.GC16 then Screen:refreshFull(x, y, w, h, true)
     else Screen:refreshPartial(x, y, w, h, true) end
+    if lk then self.lat[lk].te = now() end
     return nil
 end
 
@@ -216,12 +661,44 @@ function Engine:flushSub()
     local u = self.unsent
     if #u == 0 then return end
     local t0 = now()
-    for i = 1, #u do pcall(Screen.mech_wait_update_submission, Screen, u[i]); u[i] = nil end
+    if self.lat_slot then
+        local lat, slot = self.lat, self.lat_slot
+        for i = 1, #u do
+            local m = u[i]
+            local tw = now()
+            pcall(Screen.mech_wait_update_submission, Screen, m); u[i] = nil
+            local k = slot[m]
+            if k then
+                local r = lat[k]
+                if r.tsub == 0 then
+                    r.tsub = now()
+                    if r.tsub - tw > 0.001 then r.bits = bit.bor(r.bits, 1) end
+                end
+                if r.tdone > 0 then slot[m] = nil end
+            end
+        end
+    else
+        for i = 1, #u do pcall(Screen.mech_wait_update_submission, Screen, u[i]); u[i] = nil end
+    end
     self.sub_wait = (self.sub_wait or 0) + (now() - t0)
+    if self.sw_saved and #self.sw_saved > 0 then self:swRestore() end
 end
 
 function Engine:waitMarker(m)
-    if self.mtk and m then pcall(Screen.mech_wait_update_complete, Screen, m) end
+    if self.mtk and m then
+        local k = self.lat_slot and self.lat_slot[m]
+        if k then
+            local tw = now()
+            pcall(Screen.mech_wait_update_complete, Screen, m)
+            local r = self.lat[k]
+            r.tdone = now()
+            -- blocked = it really ended just now; else it ended before tw (an upper bound only)
+            if r.tdone - tw > 0.001 then r.bits = bit.bor(r.bits, 2) end
+            if r.tsub > 0 then self.lat_slot[m] = nil end
+        else
+            pcall(Screen.mech_wait_update_complete, Screen, m)
+        end
+    end
 end
 
 -- wait for every outstanding update (pause / layout changes)
@@ -676,8 +1153,10 @@ function Engine:layout(x, y, w, h, mode)
     elseif mode.strat == "flow" then
         local B = mode.block or 32
         local g = { x = x, y = y, w = w, h = h, B = B, nc = math.ceil(w / B), nr = math.ceil(h / B) }
-        g.busy, g.still, g.hq, g.dirty = {}, {}, {}, {}
-        for i = 1, g.nc * g.nr do g.busy[i], g.still[i], g.hq[i], g.dirty[i] = 0, 0, false, true end
+        g.busy, g.still, g.hq, g.dirty, g.settled = {}, {}, {}, {}, {}
+        -- settled: the panel shows a 16-level picture there (read only with E.a2_prep); unknown at first,
+        -- so assume the safe case
+        for i = 1, g.nc * g.nr do g.busy[i], g.still[i], g.hq[i], g.dirty[i], g.settled[i] = 0, 0, false, true, true end
         self.grid = g
         self.regions = {}
         if self.shown then self.shown:free(); self.shown = nil end
@@ -943,6 +1422,7 @@ end
 -- rect = video rectangle; opts.hq: force one full-quality update of everything.
 function Engine:present(img, prev, ox, oy, x, y, w, h, mode, opts)
     opts = opts or {}
+    if E.lat_log ~= "off" then self.lat_tq = now(); self.lat_frames = (self.lat_frames or 0) + 1 end
     self:flushSub()
     self:layout(x, y, w, h, mode)
     local t = now()
@@ -969,7 +1449,7 @@ function Engine:present(img, prev, ox, oy, x, y, w, h, mode, opts)
         self.markers[1] = nil
         self:waitMarker(self.markers.all); self.markers.all = nil
         blitRegion(img, ox, oy, self.regions[1])
-        self.markers[1] = self:rawSubmit(x, y, w, h, mode.wfm, mode.full, mode.cfa, mode.dither)
+        self.markers[1] = self:rawSubmit(x, y, w, h, prepWfm(mode.wfm, self.regions[1].settled ~= false), mode.full, mode.cfa, mode.dither)
     elseif mode.strat == "bands" then
         self:waitMarker(self.markers.all); self.markers.all = nil
         self.band_i = self.band_i % #self.regions + 1
@@ -978,7 +1458,7 @@ function Engine:present(img, prev, ox, oy, x, y, w, h, mode, opts)
         if mustWait(mode) then self:waitMarker(self.markers[i]) end
         self.markers[i] = nil
         blitRegion(img, ox, oy, r)
-        self.markers[i] = self:rawSubmit(r.x, r.y, r.w, r.h, mode.wfm, mode.full, mode.cfa, mode.dither)
+        self.markers[i] = self:rawSubmit(r.x, r.y, r.w, r.h, prepWfm(mode.wfm, r.settled ~= false), mode.full, mode.cfa, mode.dither)
         self.changed = 1 / #self.regions
     elseif mode.strat == "flow" then
         self:waitMarker(self.markers.all); self.markers.all = nil
@@ -1020,7 +1500,7 @@ function Engine:present(img, prev, ox, oy, x, y, w, h, mode, opts)
                     -- remember it changed and send it on the next frame
                     r.dirty = true
                 else
-                    draw(i, r, mode.wfm, mode.full, mode.cfa, mode.dither)
+                    draw(i, r, prepWfm(mode.wfm, r.settled ~= false), mode.full, mode.cfa, mode.dither)
                     r.still, r.need_hq, r.dirty = 0, mode.still ~= nil, false
                     if w > 0 and h > 0 then self.changed = self.changed + (r.w * r.h) / (w * h) end
                 end
@@ -1048,6 +1528,7 @@ function Engine:present(img, prev, ox, oy, x, y, w, h, mode, opts)
     self.last_present = t
     self.last_submit = t
     self.frames = self.frames + 1
+    self.lat_tq = nil
 end
 
 -- Our copy of what the panel was last told to show (in the decoded frame's format and placement).
@@ -1103,10 +1584,39 @@ function Engine:presentFlow(img, ox, oy, mode)
         end
     end
     local function idle(i) return tnow >= g.busy[i] and not hqwant[i] end
+    local prep = E.a2_prep and mode.wfm == W.A2
+    if E.a2_prep then
+        -- a settled block bridged into a fast rectangle would be turned back into 1-bit and re-settled a
+        -- moment later: bridge only blocks that already show a fast-waveform picture
+        local settled = g.settled
+        idle = function(i) return tnow >= g.busy[i] and not hqwant[i] and not settled[i] end
+    end
+    local bbox = false
+    if E.flow_bbox > 0 and nwant >= E.flow_bbox * nb then
+        -- nearly everything changed: one bounding rectangle, if no block in it is still being driven
+        local c0, c1, r0, r1 = g.nc, -1, g.nr, -1
+        for r = 0, g.nr - 1 do for c = 0, g.nc - 1 do
+            if want[r * g.nc + c + 1] then
+                if c < c0 then c0 = c end; if c > c1 then c1 = c end
+                if r < r0 then r0 = r end; if r > r1 then r1 = r end
+            end
+        end end
+        local free = true
+        for r = r0, r1 do for c = c0, c1 do if tnow < g.busy[r * g.nc + c + 1] then free = false end end end
+        if free then
+            bbox = true
+            for r = r0, r1 do for c = c0, c1 do
+                local i = r * g.nc + c + 1
+                if not want[i] then want[i] = true; nwant = nwant + 1 end
+                if hqwant[i] then hqwant[i] = false; nhq = nhq - 1 end
+            end end
+        end
+    end
+    self.flow_bbox_used = bbox
     local total = g.w * g.h
     local sent = 0
     local function send(set, wfm, full, cfa, dmode, after)
-        local rects = mergeRects(g, set, wfm ~= mode.still and idle or nil)
+        local rects = mergeRects(g, set, (wfm ~= mode.still and not bbox) and idle or nil)
         table.sort(rects, function(a, b) return (a.c1 - a.c0 + 1) * (a.r1 - a.r0 + 1) > (b.c1 - b.c0 + 1) * (b.r1 - b.r0 + 1) end)
         local dur = wfmTime(wfm)
         for k, rc in ipairs(rects) do
@@ -1131,9 +1641,25 @@ function Engine:presentFlow(img, ox, oy, mode)
             end
         end
     end
-    if nwant > 0 then
-        send(want, mode.wfm, mode.full, mode.cfa, mode.dither, function(i)
-            g.dirty[i] = false; g.hq[i] = mode.still ~= nil end)
+    local function fastDone(i) g.dirty[i] = false; g.hq[i] = mode.still ~= nil end
+    if nwant > 0 and prep then
+        -- settled blocks go out on DU (any -> black/white), the others on A2 (black/white -> black/white);
+        -- one bounding rectangle with any settled block in it goes out on DU as a whole
+        local du, a2, ndu = g.wantdu or {}, g.wanta2 or {}, 0
+        g.wantdu, g.wanta2 = du, a2
+        local anyS = false
+        for i = 1, nb do
+            local s1 = want[i] and g.settled[i]
+            du[i], a2[i] = s1, want[i] and not s1
+            if s1 then ndu = ndu + 1; anyS = true end
+        end
+        if bbox and anyS then send(want, W.DU, mode.full, mode.cfa, mode.dither, fastDone)
+        else
+            if ndu > 0 then send(du, W.DU, mode.full, mode.cfa, mode.dither, fastDone) end
+            if nwant > ndu then send(a2, mode.wfm, mode.full, mode.cfa, mode.dither, fastDone) end
+        end
+    elseif nwant > 0 then
+        send(want, mode.wfm, mode.full, mode.cfa, mode.dither, fastDone)
     end
     if nhq > 0 and sent < (mode.maxrects or 16) then
         local sw = mode.still
@@ -1153,7 +1679,11 @@ function Engine:fps()
     return #self.times / s
 end
 function Engine:resetStats() self.times = {}; self.last_present = 0; self.last_submit = 0; self.layout_key = nil end
-function Engine:dropShown() if self.shown then self.shown:free(); self.shown = nil end end
+function Engine:dropShown()
+    if self.shown then self.shown:free(); self.shown = nil end
+    if self.sw_saved and #self.sw_saved > 0 then self:flushSub() end
+    self.sw_buf, self.sw_cap = nil, 0
+end
 
 -- compatibility helper: one update of a rectangle in this mode (used for the paused still)
 function Engine:submit(x, y, w, h, mode, opts)
