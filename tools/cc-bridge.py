@@ -17,10 +17,14 @@ from git, so a branch reaches the Kobo without merging it to master or touching 
 
 YouTube for the Kobo (optional, /api/yt/*): with yt-dlp and ffmpeg installed on this PC, the YouTube app's
 Native engine can play videos that the PC fetched and transcoded to exactly the Kobo player's size, H.264
-Baseline at 10 fps with AAC sound (about 2.3-2.7x less decoding work on the Kobo; see "YouTube for the Kobo"
-below). Setup: `pipx install yt-dlp` (or `pip install --user -U yt-dlp`; keep it updated, YouTube changes
-often) and ffmpeg from the distribution (`sudo apt install ffmpeg`), then run this bridge as usual and turn
-on "yt_pc_transcode" in the YouTube app's settings. Transcodes are kept in ~/.cache/kobotools/yt (4 GB).
+Baseline at 10 fps with AAC sound (about 2.3-2.7x less decoding work on the Kobo under qemu, not yet measured
+on a Kobo; see "YouTube for the Kobo" below). Setup:
+  sudo apt install ffmpeg pipx && pipx ensurepath && pipx install yt-dlp   # update often: pipx upgrade yt-dlp
+  (or `pip install --user -U yt-dlp`), then start this bridge from a shell where `yt-dlp --version` works (it
+  looks yt-dlp and ffmpeg up on PATH). On the Kobo: YouTube > Playback & e-ink settings > Engine: Native, and
+  PC transcode (Native): on (setting key yt_pc_transcode). If the bridge doesn't answer, the Kobo plays the
+  video with Chromium as usual. Step by step: docs/guide.md, "YouTube: faster video".
+Transcodes are kept in ~/.cache/kobotools/yt (newest kept, 4 GB by default).
 The bridge also hands the Kobo the video's captions (yt-dlp's subtitle / automatic caption track, as WebVTT),
 stops its ffmpeg as soon as the Kobo seeks or closes the video, and can serve the picture as a panel-ready
 1-bit KTVR stream (format "ktvr-bw"; needs numpy for tools/ktv-prerender.py).

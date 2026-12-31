@@ -7,6 +7,8 @@ fast the Wi-Fi is from the PC, and how fast the Kobo writes to its storage.
 It takes about 3–5 minutes, changes no settings, does not touch Nickel or the screen, and deletes
 everything it made except one small results file. That file has no serial number, no password or
 token, and no network names or addresses.
+For what the YouTube app's speed settings do and how to set up PC transcode, see
+[YouTube: faster video](guide.md#youtube-faster-video) in the guide.
 
 ## 5 steps
 
