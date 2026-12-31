@@ -298,6 +298,36 @@ static int selftest(void) {
         fnv ^= f0;
     }
     dither_tests(&kc);
+    // grey curve (a mode's brightness / contrast before dithering): y8 with the curve = the curve of plain y8
+    {
+        int w = 200, h = 20;
+        uint8_t *gy = malloc(w * h), *cu = malloc(w * h), *gu = malloc(w * h);
+        for (int i = 0; i < w * h; i++) gy[i] = (uint8_t)(i * 7 + i / w);
+        memset(gu, 128, w * h);
+        const uint8_t *sp[3] = { gy, gu, gu };
+        int ss[3] = { w, w / 2, w / 2 };
+        double A[] = { 1.4175, 0.8, 2.5 }, D[] = { -0.1838, 0.15, -1.2 };
+        for (int k = 0; k < 3; k++) {
+            uint8_t *plain = malloc(w * h);
+            ktv_grey_curve(1, 0);
+            ktv_convert(&kc, sp, ss, w, h, plain, w, w, h, 0, KTV_Y8);
+            ktv_grey_curve(A[k], D[k]);
+            ktv_convert(&kc, sp, ss, w, h, cu, w, w, h, 0, KTV_Y8);
+            hash(cu, w * h);
+            int qa = (int)(A[k] * 64 + 0.5), qd = (int)lround(D[k] * 255 * 64), ok = 1;
+            for (int i = 0; i < w * h; i++) {
+                int x = plain[i] * qa + qd;
+                x = x < 0 ? 0 : x > 65535 ? 65535 : x;
+                x = (x + 32) >> 6;
+                if (cu[i] != (x > 255 ? 255 : x)) ok = 0;
+            }
+            char msg[80]; snprintf(msg, sizeof msg, "grey curve a %.3f d %.3f", A[k], D[k]);
+            check(ok, msg);
+            free(plain);
+        }
+        ktv_grey_curve(1, 0);
+        free(gy); free(cu); free(gu);
+    }
     ktv_conv_free(&kc);
     free(Y); free(U); free(V); free(o); free(o2);
     printf("picture hash %08x\n%d checks, %d failed\n", fnv, checks, fails);

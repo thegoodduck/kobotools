@@ -4,7 +4,7 @@
 // It plays one video stream (file or http(s) URL: MP4/WebM/HLS with H.264 or VP9) and optionally a
 // separate audio stream (AAC/Opus) and hands the picture to KOReader through a shared-memory file:
 //
-//   ktvdec --shm PATH [-w W -h H] [-f bgrx|rgbx|y8|y8d|y8d16|y1] [--hyst H] [--rot 0|90|270] [--conv ktv|sws] [--start SEC]
+//   ktvdec --shm PATH [-w W -h H] [-f bgrx|rgbx|y8|y8d|y8d16|y1] [--hyst H] [--curve A,D] [--rot 0|90|270] [--conv ktv|sws] [--start SEC]
 //          [--audio URL --pcm FIFO [--alat SEC]] [--ua UA] [--ca FILE] [--timeout SEC] URL
 //   ktvdec --bench [-w W -h H] [-f ...] [--every N | --fps N] [-t THREADS] [--dump F] FILE   (speed test)
 // A prerendered KTVR file (tools/ktv-prerender.py) plays the same way (see "KTVR playback"); --raw forces it.
@@ -19,7 +19,9 @@
 // picture's left edge is put on a byte, so it may sit up to 7 px left of centre). 8x8 Bayer anchored to
 // the shared picture, --hyst H (default 4, 0 = off): a pixel keeps its level while the picture stays within
 // H/255 of a level step of its threshold (fewer flips, less ghosting, a small brightness lag); the same
-// levels as tools/ktv-prerender.py --dither bayer --hyst H.
+// levels as tools/ktv-prerender.py --dither bayer --hyst H. --curve A,D: grey v' = A v + D (v on 0..1) first,
+// a mode's CSS brightness / contrast folded as kt_youtube does (E.parseCSS), since the Lua side can't
+// change a picture that is already dithered.
 // Clock: the audio written to the PCM FIFO (S16LE 48 kHz stereo, kt_youtube's Bluetooth pipe) minus
 // --alat, or the wall clock when there is no audio.
 // Commands, one per line on stdin: "p" pause, "r" resume, "s SEC" seek to SEC, "v N" volume %, "q" quit. stdin closing
@@ -328,6 +330,8 @@ static void publish(AVFrame *fr, double pts) {
                     tmp2[(size_t)y * fh + x] = tmp[(size_t)(orot == 90 ? fh - 1 - x : x) * fw + (orot == 90 ? y : fw - 1 - y)];
             g = tmp2; gw = fh; gh = fw;
         }
+        if (g == tmp) for (int y = 0; y < gh; y++) ktv_apply_curve(tmp + (size_t)y * gw, gw);
+        else ktv_apply_curve(tmp2, gw * gh);
         ktv_dither(g, gw, gw, gh, at, ostride, fmt_id, x0, y0, hyst);
     } else if (!fast && !orot) {
         uint8_t *dst[4] = { at };
@@ -925,6 +929,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--alat") && more) o_alat = atof(argv[++i]);
         else if (!strcmp(a, "--fps") && more) o_fps = atof(argv[++i]);
         else if (!strcmp(a, "--hyst") && more) o_hyst = atoi(argv[++i]);
+        else if (!strcmp(a, "--curve") && more) { double ca = 1, cd = 0; sscanf(argv[++i], "%lf,%lf", &ca, &cd); ktv_grey_curve(ca, cd); }
         else if (!strcmp(a, "--maxh") && more) o_maxh = atoi(argv[++i]);
         else if (!strcmp(a, "--vol") && more) { int v = atoi(argv[++i]); o_vol = v < 0 ? 0 : (v > 100 ? 100 : v); }
         else if (!strcmp(a, "--ua") && more) o_ua = argv[++i];
@@ -933,7 +938,7 @@ int main(int argc, char **argv) {
         else in = a;
     }
     if (!in || (!bench_mode && !shm)) {
-        fprintf(stderr, "usage: ktvdec --shm PATH|--bench [-w W -h H] [-f bgrx|rgbx|y8|y8d|y8d16|y1] [--hyst H] [--rot 0|90|270] [--conv ktv|sws] [--start S]\n"
+        fprintf(stderr, "usage: ktvdec --shm PATH|--bench [-w W -h H] [-f bgrx|rgbx|y8|y8d|y8d16|y1] [--hyst H] [--curve A,D] [--rot 0|90|270] [--conv ktv|sws] [--start S]\n"
                         "              [--audio URL --pcm FIFO [--alat S] [--vol 0-100]] [--maxh H] [--fps N] [--ua UA] [--ca FILE] [--timeout S]\n"
                         "              [-t THREADS] [--tt frame|slice] [--fast 0|1|2] [--noskip] [--copt KEY=VAL] [--every N] [--dump F] [--raw] URL\n");
         return 2;

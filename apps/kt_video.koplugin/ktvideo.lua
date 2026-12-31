@@ -72,7 +72,8 @@ H.__index = H
 V.H = H -- (test.lua builds handles on a fake shared-memory file)
 local n_started = 0
 
--- o: url (required), audio, pcm, start, w, h, fmt ("bgrx" | "rgbx" | "y8" | "y8d" | "y8d16" | "y1"), hyst, rot (0/90/270), ua, alat (s),
+-- o: url (required), audio, pcm, start, w, h, fmt ("bgrx" | "rgbx" | "y8" | "y8d" | "y8d16" | "y1"), hyst, curve,
+-- rot (0/90/270), ua, alat (s),
 -- vol (0-100), maxh (tallest HLS rendition to pick), timeout (s)
 function V.start(o)
     local bin = V.binary()
@@ -84,6 +85,8 @@ function V.start(o)
     local args = { q(bin), "--shm", q(shm), "-w", tostring(math.floor(o.w)), "-h", tostring(math.floor(o.h)),
         "-f", o.fmt or "bgrx" }
     if o.hyst then args[#args + 1] = "--hyst " .. math.floor(o.hyst) end
+    -- curve = { A, D }: grey v' = A v + D (v 0..1) before ktvdec dithers (a mode's CSS brightness / contrast)
+    if o.curve then args[#args + 1] = string.format("--curve %.4f,%.4f", o.curve[1], o.curve[2]) end
     if o.rot and o.rot ~= 0 then args[#args + 1] = "--rot " .. math.floor(o.rot) end
     if o.start and o.start > 0 then args[#args + 1] = string.format("--start %.2f", o.start) end
     if o.audio and o.pcm then args[#args + 1] = "--audio " .. q(o.audio) .. " --pcm " .. q(o.pcm) end

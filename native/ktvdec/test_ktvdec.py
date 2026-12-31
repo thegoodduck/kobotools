@@ -125,6 +125,20 @@ for fmt, levels in (("y8d", 2), ("y8d16", 16), ("y1", 2)):
                 check(not pic[:, :x0].any() and not pic[:, x0 + W:OW].any(), "%s: bars stay black" % fmt)
         r.stop()
 
+# the grey curve (--curve A,D, a mode's contrast / brightness) comes before the dither
+sa, sd = "%.4f" % (1.35 * 1.05), "%.4f" % (((0 - 0.5) * 1.35 + 0.5) * 1.05)  # GREY_CSS: contrast(1.35) brightness(1.05)
+A, D = float(sa), float(sd)
+qa, qd = int(A * 64 + 0.5), int(np.sign(D) * np.floor(abs(D) * 255 * 64 + 0.5))
+curved = np.clip((np.clip(grey.astype(np.int64) * qa + qd, 0, 65535) + 32) >> 6, 0, 255).astype(np.float64)
+canvas = np.zeros((H, OW))
+canvas[:, 5:5 + W] = curved
+want = P.Ditherer("bayer", 2, 0, H, OW)(canvas)[:, 5:5 + W].astype(np.uint8) * 255
+r = Run(still, OW, H, "y8d", ["--curve", sa + "," + sd])
+h = r.wait(lambda h: h["state"] == 4)
+got = r.picture()[:, 5:5 + W] if h else None
+check(h is not None and np.array_equal(got, want), "y8d --curve: curve then dither")
+r.stop()
+
 # ------------------------------------------------------------------ KTVR playback
 clip = os.path.join(tmp, "clip.mp4")
 ff("-f", "lavfi", "-i", "testsrc2=s=480x270:r=30:d=3", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", clip)

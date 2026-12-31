@@ -33,6 +33,12 @@ void ktv_conv_free(KtvConv **ctx);
 int ktv_convert_dither(KtvConv **ctx, const uint8_t *const src[3], const int srcs[3], int sw, int sh,
                        uint8_t *dst, int dsts, int fw, int fh, int rot, int fmt, int ax, int ay, int hyst);
 
+// Grey formats (y8 and the dithered ones): apply v' = a v + d (v on 0..1, as kt_youtube folds a mode's CSS
+// brightness / contrast: tools/ktv-prerender.py parse_css) before dithering. a 0..3.98 in 1/64ths, d in
+// 1/64ths of a grey level. (1, 0): off. Process-wide.
+void ktv_grey_curve(double a, double d);
+void ktv_apply_curve(uint8_t *grey, int n);   // that curve on n grey bytes (nothing when off)
+
 // The dither of ktv_convert_dither alone, on a grey picture (w x h, line size gs) already at the output
 // size: ktvdec's fallback after swscale. Not thread-safe (one set of tables).
 int ktv_dither(const uint8_t *grey, int gs, int w, int h, uint8_t *dst, int dsts, int fmt, int ax, int ay, int hyst);

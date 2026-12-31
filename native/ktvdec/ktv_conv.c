@@ -300,6 +300,41 @@ static void y2grey(uint8_t *d, const uint8_t *y, int n) {
     }
 }
 
+// grey curve v' = A v + D (ktv_grey_curve), A in 1/64ths (0..255), D in 1/64ths of a grey level
+static int curve_on, curve_a, curve_d;
+void ktv_grey_curve(double a, double d) {
+    curve_on = !(a == 1 && d == 0);
+    curve_a = (int)(a * 64 + 0.5);
+    if (curve_a < 0) curve_a = 0;
+    if (curve_a > 255) curve_a = 255;
+    double dd = d * 255 * 64;
+    curve_d = (int)(dd < 0 ? dd - 0.5 : dd + 0.5);
+    if (curve_d > 65535) curve_d = 65535;
+    if (curve_d < -65535) curve_d = -65535;
+}
+// out = clamp((g * A + D + 32) >> 6), the same in NEON (saturating 16-bit steps) and C
+void ktv_apply_curve(uint8_t *g, int n) {
+    if (!curve_on) return;
+    int i = 0;
+#ifdef KTV_NEON
+    const uint8x8_t a = vdup_n_u8((uint8_t)curve_a);
+    const uint16x8_t dp = vdupq_n_u16((uint16_t)(curve_d > 0 ? curve_d : 0)), dm = vdupq_n_u16((uint16_t)(curve_d < 0 ? -curve_d : 0));
+    for (; i + 16 <= n; i += 16) {
+        uint8x16_t v = vld1q_u8(g + i);
+        uint16x8_t lo = vqsubq_u16(vqaddq_u16(vmull_u8(vget_low_u8(v), a), dp), dm);
+        uint16x8_t hi = vqsubq_u16(vqaddq_u16(vmull_u8(vget_high_u8(v), a), dp), dm);
+        vst1q_u8(g + i, vcombine_u8(vqrshrn_n_u16(lo, 6), vqrshrn_n_u16(hi, 6)));
+    }
+#endif
+    for (; i < n; i++) {
+        int x = g[i] * curve_a + curve_d;   // (the 16-bit steps saturate at 0 and 65535: same result)
+        if (x < 0) x = 0;
+        if (x > 65535) x = 65535;
+        x = (x + 32) >> 6;
+        g[i] = x > 255 ? 255 : (uint8_t)x;
+    }
+}
+
 // source line k of plane p, scaled horizontally (cached: lines come in order, two are kept)
 static const uint8_t *hline(KtvConv *c, int p, const uint8_t *const src[3], const int srcs[3], int k) {
     if (c->ck[p][0] == k) return c->cb[p][0];
@@ -341,7 +376,12 @@ static const uint8_t *pline(KtvConv *c, int p, const uint8_t *const src[3], cons
 // one output row r into d
 static void do_row(KtvConv *c, const uint8_t *const src[3], const int srcs[3], int r, uint8_t *d) {
     const uint8_t *ly = pline(c, 0, src, srcs, c->yy[r], c->wyy[r]);
-    if (c->fmt >= KTV_Y8) { y2grey(c->fmt == KTV_Y8 ? d : c->gl, ly, c->fw); return; }
+    if (c->fmt >= KTV_Y8) {
+        uint8_t *g = c->fmt == KTV_Y8 ? d : c->gl;
+        y2grey(g, ly, c->fw);
+        ktv_apply_curve(g, c->fw);
+        return;
+    }
     const uint8_t *ua, *ub, *va, *vb;
     int w = 0;
     if (c->hid_c) {
