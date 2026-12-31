@@ -452,6 +452,16 @@ kt.capsOnly = function(D){
   };
   (c.vd ? kt.visitor().then(go) : go(''))['catch'](function(e){ kt.note('captions: ' + e); });
 };
+// a fast start plays this video without the page (Lua's "Fast start"): only its captions, as kt.cues
+kt.capD = function(id){
+  if (kt.D && kt.D.id == id && kt.D.capOnly) return 'busy';
+  kt.dropI(); kt.stopD();
+  kt.mode = 'd'; kt.err = 0; kt.st = -1; kt.N = null; kt.cues = null;
+  kt.D = {id:id, at:0, ci:0, tries:0, seq:++kt.seq, nat:1, capOnly:1};
+  kt.note('captions only ' + id);
+  kt.capsOnly(kt.D);
+  return 'caps';
+};
 kt.capUrl = function(D){
   var c = D.caps || [], en = function(x){ return /^en/.test(x.l); }, pick = null, tl = '';
   pick = c.filter(function(x){ return en(x) && !x.asr; })[0] || c.filter(en)[0];
@@ -829,6 +839,7 @@ function P.new(opts)
     local s = setmetatable({
         cdp = nil, state = "off", stage = "", opts = opts or {}, contexts = {}, embed_frame = nil,
         status = {}, frame = nil, screencasting = false, listeners = {},
+        nofast = {}, nobridge = {}, -- videos that go the normal way this session (see "Fast start")
     }, S)
     return s
 end
@@ -1000,7 +1011,9 @@ end
 
 function S:died(why)
     if self.state == "dead" then return end
-    self:natStop(); self.nat_n = nil
+    -- a fast start doesn't need Chromium: it plays on (Chromium was only fetching captions)
+    local fast = self.fast and not self.fast.starting
+    if not fast then self:natStop(); self.nat_n = nil end
     self.prev_state = self.state
     self.state = "dead"
     -- the pipe usually closes a moment before the process is gone: wait up to 0.4 s for its status
@@ -1020,7 +1033,7 @@ function S:died(why)
     logger.warn("kt_youtube: chromium died:", why, "MemAvailable", P.memAvailableMB())
     self:writeCrashReport(why)
     self:emit("status")
-    self:emit("died", why)
+    if not fast then self:emit("died", why) end
 end
 
 function S:attach(tid)
@@ -1401,41 +1414,376 @@ end
 function S:natStart(N, at)
     local V = P.nativeEngine()
     self:natStop()
-    if not V then
-        self:eval(string.format("kt.natFail(%q, %.2f)", "engine missing", at or 0))
-        return
-    end
+    self.nat_seek, self.nat_keep = nil, nil
+    if not V then return self:natFailed("engine missing", at) end
     local vw, vh = capSize(self.geo)
     local AU = self.opts.audio and N.a ~= "" and require("ktyt_audio")
     local settings = self.opts.store
     local delay = settings and (settings:get("av_delay_ms", 200) or 200) / 1000 or 0.2
-    -- [ktyt_cache hook] the PC bridge's transcode or the download-ahead cache, when switched on (else nil)
-    local okc, Cache = pcall(require, "ktyt_cache")
-    local okf, alt = false, nil
-    if okc then okf, alt = pcall(Cache.forNative, N, { store = settings, w = vw, h = vh, at = at, ua = WEB_UA,
-        ca = V.caFile and V.caFile() or nil }) end
-    local src = okf and type(alt) == "table" and alt or N
+    local src, off = N, 0
+    -- the PC bridge (Settings > PC transcode): the PC's yt-dlp + ffmpeg make the video at exactly this size.
+    -- A transcode from the middle starts its picture at `start` (ktvdec counts from 0 there: offset below).
+    local want_bridge = N.bridge_only or (self:setting("yt_pc_transcode", false) and not self.nobridge[N.id or ""])
+    if want_bridge and N.id then
+        local b, why = self:bridgeOpen(N.id, vw, vh, at or 0, AU and true or false)
+        if b then src, off = b, b.start or 0
+        elseif N.bridge_only then return self:natFailed("PC bridge: " .. tostring(why), at) end
+    end
+    if src == N then
+        -- [ktyt_cache hook] the download-ahead cache, when switched on (else nil). The bridge is asked above
+        -- (here only the store without yt_pc_transcode, so it is not asked twice).
+        local okc, Cache = pcall(require, "ktyt_cache")
+        local okf, alt = false, nil
+        local store = settings and { get = function(_, k, d)
+            if k == "yt_pc_transcode" then return false end
+            return settings:get(k, d)
+        end } or nil
+        if okc then okf, alt = pcall(Cache.forNative, N, { store = store, w = vw, h = vh, at = at, ua = WEB_UA,
+            ca = V.caFile and V.caFile() or nil }) end
+        if okf and type(alt) == "table" then src = alt end
+        -- [/ktyt_cache hook]
+    end
     if src ~= N then logger.info("kt_youtube native: via", src.via, (src.u or ""):sub(1, 60)) end
-    -- [/ktyt_cache hook]
     local h, err = V.start{
         url = src.u, audio = AU and src.a ~= "" and src.a or nil, pcm = AU and AU.FIFO or nil,
-        start = at or 0, w = vw, h = vh, fmt = self.nat_fmt or "bgrx", rot = self.geo.rot or 0,
+        start = math.max(0, (at or 0) - off), w = vw, h = vh, fmt = self.nat_fmt or "bgrx", rot = self.geo.rot or 0,
         ua = WEB_UA, alat = 0.45 + delay, vol = self.vol or 100, timeout = 20,
         fps = 15, -- the panel shows ~8 a second: converting all 30 only takes CPU from the player
     }
-    if not h then
-        logger.warn("kt_youtube native:", err)
-        self:eval(string.format("kt.natFail(%q, %.2f)", tostring(err), at or 0))
-        return
-    end
+    if not h then return self:natFailed(err, at) end
     logger.info(string.format("kt_youtube native: itag %s %s %dx%d -> %dx%d rot %d at %.1f%s", tostring(N.itag),
         tostring(N.m), N.w or 0, N.h or 0, vw, vh, self.geo.rot or 0, at or 0, AU and " +sound" or ""))
     self.nat, self.nat_N, self.nat_pos, self.nat_t0 = h, N, at or 0, os.time()
+    self.nat_src, self.nat_off = src, off
     self.nat_size = vw .. "x" .. vh .. ":" .. (self.geo.rot or 0)
     -- the screencast only costs CPU now; remembered for a fallback
     if self.screencasting then
         self.sc_want = self.sc_quality
         self:stopScreencast()
+    end
+    return true
+end
+
+-- the native engine could not play N: a fast start goes the normal way (Chromium), else the page plays it
+function S:natFailed(why, at)
+    logger.warn("kt_youtube native:", tostring(why))
+    local f = self.fast
+    if f then
+        if f.starting then f.failed = tostring(why) else self:fastFail(why, at) end
+        return false
+    end
+    self:eval(string.format("kt.natFail(%q, %.2f)", tostring(why), at or 0))
+    return false
+end
+
+---------------------------------------------------------------------------------------------------
+-- Fast start for the Native engine: ktvdec starts without waiting for Chromium.
+--  * PC transcode (Settings > "PC transcode", key yt_pc_transcode): the PC bridge (tools/cc-bridge.py,
+--    /api/yt/*) runs yt-dlp + ffmpeg itself and needs only the video id: no Chromium at all.
+--  * Saved stream addresses: the addresses Chromium found for a video are kept (ktyt_streams' cache, saved
+--    in addr-cache.json) until 2 min before YouTube's expire= (~6 h). Playing that video again with the
+--    same quality / codec / sound choice starts ktvdec from them at once.
+-- Chromium stays the fallback: any failure (bridge off or refusing, ktvdec error, addresses refused, a
+-- quality the cache doesn't have, a stalled stream) hands the video to the normal path at the same place
+-- and starts Chromium if it isn't running. While a fast start plays, Chromium (when it runs) does not load
+-- the video; it is started late, only for captions (captions on and none saved for the video), once the
+-- video plays.
+---------------------------------------------------------------------------------------------------
+-- Settings > "Download-ahead storage" (yt_cache_mb, read by ktyt_cache; default 2048)
+P.CACHE_SIZES = { 500, 1000, 2048, 4096 }
+function P.cacheSizeName(mb)
+    mb = tonumber(mb) or 2048
+    if mb >= 1000 then
+        local g = mb / 1024
+        if mb % 1000 == 0 then g = mb / 1000 end
+        return (g == math.floor(g) and string.format("%d GB", g) or string.format("%.1f GB", g))
+    end
+    return string.format("%d MB", mb)
+end
+P.ADDR_MAX = 16   -- videos (x quality choices) whose addresses are kept
+P.CUES_MAX = 8    -- videos whose captions are kept with them
+P.CUES_LEN = 4000 -- cues per video at most
+local ST_ -- ktyt_streams (false: not there)
+local function streams()
+    if ST_ == nil then local ok, m = pcall(require, "ktyt_streams"); ST_ = ok and m or false end
+    return ST_ or nil
+end
+-- what of N is kept (the page's kt.N shape)
+local NKEYS = { "id", "u", "a", "itag", "m", "h", "w", "fps", "client" }
+local function safeUrl(u) return type(u) == "string" and u:match("^https://[%w%.%-]+/") and not u:find("[%s'\"`\\]") and #u < 4000 end
+P.safeUrl = safeUrl
+
+-- the saved form: { v = 1, list = { { N = {...}, k = "small|auto|s", e = expire }... }, cues = { { id, c }... } }
+function P.addrDump(c, cues, now)
+    local out = { v = 1, list = {}, cues = {} }
+    for _, e in ipairs(c and c.list or {}) do
+        if e.e - 120 > now then
+            local n = {}
+            for _, k in ipairs(NKEYS) do n[k] = e.N[k] end
+            out.list[#out.list + 1] = { N = n, k = e.k, e = e.e }
+        end
+    end
+    for i, x in ipairs(cues or {}) do if i <= P.CUES_MAX then out.cues[#out.cues + 1] = { id = x.id, c = x.c } end end
+    return out
+end
+function P.addrLoad(c, cues, t, now)
+    if type(t) ~= "table" or t.v ~= 1 then return end
+    for _, e in ipairs(type(t.list) == "table" and t.list or {}) do
+        local n = type(e) == "table" and e.N
+        if type(n) == "table" and type(e.k) == "string" and type(e.e) == "number" and e.e - 120 > now
+            and type(n.id) == "string" and n.id:match("^[%w_%-]+$") and safeUrl(n.u) then
+            if type(n.a) ~= "string" or (n.a ~= "" and not safeUrl(n.a)) then n.a = "" end
+            if #c.list < c.max then c.list[#c.list + 1] = { N = n, k = e.k, e = e.e } end
+        end
+    end
+    for _, x in ipairs(type(t.cues) == "table" and t.cues or {}) do
+        if type(x) == "table" and type(x.id) == "string" and type(x.c) == "table" and #cues < P.CUES_MAX then
+            cues[#cues + 1] = { id = x.id, c = x.c }
+        end
+    end
+end
+-- captions of a video, newest first, at most P.CUES_MAX videos
+function P.cuesPut(cues, id, c)
+    if type(c) ~= "table" or #c == 0 then return end
+    for i = #cues, 1, -1 do if cues[i].id == id then table.remove(cues, i) end end
+    if #c > P.CUES_LEN then local t = {}; for i = 1, P.CUES_LEN do t[i] = c[i] end; c = t end
+    table.insert(cues, 1, { id = id, c = c })
+    while #cues > P.CUES_MAX do table.remove(cues) end
+end
+
+function S:setting(k, d)
+    local s = self.opts.store
+    if s then local v = s:get(k, d); if v ~= nil then return v end end
+    return d
+end
+function S:fastEnabled()
+    return self.opts.native and self.opts.direct ~= false and P.nativeAvailable()
+end
+-- the choices that decide which stream the page picks (kt.q, kt.codec, kt.sound)
+function S:addrOpts(q)
+    return { q = q or self.quality or "small", codec = self.opts.codec == "h264" and "h264" or "auto",
+             sound = self.opts.audio and true or false }
+end
+function S:addrCache()
+    if self.acache ~= nil then return self.acache or nil end
+    local M = streams()
+    if not M then self.acache = false; return nil end
+    local c = M.cache(P.ADDR_MAX)
+    self.acache, self.acues = c, {}
+    local path = self.opts.addr_cache
+    local f = path and io.open(path, "r")
+    if f then
+        local s = f:read("*a")
+        f:close()
+        local ok, t = pcall(rapidjson.decode, s or "")
+        if ok then pcall(P.addrLoad, c, self.acues, t, os.time()) end
+    end
+    return c
+end
+function S:addrSave()
+    local path = self.opts.addr_cache
+    if not self.acache or not path then return end
+    local ok, s = pcall(rapidjson.encode, P.addrDump(self.acache, self.acues, os.time()))
+    if not ok or type(s) ~= "string" then return end
+    local f = io.open(path .. ".tmp", "w")
+    if not f then return end
+    f:write(s)
+    f:close()
+    os.rename(path .. ".tmp", path)
+end
+-- the page found N for this video (st.q: the quality the page picked it for)
+function S:addrRemember(N, q)
+    local c = self:addrCache()
+    local M = streams()
+    if not c or not M or type(N.id) ~= "string" or not safeUrl(N.u) then return end
+    local n = {}
+    for _, k in ipairs(NKEYS) do if type(N[k]) ~= "userdata" then n[k] = N[k] end end
+    if type(n.a) ~= "string" or (n.a ~= "" and not safeUrl(n.a)) then n.a = "" end
+    local ev, ea = M.urlInfo(n.u).expire, n.a ~= "" and M.urlInfo(n.a).expire or nil
+    if not ev then return end
+    n.expire_at = ea and math.min(ev, ea) or ev
+    c:put(n, self:addrOpts(q))
+    self:addrSave()
+end
+function S:addrDrop(id)
+    local c = self:addrCache()
+    if c then c:drop(id); self:addrSave() end
+end
+function S:cuesFor(id)
+    self:addrCache()
+    for _, x in ipairs(self.acues or {}) do if x.id == id then return x.c end end
+    return nil
+end
+
+-- HTTP for the bridge (socket.http; tests pass opts.http): -> code, body
+function P.http(url, method, headers, body, timeout)
+    local okh, http = pcall(require, "socket.http")
+    local okl, ltn12 = pcall(require, "ltn12")
+    if not (okh and okl) then return nil, "no socket.http" end
+    local h = {}
+    for k, v in pairs(headers or {}) do h[k] = v end
+    if body then h["Content-Length"] = tostring(#body) end
+    local out = {}
+    local old = http.TIMEOUT
+    http.TIMEOUT = timeout or 2
+    local ok, r, code = pcall(http.request, { url = url, method = method or "GET", headers = h,
+        sink = ltn12.sink.table(out), source = body and ltn12.source.string(body) or nil })
+    http.TIMEOUT = old
+    if not ok or not r then return nil, tostring(code or r) end
+    return code, table.concat(out)
+end
+P.bridge_down_until = 0
+-- bridge settings: opts.bridge, else ktyt_cache's (ccremote's settings / bridge.txt)
+function S:bridgeConf()
+    local b = self.opts.bridge
+    if b == nil then
+        local okc, Cache = pcall(require, "ktyt_cache")
+        b = okc and Cache.bridgeConfig and Cache.bridgeConfig() or nil
+    end
+    if type(b) ~= "table" or type(b.host) ~= "string" or not b.host:match("^[%w%.%-:%[%]]+$") or type(b.token) ~= "string"
+        or b.token == "" then return nil end
+    return b
+end
+-- ask the bridge for video `id` at w x h from `at`: { u, a, via = "bridge", start, growing, dur, sid } or nil, why
+function S:bridgeOpen(id, w, h, at, sound)
+    local b = self:bridgeConf()
+    if not b then return nil, "not set up (run cc-bridge.py --kobo)" end
+    local now = os.time()
+    local okc, Cache = pcall(require, "ktyt_cache")
+    if now < P.bridge_down_until or (okc and type(Cache) == "table" and now < (Cache.bridge_down_until or 0)) then
+        return nil, "the PC did not answer a moment ago"
+    end
+    local body = rapidjson.encode({ id = id, w = w, h = h, fps = 10, t = math.floor((at or 0) * 10) / 10,
+        sound = sound and 1 or 0, wait = 0 })
+    local base = string.format("http://%s:%d", b.host, tonumber(b.port) or 8765)
+    local code, text = (self.opts.http or P.http)(base .. "/api/yt/start", "POST",
+        { ["Content-Type"] = "application/json", ["Authorization"] = "Bearer " .. b.token }, body, 2)
+    if type(code) ~= "number" then P.bridge_down_until = now + 60; return nil, "the PC does not answer" end
+    local ok, r = pcall(rapidjson.decode, text or "")
+    if not ok or type(r) ~= "table" then return nil, "HTTP " .. code end
+    if code ~= 200 or r.state == "error" then return nil, (type(r.error) == "string" and r.error or ("HTTP " .. code)) end
+    local pat = "^/api/yt/s/[%w_%-]+/"
+    if type(r.video) ~= "string" or not r.video:match(pat .. "v%.mp4$") then return nil, "bad answer" end
+    local a = sound and type(r.audio) == "string" and r.audio:match(pat .. "a%.m4a$") and (base .. r.audio) or ""
+    return { u = base .. r.video, a = a, via = "bridge", start = tonumber(r.start) or 0, growing = r.state ~= "done",
+             dur = tonumber(r.duration), sid = type(r.sid) == "string" and r.sid or nil, base = base, token = b.token }
+end
+-- the video's length from the bridge (known once yt-dlp has answered; asked once, while it plays)
+function S:bridgeDuration(src)
+    if src.dur or src.dur_asked or not src.sid then return src.dur end
+    src.dur_asked = true
+    local code, text = (self.opts.http or P.http)(src.base .. "/api/yt/status?sid=" .. src.sid, "GET",
+        { ["Authorization"] = "Bearer " .. src.token }, nil, 2)
+    if code == 200 then
+        local ok, r = pcall(rapidjson.decode, text or "")
+        if ok and type(r) == "table" then src.dur = tonumber(r.duration) end
+    end
+    return src.dur
+end
+
+-- S:load's first try: true when ktvdec started without Chromium
+function S:fastStart(id, at)
+    if not self:fastEnabled() or not self.geo or self.nofast[id] then return false end
+    local tries = {}
+    if self:setting("yt_pc_transcode", false) and not self.nobridge[id] then tries[#tries + 1] = "bridge" end
+    tries[#tries + 1] = "cache"
+    for _, via in ipairs(tries) do
+        local N
+        if via == "bridge" then N = { id = id, a = self.opts.audio and "sound" or "", bridge_only = true, m = "PC transcode" }
+        else local c = self:addrCache(); N = c and c:get(id, self:addrOpts(), os.time()) end
+        if N then
+            self.fast = { via = via, id = id, at = at, starting = true, t0 = os.time() }
+            local ok = self:natStart(N, at)
+            if ok and self.nat then
+                self.fast.starting = nil
+                self.nat_n = "fast"
+                self.cues = self:cuesFor(id)
+                logger.info("kt_youtube: fast start (" .. via .. ") for", id, "at", at)
+                return true
+            end
+            logger.info("kt_youtube: fast start (" .. via .. ") not possible:", tostring(self.fast.failed))
+            self.fast = nil
+        end
+    end
+    return false
+end
+
+-- a fast start broke: the normal way (Chromium) from where it was
+function S:fastFail(why, at, keep)
+    local f = self.fast
+    self.fast = nil
+    self:natStop(); self.nat_n, self.nat_seek = nil, nil
+    if not f then return end
+    at = at or self.nat_pos or f.at or 0
+    logger.warn("kt_youtube: fast start (" .. f.via .. ") failed:", tostring(why), "-> Chromium from", at)
+    if keep then self.nofast[f.id] = true else self:fastForget(f) end
+    self.fast_fallbacks = (self.fast_fallbacks or 0) + 1
+    self.want = { id = f.id, start = at }
+    self.status = { s = -1 }
+    self.gen = (self.gen or 0) + 1
+    if self.state == "ready" then self:eval(string.format("kt.load(%q, %d)", f.id, math.floor(at)))
+    else self:needChromium() end
+    self:emit("status")
+end
+-- this video goes the normal way from now on (this session); its saved addresses are dropped
+function S:fastForget(f)
+    self.nofast[f.id] = true
+    if f.via == "cache" then self:addrDrop(f.id) end
+    if f.via == "bridge" then self.nobridge[f.id] = true end
+end
+function S:needChromium()
+    if self.state == "off" or self.state == "dead" or self.state == "failed" then self:start() end
+end
+
+-- the status the player gets while a fast start plays (the page has nothing to say about it)
+function S:fastTick()
+    local f = self.fast
+    if not f or f.starting or not self.nat then return end
+    local t = os.time()
+    if self.fast_t == t then return end
+    self.fast_t = t
+    local st = self:natStatus({ api = 1, ready = 1, m = "n", id = f.id, e = 0 })
+    if self.fast ~= f then return end -- it failed over to Chromium
+    self.status = st
+    self:emit("tick", st)
+    if st.s == 1 then
+        -- captions: saved ones, else Chromium (started now if needed) fetches the track only
+        if self.cc and not self.cues then self:fastCaps() end
+    end
+end
+function S:fastCaps()
+    local f = self.fast
+    if not f or f.caps_asked then return end
+    local c = self:cuesFor(f.id)
+    if c then self.cues = c; return end
+    if self.state == "ready" then
+        f.caps_asked = true
+        self:eval(string.format("kt.capD && kt.capD(%q)", f.id))
+    elseif self.state == "off" or self.state == "dead" or self.state == "failed" then
+        f.caps_asked = "start"
+        self:start()
+    end
+end
+-- the page's captions for `id` (kt.cues) -> self.cues, kept with the saved addresses
+function S:fetchCues(id)
+    self:eval("kt.cues ? JSON.stringify(kt.cues.c) : '[]'", function(v)
+        local ok, c = pcall(rapidjson.decode, v or "[]")
+        c = ok and type(c) == "table" and c or nil
+        if self.fast and self.fast.id ~= id then return end
+        self.cues = c
+        if c and #c > 0 and type(id) == "string" then
+            self:addrCache()
+            if self.acues then P.cuesPut(self.acues, id, c); self:addrSave() end
+        end
+    end)
+end
+-- a seek on a stream the bridge is still writing (it can't seek): a new transcode from there, once the
+-- taps stop for 0.8 s (each tap would otherwise start one on the PC)
+function S:natPending()
+    local p = self.nat_seek
+    if p and self.nat and ffiutil.getTimestamp() - p.t >= 0.8 then
+        self.nat_seek = nil
+        self:natStart(self.nat_N, p.to)
     end
 end
 
@@ -1461,19 +1809,16 @@ function S:natUpdate(st)
     if N and N.n ~= self.nat_n then
         self.nat_n = N.n
         local at = (N.at or 0) >= 0 and N.at or (self.nat_pos or 0)
-        self:natStart(N, at)
+        -- saved for a fast start next time once ktvdec plays them (refused ones, e.g. visionos' 403s, are not)
+        if self:natStart(N, at) then self.nat_keep = { N = N, q = st.q } end
     elseif not N and self.nat then
         self:natStop() -- the page plays it itself now
     end
     if st.cn and st.cn ~= self.cues_n then
         self.cues_n = st.cn
-        self:eval("kt.cues ? JSON.stringify(kt.cues.c) : '[]'", function(v)
-            local ok, c = pcall(rapidjson.decode, v or "[]")
-            self.cues = ok and type(c) == "table" and c or nil
-        end)
+        self:fetchCues(st.id)
     end
-    local h = self.nat
-    if not h then
+    if not self.nat then
         if self.sc_want and not self.screencasting and self.state == "ready" then
             local q = self.sc_want
             self.sc_want = nil
@@ -1481,23 +1826,42 @@ function S:natUpdate(st)
         end
         return st
     end
+    return self:natStatus(st)
+end
+
+-- st + the native engine's own state (position, playing / paused, ended); an engine error hands the video
+-- back (to the page's <video>, or for a fast start to the normal way)
+function S:natStatus(st)
+    local h = self.nat
     local ns = h:status()
     if ns.state == "error" then
         local at = self.nat_pos or 0
         logger.warn("kt_youtube native:", ns.err, "-> Chromium plays this video from", at)
         self:natStop()
         self.nat_n = nil
-        self:eval(string.format("kt.natFail(%q, %.2f)", tostring(ns.err), at))
+        self:natFailed(ns.err, at)
         st.s = 3
         return st
     end
+    local off = self.nat_off or 0
     st.native = true
     st.s = NAT_S[ns.state] or 3
-    if ns.state ~= "opening" then
-        st.t = ns.pos
-        self.nat_pos = ns.pos
+    if ns.state == "playing" and self.nat_keep then
+        local k = self.nat_keep
+        self.nat_keep = nil
+        pcall(self.addrRemember, self, k.N, k.q)
     end
-    if ns.dur and ns.dur > 0 then st.d = ns.dur end
+    if ns.state ~= "opening" then
+        st.t = (ns.pos or 0) + off
+        self.nat_pos = st.t
+    else
+        st.t = self.nat_pos
+    end
+    if self.nat_seek then st.t, st.s = self.nat_seek.to, 3 end
+    local src = self.nat_src
+    local dur = src and src.via == "bridge" and self:bridgeDuration(src) or nil
+    if dur and dur > 0 then st.d = dur
+    elseif ns.dur and ns.dur > 0 then st.d = ns.dur + off end
     st.b = nil
     return st
 end
@@ -1511,13 +1875,21 @@ function S:natCmd(c, a)
     if c == "play" then h:resume()
     elseif c == "pause" or c == "stop" then h:pause()
     elseif c == "toggle" then if ns.state == "paused" then h:resume() else h:pause() end
-    elseif c == "seek" then
-        local to = (self.nat_pos or ns.pos or 0) + (a or 0)
-        if ns.dur and ns.dur > 1 then to = math.min(ns.dur - 1, to) end
+    elseif c == "seek" or c == "seekto" then
+        local off = self.nat_off or 0
+        local to = c == "seekto" and (a or 0) or ((self.nat_pos or ns.pos or 0) + (a or 0))
+        local dur = (self.status and self.status.d) or (ns.dur and ns.dur > 0 and ns.dur + off) or nil
+        if c == "seek" and dur and dur > 1 then to = math.min(dur - 1, to) end
         to = math.max(0, to)
         self.nat_pos = to
-        h:seek(to)
-    elseif c == "seekto" then self.nat_pos = math.max(0, a or 0); h:seek(self.nat_pos); if ns.state == "ended" then h:resume() end
+        local src = self.nat_src
+        if src and src.growing then
+            -- the bridge is still writing this stream (no seeking in it): a new transcode from `to`
+            self.nat_seek = { to = to, t = ffiutil.getTimestamp() }
+        else
+            h:seek(math.max(0, to - off))
+            if c == "seekto" and ns.state == "ended" then h:resume() end
+        end
     else return false end
     return true
 end
@@ -1542,18 +1914,25 @@ end
 function S:load(id, start)
     if type(id) ~= "string" or not id:match("^[%w_%-]+$") or #id > 20 then return end
     self:natStop(); self.nat_n, self.cues, self.cues_n, self.nat_pos = nil, nil, nil, start or 0
+    self.fast, self.nat_seek = nil, nil
     self.want = { id = id, start = start or 0 }
     self.status = { s = -1 }
     self.quality_set_for = nil
     self.gen = (self.gen or 0) + 1
+    -- Native engine: start at once from the PC bridge or saved addresses when possible (Chromium not needed)
+    if self:fastStart(id, start or 0) then return end
     if self.state == "ready" then
         self:eval(string.format("kt.load(%q, %d)", id, math.floor(start or 0)))
+    else
+        self:needChromium()
     end
 end
 -- Recover a broken stream: new player instance at `start`; fresh=true also drops YouTube's cookies
 -- (new visitor id -> new attestation).
 function S:reload(id, start, fresh)
     if type(id) ~= "string" or not id:match("^[%w_%-]+$") or #id > 20 then return end
+    -- a fast start that broke (stalled / cut): this video goes the normal way now
+    if self.fast then local f = self.fast; self.fast = nil; self:fastForget(f) end
     if self.state ~= "ready" then return self:load(id, start) end
     self:natStop(); self.nat_n, self.nat_pos = nil, start or 0
     self.want = { id = id, start = start or 0 }
@@ -1567,15 +1946,28 @@ function S:reload(id, start, fresh)
 end
 function S:cmd(c, a)
     if c == "vol" then self.vol = a end
+    if c == "cc" then self.cc = a and true or false end
     if self.nat and self:natCmd(c, a) then return end
     if self.state ~= "ready" then return end
     local arg = a == nil and "null" or (type(a) == "boolean" and (a and "true" or "false") or tostring(a))
     self:eval(string.format("kt.cmd(%q, %s)", c, arg))
 end
-function S:setQuality(q) self.quality = q; self.quality_set_for = nil end
+function S:setQuality(q)
+    local old = self.quality
+    self.quality = q; self.quality_set_for = nil
+    -- playing from saved addresses: the saved ones of the new quality, else the normal way from here
+    local f = self.fast
+    if f and f.via == "cache" and not f.starting and self.nat and q ~= old and self.want and self.want.id == f.id then
+        local c = self:addrCache()
+        local N = c and c:get(f.id, self:addrOpts(q), os.time())
+        if N then self:natStart(N, self.nat_pos or 0) else self:fastFail("no saved addresses for " .. tostring(q), self.nat_pos, true) end
+    end
+end
 
 -- Called by the app's poll loop. Drains the pipe; once a second asks the page for its status.
 function S:poll()
+    self:natPending()
+    if self.fast then self:fastTick() end
     if not self.cdp then return end
     if self.cdp.alive then
         self.cdp:poll()
@@ -1598,15 +1990,24 @@ function S:poll()
                 self.state = "ready"
                 self.stage = "ready"
                 if self.layout_json then self:eval("kt.layout(" .. self.layout_json .. ")") end
-                if self.want then self:eval(string.format("kt.load(%q, %d)", self.want.id, math.floor(self.want.start or 0))) end
+                if self.fast then
+                    -- a fast start plays: the page only fetches captions, if they're wanted
+                    self.fast.caps_asked = nil
+                    if self.cc and not self.cues and not self.fast.starting then self:fastCaps() end
+                elseif self.want then self:eval(string.format("kt.load(%q, %d)", self.want.id, math.floor(self.want.start or 0))) end
                 self:emit("status")
             end
             -- asked before a load/reload: describes the old player (its stale error 5 fired recovery
             -- tries 2 and 3 a second apart); the error of the old player can also linger a moment
             if gen ~= self.gen then return end
             if st.e and st.e ~= 0 and self.reload_t and os.time() - self.reload_t < 5 then st.e = 0 end
-            self.mode = st.m
             if st.nl and st.nl ~= self.page_nl then self:pageLog(st.nl) end
+            if self.fast then
+                -- the page has nothing to do with this video but its captions (kt.capD)
+                if st.cn and st.cn ~= self.cues_n and st.id == self.fast.id then self.cues_n = st.cn; self:fetchCues(st.id) end
+                return
+            end
+            self.mode = st.m
             st = self:natUpdate(st)
             self.status = st
             self:emit("tick", st)
@@ -1663,7 +2064,7 @@ function S:fixFrame(st)
 end
 
 function S:stop(on_done)
-    self:natStop(); self.nat_n = nil
+    self:natStop(); self.nat_n, self.fast, self.nat_seek = nil, nil, nil
     self.screencasting = false
     self.state = "off"
     -- forget the page session and any frame of the old Chromium: the player must not ack / draw them

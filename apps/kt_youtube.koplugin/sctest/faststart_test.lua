@@ -1,0 +1,421 @@
+-- Tests of the Native engine's fast start (ktyt_player.lua, "Fast start"): saved stream addresses
+-- (hit / miss / expired / other quality, saved to a file and read back, dropped when refused), the PC bridge
+-- path (no Chromium, offset of a transcode from the middle, seeks, PC off), the fallback to Chromium,
+-- captions, and the Settings keys in main.lua. KOReader, Chromium and ktvdec are stand-ins: no process
+-- is started. Run from the repo root: luajit apps/kt_youtube.koplugin/sctest/faststart_test.lua
+local here = debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*)/[^/]*$") or "."
+local plugin = here .. "/.."
+package.path = plugin .. "/?.lua;" .. here .. "/?.lua;" .. package.path
+local K = dofile(here .. "/kostubs.lua")
+local json = K.json
+
+local checks, failed = 0, 0
+local function check(ok, what)
+    checks = checks + 1
+    if not ok then failed = failed + 1; print("FAIL: " .. tostring(what)) end
+    return ok
+end
+
+-- ktvdec stand-in: every start is recorded; its status is what the test sets
+local V = { starts = {}, state = "playing", pos = 0, dur = 0, err = nil }
+local function handle(o)
+    local h = { o = o, stopped = false, seeks = {}, paused = false }
+    function h:status() return { state = V.state, pos = V.pos, dur = V.dur, err = V.err } end
+    function h:stop() self.stopped = true end
+    function h:seek(t) self.seeks[#self.seeks + 1] = t end
+    function h:pause() self.paused = true end
+    function h:resume() self.paused = false end
+    function h:volume() end
+    return h
+end
+package.loaded["ktvideo"] = { available = function() return true end, caFile = function() return nil end,
+    start = function(o) V.starts[#V.starts + 1] = o; return handle(o) end }
+package.loaded["device"] = { screen = { isBGRFrameBuffer = function() return true end } }
+package.loaded["ktyt_cache"] = { forNative = function() return nil end, bridge_down_until = 0 }
+
+local P = dofile(plugin .. "/ktyt_player.lua")
+local ST = require("ktyt_streams")
+
+local NOW = os.time()
+local function gv(id, itag, exp)
+    return string.format("https://rr1---sn-x.googlevideo.com/videoplayback?expire=%d&itag=%d&ip=192.0.2.1&clen=1000&dur=60.0&id=%s",
+        exp or (NOW + 21540), itag or 18, id)
+end
+local function store(t)
+    t = t or {}
+    return { get = function(_, k, d) local v = t[k]; if v == nil then return d end return v end, t = t }
+end
+local tmpd = os.tmpname(); os.remove(tmpd); os.execute("mkdir -p " .. tmpd)
+local cachefile = tmpd .. "/addr-cache.json"
+
+-- a session with Chromium replaced by counters (state "off" until the test says otherwise)
+local function session(o)
+    o = o or {}
+    local s = P.new({ native = true, direct = true, codec = o.codec or "auto", audio = o.audio or false,
+        store = store(o.settings), addr_cache = o.file == false and nil or (o.file or cachefile), bridge = o.bridge or false,
+        http = o.http })
+    s.geo = { vw = 1072, vh = 608, rot = 0, cap = 1 }
+    s.nat_fmt = "bgrx"
+    s.quality = o.q or "small"
+    s.starts_n, s.evals = 0, {}
+    s.start = function(self) self.starts_n = self.starts_n + 1; self.state = "starting"; return true end
+    s.eval = function(self, e, cb) self.evals[#self.evals + 1] = e; if cb then cb(nil) end end
+    s.ticks = {}
+    s:on("tick", function(st) s.ticks[#s.ticks + 1] = st end)
+    s.died_n = 0
+    s:on("died", function() s.died_n = s.died_n + 1 end)
+    if o.state then s.state = o.state end
+    return s
+end
+local function hasEval(s, pat) for _, e in ipairs(s.evals) do if e:find(pat, 1, true) then return true end end end
+
+---------------------------------------------------------------------------------------------------
+-- pure helpers
+---------------------------------------------------------------------------------------------------
+check(P.cacheSizeName(500) == "500 MB" and P.cacheSizeName(1000) == "1 GB" and P.cacheSizeName(2048) == "2 GB"
+    and P.cacheSizeName(4096) == "4 GB", "storage names")
+check(#P.CACHE_SIZES >= 3, "storage choices")
+do
+    local c = ST.cache(4)
+    c:put({ id = "aaaaaaaaaaa", u = gv("aaaaaaaaaaa"), a = "" }, { q = "small" })
+    c:put({ id = "bbbbbbbbbbb", u = gv("bbbbbbbbbbb", 18, NOW + 60), a = "" }, { q = "small" }) -- expires in 1 min
+    local cues = {}
+    P.cuesPut(cues, "aaaaaaaaaaa", { { 0, 1, "x" } })
+    local d = P.addrDump(c, cues, NOW)
+    check(#d.list == 1 and d.list[1].N.id == "aaaaaaaaaaa", "dump keeps only fresh entries")
+    local txt = json.encode(d)
+    local c2, cues2 = ST.cache(4), {}
+    P.addrLoad(c2, cues2, json.decode(txt), NOW)
+    check(c2:get("aaaaaaaaaaa", { q = "small" }, NOW) and c2:get("aaaaaaaaaaa", { q = "small" }, NOW).u == gv("aaaaaaaaaaa"), "dump -> load round trip")
+    check(cues2[1] and cues2[1].id == "aaaaaaaaaaa" and cues2[1].c[1][3] == "x", "captions round trip")
+    -- a hand-edited / damaged file can't put anything odd on ktvdec's command line
+    local bad = { v = 1, list = {
+        { N = { id = "ccccccccccc", u = "http://plain/x" }, k = "small|auto|-", e = NOW + 9999 },
+        { N = { id = "ddddddddddd", u = "https://x.googlevideo.com/v?a='b" }, k = "small|auto|-", e = NOW + 9999 },
+        { N = { id = "../etc", u = gv("e") }, k = "small|auto|-", e = NOW + 9999 },
+        { N = { id = "fffffffffff", u = gv("fffffffffff"), a = "https://x.googlevideo.com/a b" }, k = "small|auto|-", e = NOW + 9999 },
+        { N = { id = "ggggggggggg", u = gv("ggggggggggg") }, k = "small|auto|-", e = NOW - 5 },
+        "junk", { N = "x" } } }
+    local c3 = ST.cache(8)
+    P.addrLoad(c3, {}, bad, NOW)
+    check(#c3.list == 1 and c3.list[1].N.id == "fffffffffff" and c3.list[1].N.a == "", "load refuses bad entries, clears a bad sound address")
+    P.addrLoad(c3, {}, { v = 2, list = {} }, NOW)
+    P.addrLoad(c3, {}, "x", NOW)
+    check(#c3.list == 1, "unknown file versions are ignored")
+    local cl = {}
+    for i = 1, P.CUES_MAX + 3 do P.cuesPut(cl, "id" .. i, { { 0, 1, "c" .. i } }) end
+    check(#cl == P.CUES_MAX and cl[1].id == "id" .. (P.CUES_MAX + 3), "captions: newest first, capped")
+    P.cuesPut(cl, "id5", { { 0, 1, "again" } })
+    check(cl[1].id == "id5" and #cl == P.CUES_MAX, "captions: replaced, moved to the front")
+end
+
+---------------------------------------------------------------------------------------------------
+-- saved addresses
+---------------------------------------------------------------------------------------------------
+os.remove(cachefile)
+local ID = "dQw4w9WgXcQ"
+do
+    local s = session()
+    s:load(ID, 0)
+    check(#V.starts == 0 and s.starts_n == 1 and not s.fast, "miss (nothing saved): Chromium is started, no ktvdec yet")
+    -- the page found the addresses (the normal path)
+    s.state = "ready"
+    s:natUpdate({ id = ID, q = "small", nat = { n = 1, id = ID, u = gv(ID), a = "", at = 0, itag = 18, m = "video/mp4", h = 240, w = 426 } })
+    check(#V.starts == 1 and V.starts[1].url == gv(ID), "page's addresses reach ktvdec")
+    local f = io.open(cachefile, "r")
+    check(f ~= nil, "addresses saved to the file")
+    if f then local t = f:read("*a"); f:close(); check(t:find(ID, 1, true) ~= nil, "file holds the video") end
+    -- captions arrive from the page: kept with them
+    s.eval = function(self, e, cb) self.evals[#self.evals + 1] = e; if cb then cb('[[1,2,"hi"]]') end end
+    s:natUpdate({ id = ID, q = "small", cn = 1, nat = { n = 1, id = ID, u = gv(ID), a = "" } })
+    check(s.cues and s.cues[1][3] == "hi", "captions fetched")
+end
+do
+    -- a new session (app restarted): starts from the file at once, without Chromium
+    V.starts = {}
+    local s = session()
+    s:load(ID, 42)
+    check(#V.starts == 1 and V.starts[1].url == gv(ID) and V.starts[1].start == 42, "hit: ktvdec started from the saved address at the resume place")
+    check(s.starts_n == 0 and s.fast and s.fast.via == "cache", "hit: Chromium not started")
+    check(s.cues and s.cues[1][3] == "hi", "hit: saved captions are used")
+    -- status ticks without the page
+    V.state, V.pos, V.dur = "playing", 45.5, 60
+    s.fast_t = nil
+    s:poll()
+    local st = s.ticks[#s.ticks]
+    check(st and st.id == ID and st.s == 1 and st.t == 45.5 and st.d == 60, "fast start: the player gets status ticks")
+    -- commands go to ktvdec
+    s:cmd("pause")
+    check(s.nat.paused, "pause reaches ktvdec")
+    s:cmd("seek", 10)
+    check(s.nat.seeks[1] == 55.5, "seek reaches ktvdec")
+    -- the page's status (Chromium running for something else) doesn't stop it
+    s.state = "ready"
+    s.cdp = { alive = true, poll = function() end }
+    s.eval = function(self, e, cb) self.evals[#self.evals + 1] = e; if cb and e:find("kt.status") then cb('{"api":1,"m":"i","s":-1}') elseif cb then cb(nil) end end
+    s.last_status_t = nil
+    s:poll()
+    check(s.nat and not s.nat.stopped and s.fast, "the page's own status doesn't stop a fast start")
+    s.cdp = nil
+    -- Chromium dying meanwhile: the video plays on
+    s.state = "ready"
+    s.cdp = { alive = false, reap = function() end, killNow = function() end, status = 0 }
+    s:died("test")
+    check(s.nat and s.died_n == 0, "Chromium dying doesn't stop a fast start (no restart of the player)")
+    s.cdp = nil
+end
+do
+    -- addresses ktvdec never played (refused) are not saved
+    local f5 = tmpd .. "/refused.json"
+    V.state = "opening"
+    local s = session({ file = f5 })
+    s:natUpdate({ id = ID, q = "small", nat = { n = 1, id = ID, u = gv(ID), a = "" } })
+    V.state, V.err = "error", "HTTP 403"
+    s:natUpdate({ id = ID, q = "small", nat = { n = 1, id = ID, u = gv(ID), a = "" } })
+    check(hasEval(s, "kt.natFail("), "refused on the normal path: the page plays it")
+    V.state, V.err = "playing", nil
+    V.starts = {}
+    s = session({ file = f5 })
+    s:load(ID, 0)
+    check(#V.starts == 0 and not s.fast, "refused addresses were not saved")
+end
+do
+    -- other choices: no hit
+    V.starts = {}
+    local s = session({ q = "medium" })
+    s:load(ID, 0)
+    check(#V.starts == 0 and s.starts_n == 1, "other quality: miss")
+    s = session({ codec = "h264" })
+    s:load(ID, 0)
+    check(#V.starts == 0, "other codec choice: miss")
+    s = session({ audio = true })
+    s:load(ID, 0)
+    check(#V.starts == 0, "with sound: miss (the saved ones have no sound)")
+    s = session()
+    s:load("otherVideo1", 0)
+    check(#V.starts == 0, "other video: miss")
+    -- engine off: never
+    s = session()
+    s.opts.native = false
+    s:load(ID, 0)
+    check(#V.starts == 0, "Chromium engine: no fast start")
+end
+do
+    -- expired: the page's addresses with 1 minute left are not reused
+    local f2 = tmpd .. "/exp.json"
+    local s = session({ file = f2 })
+    s:natUpdate({ id = ID, q = "small", nat = { n = 1, id = ID, u = gv(ID, 18, os.time() + 60), a = "" } })
+    V.starts = {}
+    local s2 = session({ file = f2 })
+    s2:load(ID, 0)
+    check(#V.starts == 0 and s2.starts_n == 1, "expired addresses: miss, Chromium")
+    -- sound and picture: the earlier expiry counts
+    local s3 = session({ file = f2, audio = true })
+    s3:natUpdate({ id = ID, q = "small", nat = { n = 2, id = ID, u = gv(ID, 18), a = gv(ID, 140, os.time() + 100) } })
+    V.starts = {}
+    local s4 = session({ file = f2, audio = true })
+    s4:load(ID, 0)
+    check(#V.starts == 0, "sound address about to expire: miss")
+end
+do
+    -- refused (ktvdec error, e.g. another network): back to Chromium from the same place, entry dropped
+    V.starts, V.state = {}, "playing"
+    local s = session()
+    s:load(ID, 20)
+    check(s.fast and #V.starts == 1, "hit again")
+    V.state, V.err, V.pos = "error", "HTTP 403", 3
+    s.fast_t = nil
+    s:poll()
+    check(not s.fast and s.starts_n == 1 and s.want and s.want.id == ID and s.want.start == 20, "error: fallback to Chromium at the same place")
+    local f = io.open(cachefile, "r"); local t = f and f:read("*a") or ""; if f then f:close() end
+    check(not t:find(gv(ID), 1, true), "error: the refused addresses are dropped from the file")
+    V.state, V.err = "playing", nil
+    V.starts = {}
+    s:load(ID, 0)
+    check(#V.starts == 0, "after a fallback that video goes the normal way")
+    -- fallback while Chromium is ready: the page loads the video
+    s = session({ state = "ready" })
+    s:natUpdate({ id = ID, q = "small", nat = { n = 5, id = ID, u = gv(ID), a = "" } })
+    local s2 = session({ state = "ready" })
+    s2:load(ID, 0)
+    check(s2.fast and not hasEval(s2, "kt.load("), "hit with Chromium ready: the page doesn't load the video")
+    s2:fastFail("test", 7)
+    check(hasEval(s2, 'kt.load("' .. ID .. '", 7)') and s2.starts_n == 0, "fallback with Chromium ready: kt.load at the place")
+end
+do
+    -- quality change while playing saved addresses
+    V.starts = {}
+    local s = session({ state = "ready" })
+    s.quality = "medium"
+    s:natUpdate({ id = ID, q = "medium", nat = { n = 9, id = ID, u = gv(ID, 134), a = "" } })
+    s.quality = "small"
+    s:natUpdate({ id = ID, q = "small", nat = { n = 10, id = ID, u = gv(ID, 133), a = "" } })
+    V.starts = {}
+    local s2 = session({ state = "ready" })
+    s2:load(ID, 0)
+    check(#V.starts == 1 and V.starts[1].url == gv(ID, 133), "hit at 240p")
+    s2.nat_pos = 30
+    s2:setQuality("medium")
+    check(#V.starts == 2 and V.starts[2].url == gv(ID, 134) and V.starts[2].start == 30 and s2.fast, "quality change: the saved 360p from the same place")
+    s2:setQuality("large")
+    check(not s2.fast and hasEval(s2, 'kt.load("' .. ID .. '", 30)'), "quality not saved: the normal way")
+    check(s2:addrCache():get(ID, s2:addrOpts("small"), os.time()), "(the saved addresses of the other qualities stay)")
+    -- a stream that breaks (player's reload): the normal way, addresses dropped
+    local s3 = session({ state = "ready" })
+    s3:load(ID, 0)
+    check(s3.fast, "hit")
+    s3:reload(ID, 12, false)
+    check(not s3.fast and hasEval(s3, 'kt.reload("' .. ID .. '", 12)'), "reload during a fast start: Chromium reloads it")
+end
+
+---------------------------------------------------------------------------------------------------
+-- captions for a fast start
+---------------------------------------------------------------------------------------------------
+do
+    local f3 = tmpd .. "/caps.json"
+    local s = session({ file = f3 })
+    s:natUpdate({ id = ID, q = "small", nat = { n = 1, id = ID, u = gv(ID), a = "" } })
+    local s2 = session({ file = f3 })
+    s2:cmd("cc", true)
+    s2:load(ID, 0)
+    check(s2.fast and s2.starts_n == 0 and not s2.cues, "hit without saved captions")
+    V.state = "opening"; s2.fast_t = nil; s2:poll()
+    check(s2.starts_n == 0, "no Chromium while the video is still opening")
+    V.state = "playing"; s2.fast_t = nil; s2:poll()
+    check(s2.starts_n == 1, "captions on: Chromium started late, once the video plays")
+    s2.state = "ready"
+    s2.fast.caps_asked = nil -- (the poll does this when Chromium gets ready)
+    s2:fastCaps()
+    check(hasEval(s2, 'kt.capD("' .. ID .. '")'), "Chromium ready: it fetches the captions only")
+    local s3 = session({ file = f3 })
+    s3:cmd("cc", false)
+    s3:load(ID, 0)
+    V.state = "playing"; s3.fast_t = nil; s3:poll()
+    check(s3.starts_n == 0, "captions off: Chromium never started")
+end
+
+---------------------------------------------------------------------------------------------------
+-- the PC bridge
+---------------------------------------------------------------------------------------------------
+local calls = {}
+local reply = { code = 200, body = nil }
+local function http(url, method, headers, body)
+    calls[#calls + 1] = { url = url, method = method, headers = headers, body = body }
+    if url:find("/api/yt/status", 1, true) then return 200, '{"state":"transcoding","duration":212}' end
+    if reply.code == nil then return nil, "timeout" end
+    return reply.code, reply.body
+end
+local BR = { host = "192.168.1.5", port = 8765, token = "tok" }
+do
+    V.starts, V.state, V.pos = {}, "opening", 0
+    calls = {}
+    reply.code, reply.body = 200, '{"sid":"AbCdEfGhIjKlMnOpQrSt","video":"/api/yt/s/AbCdEfGhIjKlMnOpQrSt/v.mp4","audio":null,"state":"transcoding","start":0}'
+    local s = session({ settings = { yt_pc_transcode = true }, bridge = BR, http = http, file = false })
+    s:load(ID, 0)
+    check(#V.starts == 1 and V.starts[1].url == "http://192.168.1.5:8765/api/yt/s/AbCdEfGhIjKlMnOpQrSt/v.mp4", "bridge: ktvdec plays the PC's stream")
+    check(s.starts_n == 0 and s.fast and s.fast.via == "bridge", "bridge: no Chromium")
+    local b = calls[1] and json.decode(calls[1].body) or {}
+    check(calls[1] and calls[1].url == "http://192.168.1.5:8765/api/yt/start" and calls[1].headers.Authorization == "Bearer tok"
+        and b.id == ID and b.w == 1072 and b.h == 608 and b.wait == 0 and b.sound == 0, "bridge: start request (id, size, token, no wait)")
+    V.state, V.pos = "playing", 4
+    s.fast_t = nil; s:poll()
+    local st = s.ticks[#s.ticks]
+    check(st and st.t == 4 and st.d == 212, "bridge: position, and the length from the bridge's status")
+    -- a seek in a stream the PC is still writing: a new transcode from there, after the taps stop
+    local t = 1000
+    K.clock = function() return t end
+    s:cmd("seek", 30); t = t + 0.3; s:cmd("seek", 30)
+    s:poll()
+    check(#V.starts == 1 and s.nat_seek and s.nat_seek.to == 64, "bridge seek: waits for the taps to stop")
+    reply.body = '{"sid":"ZyXwVuTsRqPoNmLkJiHg","video":"/api/yt/s/ZyXwVuTsRqPoNmLkJiHg/v.mp4","audio":null,"state":"transcoding","start":64}'
+    t = t + 1; s:poll()
+    local b2 = calls[#calls] and calls[#calls].body and json.decode(calls[#calls].body) or {}
+    check(#V.starts == 2 and b2.t == 64 and V.starts[2].start == 0, "bridge seek: one new transcode from 64 s, ktvdec from its start")
+    V.pos = 2; s.fast_t = nil; s:poll()
+    st = s.ticks[#s.ticks]
+    check(st and st.t == 66, "transcode from the middle: position = its start + ktvdec's")
+    K.clock = K.now
+    -- a finished transcode is seekable: plain seek
+    reply.body = '{"sid":"AbCdEfGhIjKlMnOpQrSt","video":"/api/yt/s/AbCdEfGhIjKlMnOpQrSt/v.mp4","audio":"/api/yt/s/AbCdEfGhIjKlMnOpQrSt/a.m4a","state":"done","start":0,"duration":212}'
+    V.starts = {}
+    local s2 = session({ settings = { yt_pc_transcode = true }, bridge = BR, http = http, file = false })
+    s2:load(ID, 50)
+    check(#V.starts == 1 and V.starts[1].start == 50 and V.starts[1].audio == nil, "done: ktvdec seeks itself (no sound wanted: none)")
+    s2:cmd("seekto", 100)
+    check(s2.nat.seeks[1] == 100 and #V.starts == 1, "done: plain seek")
+    -- sound
+    V.starts = {}
+    package.loaded["ktyt_audio"] = { FIFO = "/tmp/fifo" }
+    local s3 = session({ settings = { yt_pc_transcode = true }, bridge = BR, http = http, file = false, audio = true })
+    s3:load(ID, 0)
+    check(V.starts[1] and V.starts[1].audio == "http://192.168.1.5:8765/api/yt/s/AbCdEfGhIjKlMnOpQrSt/a.m4a"
+        and json.decode(calls[#calls].body).sound == 1, "bridge with sound: the PC's sound stream")
+end
+do
+    -- the PC refuses (no yt-dlp) / answers garbage / doesn't answer: Chromium (or the saved addresses)
+    V.starts = {}
+    reply.code, reply.body = 400, '{"error":"yt-dlp is not installed on this PC"}'
+    local s = session({ settings = { yt_pc_transcode = true }, bridge = BR, http = http, file = false })
+    s:load(ID, 0)
+    check(#V.starts == 0 and s.starts_n == 1 and not s.fast, "bridge refuses: Chromium")
+    reply.code, reply.body = 200, '{"sid":"x","video":"http://evil/v.mp4","state":"transcoding"}'
+    s = session({ settings = { yt_pc_transcode = true }, bridge = BR, http = http, file = false })
+    s:load(ID, 0)
+    check(#V.starts == 0, "bridge's odd answer is not played")
+    reply.code = nil
+    calls = {}
+    local f4 = tmpd .. "/br.json"
+    local sc = session({ file = f4 })
+    sc:natUpdate({ id = ID, q = "small", nat = { n = 1, id = ID, u = gv(ID), a = "" } })
+    V.starts = {}
+    s = session({ settings = { yt_pc_transcode = true }, bridge = BR, http = http, file = f4 })
+    s:load(ID, 0)
+    check(#calls == 1 and #V.starts == 1 and V.starts[1].url == gv(ID) and s.fast.via == "cache", "PC off: the saved addresses instead")
+    s = session({ settings = { yt_pc_transcode = true }, bridge = BR, http = http, file = false })
+    s:load("otherVideo1", 0)
+    check(#calls == 1 and s.starts_n == 1, "PC off: not asked again for a minute")
+    P.bridge_down_until = 0
+    -- ktvdec fails on the bridge's stream (yt-dlp failed on the PC): Chromium, the bridge not asked again for it
+    reply.code, reply.body = 200, '{"sid":"AbCdEfGhIjKlMnOpQrSt","video":"/api/yt/s/AbCdEfGhIjKlMnOpQrSt/v.mp4","state":"transcoding","start":0}'
+    V.starts, V.state = {}, "playing"
+    s = session({ settings = { yt_pc_transcode = true }, bridge = BR, http = http, file = false })
+    s:load(ID, 9)
+    V.state, V.err = "error", "HTTP 502"
+    s.fast_t = nil; s:poll()
+    check(not s.fast and s.starts_n == 1 and s.nobridge[ID], "bridge stream fails: Chromium, bridge off for this video")
+    V.state, V.err = "playing", nil
+    s.state = "ready"
+    calls = {}
+    s:natUpdate({ id = ID, q = "small", nat = { n = 3, id = ID, u = gv(ID), a = "" } })
+    check(#calls == 0 and V.starts[#V.starts].url == gv(ID), "then YouTube's own addresses, without asking the bridge")
+    -- the page's addresses with PC transcode on: the bridge is used (the old hook's place), offset applied
+    reply.body = '{"sid":"AbCdEfGhIjKlMnOpQrSt","video":"/api/yt/s/AbCdEfGhIjKlMnOpQrSt/v.mp4","state":"transcoding","start":15}'
+    s = session({ settings = { yt_pc_transcode = true }, bridge = BR, http = http, file = false, state = "ready" })
+    s.nofast[ID] = true
+    s:natUpdate({ id = ID, q = "small", nat = { n = 4, id = ID, u = gv(ID), a = "", at = 15 } })
+    check(V.starts[#V.starts].url:find("/api/yt/s/", 1, true) and V.starts[#V.starts].start == 0 and s.nat_off == 15,
+        "page's addresses + PC transcode: the bridge, from its transcode's start")
+    -- no bridge configured: never asked
+    calls = {}
+    s = session({ settings = { yt_pc_transcode = true }, bridge = false, http = http, file = false })
+    s:load("otherVideo2", 0)
+    check(#calls == 0 and s.starts_n == 1, "no bridge set up: Chromium")
+end
+
+---------------------------------------------------------------------------------------------------
+-- Settings: main.lua writes the keys that the hook / ktyt_cache read
+---------------------------------------------------------------------------------------------------
+do
+    local function src(p) local f = io.open(p, "r"); local t = f and f:read("*a") or ""; if f then f:close() end; return t end
+    local m, c = src(plugin .. "/main.lua"), src(plugin .. "/ktyt_cache.lua")
+    check(m:find('s:set("yt_cache", s:get("yt_cache", "off") == "ahead" and "off" or "ahead")', 1, true), "menu: Download ahead toggles yt_cache off/ahead")
+    check(m:find('s:set("yt_cache_mb", PL.CACHE_SIZES[i])', 1, true), "menu: storage writes yt_cache_mb")
+    check(m:find('s:set("yt_pc_transcode", not s:get("yt_pc_transcode", false))', 1, true), "menu: PC transcode toggles yt_pc_transcode")
+    check(m:find('addr_cache = K.dataDir("youtube")', 1, true), "the address cache lives in the app's data dir")
+    check(c:find('get("yt_cache", "off") == "ahead"', 1, true) and c:find('get("yt_cache_mb", 2048)', 1, true), "ktyt_cache reads the same keys and defaults")
+    check(m:find("Download ahead (Native)", 1, true) and m:find("PC transcode (Native)", 1, true), "menu rows")
+end
+
+os.execute("rm -rf " .. tmpd)
+print(checks .. " checks, " .. failed .. " failed")
+os.exit(failed == 0 and 0 or 1)
