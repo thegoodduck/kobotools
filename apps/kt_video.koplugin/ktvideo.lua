@@ -3,6 +3,10 @@
 --   local V = require("ktvideo")
 --   if V.available() then
 --       local h = V.start{ url = ..., audio = ..., pcm = fifo, start = 0, w = 536, h = 304, fmt = "bgrx", rot = 0 }
+--       -- fmt: "bgrx" | "rgbx" (32-bit buffer), "y8" (grey), or grey already dithered by ktvdec for the
+--       -- mono modes (8-bit buffer; send these with the panel's own dither off): "y8d" (2 levels, 0/255),
+--       -- "y8d16" (16 levels), "y1" (2 levels packed in the shared memory, unpacked by take()); hyst = 0..255
+--       -- (dither hysteresis, ktvdec's default 4). Also a prerendered KTVR file as url (see ktvdec --help).
 --       -- in the app's poll loop:
 --       local st = h:status()        -- { state = "opening|playing|paused|seeking|ended|error", pos, dur, err, ... }
 --       local ok, why = h:fresh(now) -- a new picture? (a few memory reads: look before getting a buffer)
@@ -17,6 +21,7 @@
 -- shared-memory file in /tmp (a seqlock'd header + one picture, always the newest). Nothing blocks
 -- KOReader: status() and take() are a few memory reads, the process does the network and decoding.
 local ffi = require("ffi")
+local bit = require("bit")
 local lfs = require("libs/libkoreader-lfs")
 local logger = require("logger")
 local C = ffi.C
@@ -27,6 +32,9 @@ local V = {}
 local HDR = 128
 local MAGIC = 0x4656544b
 local STATES = { [0] = "opening", "playing", "paused", "seeking", "ended", "error" }
+local FMT_Y1 = 5 -- shared-memory format number of "y1" (0 bgrx, 1 rgbx, 2 y8, 3 y8d, 4 y8d16, 5 y1)
+-- bytes per pixel of the buffer take() fills, per fmt (y1 is unpacked into an 8-bit buffer)
+V.BPP = { bgrx = 4, rgbx = 4, y8 = 1, y8d = 1, y8d16 = 1, y1 = 1 }
 
 local plugin_dir = (debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or ".")
 if plugin_dir:sub(1, 1) ~= "/" then plugin_dir = lfs.currentdir() .. "/" .. plugin_dir end
@@ -64,7 +72,8 @@ H.__index = H
 V.H = H -- (test.lua builds handles on a fake shared-memory file)
 local n_started = 0
 
--- o: url (required), audio, pcm, start, w, h, fmt ("bgrx" | "rgbx" | "y8"), rot (0/90/270), ua, alat (s),
+-- o: url (required), audio, pcm, start, w, h, fmt ("bgrx" | "rgbx" | "y8" | "y8d" | "y8d16" | "y1"), hyst, curve,
+-- rot (0/90/270), ua, alat (s),
 -- vol (0-100), maxh (tallest HLS rendition to pick), timeout (s)
 function V.start(o)
     local bin = V.binary()
@@ -75,6 +84,9 @@ function V.start(o)
     os.remove(shm)
     local args = { q(bin), "--shm", q(shm), "-w", tostring(math.floor(o.w)), "-h", tostring(math.floor(o.h)),
         "-f", o.fmt or "bgrx" }
+    if o.hyst then args[#args + 1] = "--hyst " .. math.floor(o.hyst) end
+    -- curve = { A, D }: grey v' = A v + D (v 0..1) before ktvdec dithers (a mode's CSS brightness / contrast)
+    if o.curve then args[#args + 1] = string.format("--curve %.4f,%.4f", o.curve[1], o.curve[2]) end
     if o.rot and o.rot ~= 0 then args[#args + 1] = "--rot " .. math.floor(o.rot) end
     if o.start and o.start > 0 then args[#args + 1] = string.format("--start %.2f", o.start) end
     if o.audio and o.pcm then args[#args + 1] = "--audio " .. q(o.audio) .. " --pcm " .. q(o.pcm) end
@@ -93,7 +105,7 @@ function V.start(o)
     if not pipe then return nil, "can't start the video engine" end
     logger.info("ktvideo: start", (o.url or ""):sub(1, 60), o.w .. "x" .. o.h, o.fmt or "bgrx", "rot", o.rot or 0)
     return setmetatable({ pipe = pipe, shm = shm, pidf = pidf, w = math.floor(o.w), h = math.floor(o.h),
-        bpp = (o.fmt == "y8") and 1 or 4, last = 0, t0 = os.time() }, H)
+        bpp = V.BPP[o.fmt or "bgrx"] or 4, last = 0, t0 = os.time() }, H)
 end
 
 function H:pid()
@@ -124,7 +136,7 @@ function H:map()
     if ffi.cast("intptr_t", m) == -1 then C.close(fd) return false end
     local u = ffi.cast("const uint32_t*", m)
     local ok = u[0] == MAGIC and u[1] == 2
-    local stride, h = u[4], u[3]
+    local stride, h, fmt = u[4], u[3], u[5]
     C.munmap(m, size)
     if not ok then C.close(fd) return false end
     self.size = HDR + stride * h
@@ -132,13 +144,38 @@ function H:map()
     C.close(fd)
     if ffi.cast("intptr_t", m) == -1 then return false end
     self.m = ffi.cast("uint8_t*", m)
-    self:attach(self.m, stride)
+    self:attach(self.m, stride, fmt)
     return true
 end
 
+-- y1 -> 8-bit: each packed byte (MSB = leftmost pixel, 1 = white) becomes 8 bytes of 0 / 255, written as
+-- two 32-bit words (unaligned 64-bit stores fault on 32-bit ARM)
+local lut1
+local function unpack1(dst, src, w)
+    if not lut1 then
+        lut1 = ffi.new("uint32_t[512]")
+        local b8 = ffi.new("uint8_t[8]")
+        for b = 0, 255 do
+            for i = 0, 7 do b8[i] = bit.band(b, bit.rshift(128, i)) ~= 0 and 255 or 0 end
+            local w32 = ffi.cast("uint32_t*", b8)
+            lut1[2 * b], lut1[2 * b + 1] = w32[0], w32[1]
+        end
+    end
+    local full = math.floor(w / 8)
+    local d32 = ffi.cast("uint32_t*", dst)
+    for i = 0, full - 1 do
+        local b = src[i]
+        d32[2 * i], d32[2 * i + 1] = lut1[2 * b], lut1[2 * b + 1]
+    end
+    for x = full * 8, w - 1 do
+        dst[x] = bit.band(src[bit.rshift(x, 3)], bit.rshift(128, bit.band(x, 7))) ~= 0 and 255 or 0
+    end
+end
+
 -- the pointers take() / fresh() read, made once per mapping (no cdata garbage per frame)
-function H:attach(m, stride)
+function H:attach(m, stride, fmt)
     self.m = m
+    self.fmt = fmt or 0
     self.u = ffi.cast("const volatile uint32_t*", m)
     self.seqp = self.u + 6 -- offset 24
     self.ptsp = ffi.cast("const volatile int64_t*", m + 32)
@@ -197,7 +234,10 @@ function H:take(bb, now)
         -- the caller looks again in a moment (waitDelay)
         if s1 % 2 == 1 then return nil, "busy" end
         local src = self.pix
-        if dstride == sstride then
+        if self.fmt == FMT_Y1 then
+            local w = math.min(self.w, dstride)
+            for y = 0, rows - 1 do unpack1(dst + y * dstride, src + y * sstride, w) end
+        elseif dstride == sstride then
             ffi.copy(dst, src, sstride * rows)
         else
             local rowb = math.min(self.w * self.bpp, dstride, sstride)

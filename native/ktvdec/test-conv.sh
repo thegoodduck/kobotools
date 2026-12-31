@@ -9,6 +9,10 @@ trap 'rm -rf "$T"' EXIT
 gcc -O2 -Wall -std=gnu11 "$HERE/conv_test.c" "$HERE/ktv_conv.c" -lm -o "$T/ct"
 "$T/ct" --selftest >"$T/pc.txt" || { cat "$T/pc.txt"; exit 1; }
 cat "$T/pc.txt"
+# exact-size pictures (decoded size = output size) must stay the bytes the general path made before the
+# exact-size path existed (hash recorded from that code)
+EXACT_HASH=b074f449
+if ! grep -q "exact-size hash $EXACT_HASH" "$T/pc.txt"; then echo "FAIL: exact-size pictures changed (want $EXACT_HASH)"; exit 1; fi
 FFARM="${FFARM:-$HERE/out/arm}"
 TC="${CROSS_TC:-arm-linux-gnueabihf}"
 if command -v "$TC-gcc" >/dev/null && command -v qemu-arm-static >/dev/null && [ -f "$FFARM/lib/libswscale.a" ]; then

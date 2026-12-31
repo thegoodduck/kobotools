@@ -29,6 +29,11 @@
 
 #define PAD 48
 
+typedef struct {
+    int fmt, hyst;                   // the tables are for this format and hysteresis (hyst -1: none yet)
+    uint8_t dt[64], da[64], db[64];  // per Bayer cell: Y8D2 thresholds A, B; Y8D16 t, up, dn + 17 (dither_tables)
+} KtvDither;
+
 struct KtvConv {
     int sw, sh, fw, fh, rot, fmt;
     int cw, ch, fcw;                 // chroma source width / height, chroma output width (fw / 2)
@@ -47,6 +52,8 @@ struct KtvConv {
     uint8_t *vy, *vu, *vv;           // vertically blended source lines (+ PAD)
     uint8_t *hy, *hu, *hv;           // horizontally scaled lines (+ PAD)
     uint8_t *rot_y, *rot_u, *rot_v;  // the source planes rotated (rot 90 / 270)
+    uint8_t *gl;                     // dithered formats: the grey line before dithering (+ PAD)
+    KtvDither dq;                    // dither tables
 };
 
 int ktv_conv_supported(int sw, int sh, int fw, int fh) {
@@ -97,7 +104,7 @@ void ktv_conv_free(KtvConv **pc) {
     free(c->xy); free(c->xc); free(c->by); free(c->bc); free(c->wxy); free(c->wxc); free(c->ry); free(c->rc);
     free(c->yy); free(c->yc); free(c->wyy); free(c->wyc);
     free(c->vy); free(c->vu); free(c->vv); free(c->hy); free(c->hu); free(c->hv);
-    free(c->rot_y); free(c->rot_u); free(c->rot_v);
+    free(c->rot_y); free(c->rot_u); free(c->rot_v); free(c->gl);
     for (int p = 0; p < 3; p++) { free(c->cb[p][0]); free(c->cb[p][1]); }
     free(c);
     *pc = NULL;
@@ -106,6 +113,7 @@ void ktv_conv_free(KtvConv **pc) {
 static KtvConv *setup(int sw, int sh, int fw, int fh, int rot, int fmt) {
     KtvConv *c = calloc(1, sizeof *c);
     if (!c) return NULL;
+    int grey = fmt >= KTV_Y8;        // grey and the dithered greys: luma only
     c->sw = sw; c->sh = sh; c->fw = fw; c->fh = fh; c->rot = rot; c->fmt = fmt;
     c->cw = (sw + 1) / 2; c->ch = (sh + 1) / 2; c->fcw = fw / 2;
     int ny = (fw + 15) & ~15, nc = (c->fcw + 15) & ~15;
@@ -116,12 +124,13 @@ static KtvConv *setup(int sw, int sh, int fw, int fh, int rot, int fmt) {
     c->hy = malloc(ny + PAD); c->hu = malloc(nc + PAD); c->hv = malloc(nc + PAD);
     if (rot) {   // sw x sh here is the rotated source: planes of sw x sh and cw x ch
         c->rot_y = malloc((size_t)sw * sh + PAD);
-        c->rot_u = fmt == KTV_Y8 ? NULL : malloc((size_t)c->cw * c->ch + PAD);
-        c->rot_v = fmt == KTV_Y8 ? NULL : malloc((size_t)c->cw * c->ch + PAD);
+        c->rot_u = grey ? NULL : malloc((size_t)c->cw * c->ch + PAD);
+        c->rot_v = grey ? NULL : malloc((size_t)c->cw * c->ch + PAD);
     }
     if (!c->xy || !c->wxy || !c->by || !c->ry || !c->xc || !c->wxc || !c->bc || !c->rc || !c->yy || !c->wyy ||
         !c->yc || !c->wyc || !c->vy || !c->vu || !c->vv || !c->hy || !c->hu || !c->hv ||
-        (rot && (!c->rot_y || (fmt != KTV_Y8 && (!c->rot_u || !c->rot_v))))) {
+        (rot && (!c->rot_y || (!grey && (!c->rot_u || !c->rot_v)))) ||
+        (fmt > KTV_Y8 && !(c->gl = malloc(fw + PAD)))) {
         ktv_conv_free(&c);
         return NULL;
     }
@@ -135,7 +144,8 @@ static KtvConv *setup(int sw, int sh, int fw, int fh, int rot, int fmt) {
     // a taller output reuses each source line for several output lines: scaling the source lines
     // horizontally once each, then blending vertically at the output width, does less work
     c->hf_y = !c->hid_y && fh > sh;
-    c->hf_c = fmt != KTV_Y8 && !c->hid_c && fh > c->ch;
+    c->hf_c = !grey && !c->hid_c && fh > c->ch;
+    c->dq.hyst = -1;
     for (int p = 0; p < 3; p++)
         for (int k = 0; k < 2; k++) {
             int need = p == 0 ? c->hf_y : c->hf_c;
@@ -212,37 +222,51 @@ static void hscale(uint8_t *d, const uint8_t *s, int n_tab, const int *idx, cons
 
 static inline uint8_t clamp8(int v) { return v < 0 ? 0 : (v > 255 ? 255 : (uint8_t)v); }
 
-// n pixels of colour (n even) from y[n], u[n/2], v[n/2] to d (4 bytes a pixel)
-static inline __attribute__((always_inline)) void yuv2rgbx_t(uint8_t *d, const uint8_t *y, const uint8_t *u,
-                                                             const uint8_t *v, int n, const int rgb) {
+// n pixels of colour (n even) from y[n] and chroma lines blended vertically on the fly: u = blend of ua and
+// ub with weight w (0..128), same for v (w == 0: ua / va as they are), to d (4 bytes a pixel). Blending
+// here instead of into a line buffer first (vblend) saves a store and a load of every chroma byte; the
+// bytes are the same as vblend + convert. The U/V terms fold in the -1192 luma offset (multiply-accumulate
+// onto a constant): no sum can saturate 16 bits, so this too gives the same bytes.
+static inline __attribute__((always_inline)) void yuv2rgbx_t(uint8_t *d, const uint8_t *y, const uint8_t *ua,
+                                                             const uint8_t *ub, const uint8_t *va, const uint8_t *vb,
+                                                             int w, int n, const int rgb, const int blend) {
     int i = 0;
 #ifdef KTV_NEON
     const uint8x8_t k149 = vdup_n_u8(149), k128 = vdup_n_u8(128), xff = vdup_n_u8(255);
-    const int16x8_t k1192 = vdupq_n_s16(1192);
+    const uint8x8_t wa = vdup_n_u8((uint8_t)(128 - w)), wb = vdup_n_u8((uint8_t)w);
+    const int16x8_t km1192 = vdupq_n_s16(-1192), kp1192 = vdupq_n_s16(1192);
     for (; i + 16 <= n; i += 16) {
-        uint8x16_t yv = vld1q_u8(y + i);
-        int16x8_t us = vreinterpretq_s16_u16(vsubl_u8(vld1_u8(u + i / 2), k128));
-        int16x8_t vs = vreinterpretq_s16_u16(vsubl_u8(vld1_u8(v + i / 2), k128));
-        // U/V terms once per chroma sample, then doubled for its pixel pair
-        int16x8_t tr = vmulq_s16(vs, vdupq_n_s16(102)), tb = vmulq_s16(us, vdupq_n_s16(129));
-        int16x8_t tg = vmlaq_s16(vmulq_s16(us, vdupq_n_s16(25)), vs, vdupq_n_s16(52));
-        int16x8x2_t cr = vzipq_s16(tr, tr), cb = vzipq_s16(tb, tb), cg = vzipq_s16(tg, tg);
-        int16x8_t y0 = vsubq_s16(vreinterpretq_s16_u16(vshrq_n_u16(vmull_u8(vget_low_u8(yv), k149), 1)), k1192);
-        int16x8_t y1 = vsubq_s16(vreinterpretq_s16_u16(vshrq_n_u16(vmull_u8(vget_high_u8(yv), k149), 1)), k1192);
+        uint8x8x2_t yv = vld2_u8(y + i);
+        uint8x8_t u8 = vld1_u8(ua + i / 2), v8 = vld1_u8(va + i / 2);
+        if (blend) {
+            u8 = vrshrn_n_u16(vmlal_u8(vmull_u8(u8, wa), vld1_u8(ub + i / 2), wb), 7);
+            v8 = vrshrn_n_u16(vmlal_u8(vmull_u8(v8, wa), vld1_u8(vb + i / 2), wb), 7);
+        }
+        int16x8_t us = vreinterpretq_s16_u16(vsubl_u8(u8, k128));
+        int16x8_t vs = vreinterpretq_s16_u16(vsubl_u8(v8, k128));
+        // U/V terms once per chroma sample (with the luma offset); the luma comes as even and odd pixels
+        // (vld2), so each term serves both halves of its pixel pair as it is, and the 8-bit results are
+        // zipped back into pixel order
+        int16x8_t tr = vmlaq_s16(km1192, vs, vdupq_n_s16(102)), tb = vmlaq_s16(km1192, us, vdupq_n_s16(129));
+        int16x8_t tg = vmlaq_s16(vmlaq_s16(kp1192, us, vdupq_n_s16(25)), vs, vdupq_n_s16(52));
+        int16x8_t ye = vreinterpretq_s16_u16(vshrq_n_u16(vmull_u8(yv.val[0], k149), 1));
+        int16x8_t yo = vreinterpretq_s16_u16(vshrq_n_u16(vmull_u8(yv.val[1], k149), 1));
+        uint8x8x2_t R = vzip_u8(vqrshrun_n_s16(vqaddq_s16(ye, tr), 6), vqrshrun_n_s16(vqaddq_s16(yo, tr), 6));
+        uint8x8x2_t G = vzip_u8(vqrshrun_n_s16(vqsubq_s16(ye, tg), 6), vqrshrun_n_s16(vqsubq_s16(yo, tg), 6));
+        uint8x8x2_t B = vzip_u8(vqrshrun_n_s16(vqaddq_s16(ye, tb), 6), vqrshrun_n_s16(vqaddq_s16(yo, tb), 6));
         uint8x8x4_t p0, p1;
-        uint8x8_t r0 = vqrshrun_n_s16(vqaddq_s16(y0, cr.val[0]), 6), r1 = vqrshrun_n_s16(vqaddq_s16(y1, cr.val[1]), 6);
-        uint8x8_t b0 = vqrshrun_n_s16(vqaddq_s16(y0, cb.val[0]), 6), b1 = vqrshrun_n_s16(vqaddq_s16(y1, cb.val[1]), 6);
-        p0.val[1] = vqrshrun_n_s16(vqsubq_s16(y0, cg.val[0]), 6);
-        p1.val[1] = vqrshrun_n_s16(vqsubq_s16(y1, cg.val[1]), 6);
-        p0.val[0] = rgb ? r0 : b0; p0.val[2] = rgb ? b0 : r0;
-        p1.val[0] = rgb ? r1 : b1; p1.val[2] = rgb ? b1 : r1;
+        p0.val[0] = rgb ? R.val[0] : B.val[0]; p0.val[2] = rgb ? B.val[0] : R.val[0];
+        p1.val[0] = rgb ? R.val[1] : B.val[1]; p1.val[2] = rgb ? B.val[1] : R.val[1];
+        p0.val[1] = G.val[0]; p1.val[1] = G.val[1];
         p0.val[3] = p1.val[3] = xff;
         vst4_u8(d + i * 4, p0);
         vst4_u8(d + i * 4 + 32, p1);
     }
 #endif
     for (; i < n; i += 2) {
-        int us = u[i / 2] - 128, vs = v[i / 2] - 128;
+        int u = ua[i / 2], v = va[i / 2];
+        if (blend) { u = (u * (128 - w) + ub[i / 2] * w + 64) >> 7; v = (v * (128 - w) + vb[i / 2] * w + 64) >> 7; }
+        int us = u - 128, vs = v - 128;
         int cr = 102 * vs, cg = 25 * us + 52 * vs, cb = 129 * us;
         for (int k = 0; k < 2; k++) {
             int yq = ((y[i + k] * 149) >> 1) - 1192;
@@ -252,8 +276,15 @@ static inline __attribute__((always_inline)) void yuv2rgbx_t(uint8_t *d, const u
         }
     }
 }
-static void yuv2bgrx(uint8_t *d, const uint8_t *y, const uint8_t *u, const uint8_t *v, int n) { yuv2rgbx_t(d, y, u, v, n, 0); }
-static void yuv2rgbx(uint8_t *d, const uint8_t *y, const uint8_t *u, const uint8_t *v, int n) { yuv2rgbx_t(d, y, u, v, n, 1); }
+// (blend 0: one chroma line as it is, the usual case when chroma was scaled into a line buffer)
+static void yuv2bgrx(uint8_t *d, const uint8_t *y, const uint8_t *ua, const uint8_t *ub, const uint8_t *va,
+                     const uint8_t *vb, int w, int n) { yuv2rgbx_t(d, y, ua, ub, va, vb, w, n, 0, 0); }
+static void yuv2rgbx(uint8_t *d, const uint8_t *y, const uint8_t *ua, const uint8_t *ub, const uint8_t *va,
+                     const uint8_t *vb, int w, int n) { yuv2rgbx_t(d, y, ua, ub, va, vb, w, n, 1, 0); }
+static void yuv2bgrx_b(uint8_t *d, const uint8_t *y, const uint8_t *ua, const uint8_t *ub, const uint8_t *va,
+                       const uint8_t *vb, int w, int n) { yuv2rgbx_t(d, y, ua, ub, va, vb, w, n, 0, 1); }
+static void yuv2rgbx_b(uint8_t *d, const uint8_t *y, const uint8_t *ua, const uint8_t *ub, const uint8_t *va,
+                       const uint8_t *vb, int w, int n) { yuv2rgbx_t(d, y, ua, ub, va, vb, w, n, 1, 1); }
 
 // limited -> full range grey
 static void y2grey(uint8_t *d, const uint8_t *y, int n) {
@@ -271,6 +302,41 @@ static void y2grey(uint8_t *d, const uint8_t *y, int n) {
         int t = y[i] > 16 ? y[i] - 16 : 0;
         int g = (t * 149 + 64) >> 7;
         d[i] = g > 255 ? 255 : (uint8_t)g;
+    }
+}
+
+// grey curve v' = A v + D (ktv_grey_curve), A in 1/64ths (0..255), D in 1/64ths of a grey level
+static int curve_on, curve_a, curve_d;
+void ktv_grey_curve(double a, double d) {
+    curve_on = !(a == 1 && d == 0);
+    curve_a = (int)(a * 64 + 0.5);
+    if (curve_a < 0) curve_a = 0;
+    if (curve_a > 255) curve_a = 255;
+    double dd = d * 255 * 64;
+    curve_d = (int)(dd < 0 ? dd - 0.5 : dd + 0.5);
+    if (curve_d > 65535) curve_d = 65535;
+    if (curve_d < -65535) curve_d = -65535;
+}
+// out = clamp((g * A + D + 32) >> 6), the same in NEON (saturating 16-bit steps) and C
+void ktv_apply_curve(uint8_t *g, int n) {
+    if (!curve_on) return;
+    int i = 0;
+#ifdef KTV_NEON
+    const uint8x8_t a = vdup_n_u8((uint8_t)curve_a);
+    const uint16x8_t dp = vdupq_n_u16((uint16_t)(curve_d > 0 ? curve_d : 0)), dm = vdupq_n_u16((uint16_t)(curve_d < 0 ? -curve_d : 0));
+    for (; i + 16 <= n; i += 16) {
+        uint8x16_t v = vld1q_u8(g + i);
+        uint16x8_t lo = vqsubq_u16(vqaddq_u16(vmull_u8(vget_low_u8(v), a), dp), dm);
+        uint16x8_t hi = vqsubq_u16(vqaddq_u16(vmull_u8(vget_high_u8(v), a), dp), dm);
+        vst1q_u8(g + i, vcombine_u8(vqrshrn_n_u16(lo, 6), vqrshrn_n_u16(hi, 6)));
+    }
+#endif
+    for (; i < n; i++) {
+        int x = g[i] * curve_a + curve_d;   // (the 16-bit steps saturate at 0 and 65535: same result)
+        if (x < 0) x = 0;
+        if (x > 65535) x = 65535;
+        x = (x + 32) >> 6;
+        g[i] = x > 255 ? 255 : (uint8_t)x;
     }
 }
 
@@ -315,11 +381,27 @@ static const uint8_t *pline(KtvConv *c, int p, const uint8_t *const src[3], cons
 // one output row r into d
 static void do_row(KtvConv *c, const uint8_t *const src[3], const int srcs[3], int r, uint8_t *d) {
     const uint8_t *ly = pline(c, 0, src, srcs, c->yy[r], c->wyy[r]);
-    if (c->fmt == KTV_Y8) { y2grey(d, ly, c->fw); return; }
-    const uint8_t *lu = pline(c, 1, src, srcs, c->yc[r], c->wyc[r]);
-    const uint8_t *lv = pline(c, 2, src, srcs, c->yc[r], c->wyc[r]);
-    if (c->fmt == KTV_RGBX) yuv2rgbx(d, ly, lu, lv, c->fw);
-    else yuv2bgrx(d, ly, lu, lv, c->fw);
+    if (c->fmt >= KTV_Y8) {
+        uint8_t *g = c->fmt == KTV_Y8 ? d : c->gl;
+        y2grey(g, ly, c->fw);
+        ktv_apply_curve(g, c->fw);
+        return;
+    }
+    const uint8_t *ua, *ub, *va, *vb;
+    int w = 0;
+    if (c->hid_c) {
+        // chroma at its own width (the usual case for exact-size pictures, where chroma only needs
+        // its 2x vertical upsampling): blend the two source lines inside the colour loop
+        int si = c->yc[r], sj = si + 1 < c->ch ? si + 1 : si;
+        w = c->wyc[r];
+        ua = src[1] + (size_t)si * srcs[1]; ub = src[1] + (size_t)sj * srcs[1];
+        va = src[2] + (size_t)si * srcs[2]; vb = src[2] + (size_t)sj * srcs[2];
+    } else {
+        ua = ub = pline(c, 1, src, srcs, c->yc[r], c->wyc[r]);
+        va = vb = pline(c, 2, src, srcs, c->yc[r], c->wyc[r]);
+    }
+    if (c->fmt == KTV_RGBX) (w ? yuv2rgbx_b : yuv2rgbx)(d, ly, ua, ub, va, vb, w, c->fw);
+    else (w ? yuv2bgrx_b : yuv2bgrx)(d, ly, ua, ub, va, vb, w, c->fw);
 }
 
 // rotate plane s (w x h) by rot into d (h x w, line size h): 90 clockwise d(x, y) = s(y, h-1-x),
@@ -372,9 +454,107 @@ static void rotate_plane(uint8_t *d, const uint8_t *s, int ss, int w, int h, int
     }
 }
 
-int ktv_convert(KtvConv **pc, const uint8_t *const src[3], const int srcs[3], int sw, int sh,
-                uint8_t *dst, int dsts, int fw, int fh, int rot, int fmt) {
+// ---------------------------------------------------------------- dithering (Y8D2, Y8D16, Y1)
+// Ordered dither with an 8x8 Bayer matrix (cell value m = 0..63, threshold T = (m + 0.5) / 64 of a level
+// step) and optional hysteresis h, the same levels as tools/ktv-prerender.py's Ditherer("bayer", levels, h),
+// in integers:
+//   2 levels: out = y > t, t = floor(255 (2m+1) / 128). With h, the previous level p decides:
+//     p white: out = y >= A, A = ceil((255 (2m+1) - 128 h) / 128); p black: out = y > B,
+//     B = floor((255 (2m+1) + 128 h) / 128) (|128 y - 255 (2m+1)| < 128 h keeps p; h = 0 gives A = t + 1, B = t).
+//   16 levels (byte = 17 x level): q = y / 17, r = y % 17, level O = q + (r > t), t = floor(255 (2m+1) / 1920).
+//     With h and previous level P (only a step of one is held, as in the Python):
+//     O = P + 1 is held while y - 17 P <= up,      up = floor((255 (2m+1) + 128 h - 1) / 1920);
+//     O = P - 1 is held while y - 17 (P-1) >= dn,  dn = floor((255 (2m+1) - 128 h) / 1920) + 1.
+//     (y - 17 (P-1) is -16..16 there and dn >= -16, so both are compared plus 17: y - 17 P + 34 >= dn + 17,
+//     and y - 17 P + 34 is computed modulo 256, exact because the true value is 1..33.)
+// The NEON and C code give the same bytes (test-conv.sh builds both).
+static const uint8_t bayer8[64] = {
+    0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38,
+    60, 28, 52, 20, 62, 30, 54, 22, 3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25,
+    15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21 };
+static int fdiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }   // floor(a / b), b > 0
+static uint8_t clampu8(int v) { return v < 0 ? 0 : (v > 255 ? 255 : (uint8_t)v); }
+static void dither_tables(KtvDither *c, int fmt, int h) {
+    for (int k = 0; k < 64; k++) {
+        int m = bayer8[k], o = 255 * (2 * m + 1);
+        if (fmt == KTV_Y8D16) {
+            c->dt[k] = (uint8_t)(o / 1920);
+            c->da[k] = clampu8(fdiv(o + 128 * h - 1, 1920));
+            c->db[k] = clampu8(fdiv(o - 128 * h, 1920) + 1 + 17);   // dn + 17 (dn >= -16)
+        } else {
+            c->dt[k] = 0;
+            c->da[k] = clampu8(-fdiv(-(o - 128 * h), 128));   // ceil
+            c->db[k] = clampu8(fdiv(o + 128 * h, 128));
+        }
+    }
+    c->hyst = h; c->fmt = fmt;
+}
+
+// one row: g (grey, n pixels) -> d, the dither cells of row ay at columns ax.. (so a moved picture keeps
+// the screen's pattern). d holds the previous picture's row (read for the hysteresis when h > 0).
+static void dither_row(const KtvDither *c, uint8_t *d, const uint8_t *g, int n, int ax, int ay) {
+    uint8_t A[16], B[16], T[16];
+    const uint8_t *ra = c->da + (ay & 7) * 8, *rb = c->db + (ay & 7) * 8, *rt = c->dt + (ay & 7) * 8;
+    for (int i = 0; i < 16; i++) { A[i] = ra[(ax + i) & 7]; B[i] = rb[(ax + i) & 7]; T[i] = rt[(ax + i) & 7]; }
+    int i = 0, fmt = c->fmt;
+#ifdef KTV_NEON
+    const uint8x16_t va = vld1q_u8(A), vb = vld1q_u8(B), vt = vld1q_u8(T);
+    if (fmt == KTV_Y8D2) {
+        const uint8x16_t k127 = vdupq_n_u8(127);
+        for (; i + 16 <= n; i += 16) {
+            uint8x16_t y = vld1q_u8(g + i), p = vcgtq_u8(vld1q_u8(d + i), k127);
+            vst1q_u8(d + i, vbslq_u8(p, vcgeq_u8(y, va), vcgtq_u8(y, vb)));
+        }
+    } else if (fmt == KTV_Y1) {
+        static const uint8_t bits[16] = { 128, 64, 32, 16, 8, 4, 2, 1, 128, 64, 32, 16, 8, 4, 2, 1 };
+        const uint8x16_t vbits = vld1q_u8(bits);
+        for (; i + 16 <= n; i += 16) {
+            uint8x16_t y = vld1q_u8(g + i);
+            uint8x16_t p = vtstq_u8(vcombine_u8(vdup_n_u8(d[i / 8]), vdup_n_u8(d[i / 8 + 1])), vbits);
+            uint8x16_t o = vandq_u8(vbslq_u8(p, vcgeq_u8(y, va), vcgtq_u8(y, vb)), vbits);
+            uint8x8_t s = vpadd_u8(vget_low_u8(o), vget_high_u8(o));
+            s = vpadd_u8(s, s);
+            s = vpadd_u8(s, s);
+            vst1_lane_u16((uint16_t *)(void *)(d + i / 8), vreinterpret_u16_u8(s), 0);
+        }
+    } else {
+        const uint8x8_t k241 = vdup_n_u8(241);
+        const uint8x16_t k17 = vdupq_n_u8(17), k34 = vdupq_n_u8(34);
+        for (; i + 16 <= n; i += 16) {
+            uint8x16_t y = vld1q_u8(g + i), pv = vld1q_u8(d + i);
+            uint8x16_t q = vcombine_u8(vshr_n_u8(vshrn_n_u16(vmull_u8(vget_low_u8(y), k241), 8), 4),
+                                       vshr_n_u8(vshrn_n_u16(vmull_u8(vget_high_u8(y), k241), 8), 4));
+            uint8x16_t r = vmlsq_u8(y, q, k17);
+            uint8x16_t ov = vmulq_u8(vsubq_u8(q, vcgtq_u8(r, vt)), k17);   // (q + (r > t)) * 17
+            uint8x16_t up = vandq_u8(vceqq_u8(ov, vaddq_u8(pv, k17)), vcleq_u8(vsubq_u8(y, pv), va));
+            uint8x16_t dn = vandq_u8(vceqq_u8(vaddq_u8(ov, k17), pv), vcgeq_u8(vaddq_u8(vsubq_u8(y, pv), k34), vb));
+            vst1q_u8(d + i, vbslq_u8(vorrq_u8(up, dn), pv, ov));
+        }
+    }
+#endif
+    for (; i < n; i++) {
+        int k = i & 15, y = g[i];
+        if (fmt == KTV_Y8D2) d[i] = (d[i] > 127 ? y >= A[k] : y > B[k]) ? 255 : 0;
+        else if (fmt == KTV_Y1) {
+            uint8_t bit = (uint8_t)(128 >> (i & 7));
+            int on = (d[i >> 3] & bit) ? y >= A[k] : y > B[k];
+            d[i >> 3] = on ? (d[i >> 3] | bit) : (d[i >> 3] & ~bit);
+        } else {
+            int q = (y * 241) >> 12, r = y - 17 * q, pv = d[i];
+            int ov = (q + (r > T[k])) * 17;
+            int up = ov == pv + 17 && y - pv <= A[k];
+            int dn = ov + 17 == pv && y - pv + 34 >= B[k];
+            d[i] = (uint8_t)(up || dn ? pv : ov);
+        }
+    }
+}
+
+int ktv_convert_dither(KtvConv **pc, const uint8_t *const src[3], const int srcs[3], int sw, int sh,
+                       uint8_t *dst, int dsts, int fw, int fh, int rot, int fmt, int ax, int ay, int hyst) {
     if (rot != 90 && rot != 270) rot = 0;
+    if (fmt < KTV_BGRX || fmt > KTV_Y1 || (fmt == KTV_Y1 && (ax & 7))) return -1;
+    if (hyst < 0) hyst = 0;
+    if (hyst > 255) hyst = 255;
     // rotated: turn the source, then scale it to fh x fw as if nothing were rotated
     int iw = rot ? sh : sw, ih = rot ? sw : sh, ow = rot ? fh : fw, oh = rot ? fw : fh;
     if (!ktv_conv_supported(iw, ih, ow, oh)) return -1;
@@ -389,13 +569,36 @@ int ktv_convert(KtvConv **pc, const uint8_t *const src[3], const int srcs[3], in
         int scw = (sw + 1) / 2, sch = (sh + 1) / 2;
         rotate_plane(c->rot_y, src[0], srcs[0], sw, sh, rot);
         p[0] = c->rot_y; ps[0] = sh;
-        if (fmt != KTV_Y8) {
+        if (fmt < KTV_Y8) {
             rotate_plane(c->rot_u, src[1], srcs[1], scw, sch, rot);
             rotate_plane(c->rot_v, src[2], srcs[2], scw, sch, rot);
             p[1] = c->rot_u; p[2] = c->rot_v; ps[1] = ps[2] = sch;
         }
     }
     for (int q = 0; q < 3; q++) c->ck[q][0] = c->ck[q][1] = -1;   // a new picture
+    if (fmt > KTV_Y8) {
+        if (c->dq.hyst != hyst || c->dq.fmt != fmt) dither_tables(&c->dq, fmt, hyst);
+        for (int r = 0; r < oh; r++) {
+            do_row(c, p, ps, r, NULL);
+            dither_row(&c->dq, dst + (size_t)r * dsts, c->gl, ow, ax, ay + r);
+        }
+        return 0;
+    }
     for (int r = 0; r < oh; r++) do_row(c, p, ps, r, dst + (size_t)r * dsts);
+    return 0;
+}
+
+int ktv_convert(KtvConv **pc, const uint8_t *const src[3], const int srcs[3], int sw, int sh,
+                uint8_t *dst, int dsts, int fw, int fh, int rot, int fmt) {
+    return ktv_convert_dither(pc, src, srcs, sw, sh, dst, dsts, fw, fh, rot, fmt, 0, 0, 0);
+}
+
+int ktv_dither(const uint8_t *grey, int gs, int w, int h, uint8_t *dst, int dsts, int fmt, int ax, int ay, int hyst) {
+    static KtvDither dq = { .hyst = -1 };
+    if (fmt <= KTV_Y8 || fmt > KTV_Y1 || (fmt == KTV_Y1 && (ax & 7)) || w < 1 || h < 1) return -1;
+    if (hyst < 0) hyst = 0;
+    if (hyst > 255) hyst = 255;
+    if (dq.hyst != hyst || dq.fmt != fmt) dither_tables(&dq, fmt, hyst);
+    for (int r = 0; r < h; r++) dither_row(&dq, dst + (size_t)r * dsts, grey + (size_t)r * gs, w, ax, ay + r);
     return 0;
 }
